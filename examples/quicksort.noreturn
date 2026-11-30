@@ -1,0 +1,119 @@
+# quicksort.noreturn
+#
+# No return values, no expressions. Every statement sends messages to a
+# receiver, and messages may only mutate that receiver. Arguments are
+# immutable copies. `let` and `run` are messages to the current frame.
+
+
+# Sort self[lo..hi] in place (inclusive bounds), Lomuto partition.
+method Array quicksort lo hi
+    let pivot 0
+    let store lo
+    let j lo
+    let v 0
+    let cond false
+    let nothing [ ]
+
+    # One step of the partition loop. It ends by running itself again
+    # (a tail jump, so this is a loop) until j reaches hi.
+    let step [
+        v at self j
+        cond become v lessThan pivot select [ self swap store j ; store add 1 ] nothing
+        run cond
+        j add 1
+        cond become j lessThan hi select step nothing
+        run cond
+    ]
+
+    let partition [
+        pivot at self hi
+        run step
+        self swap store hi
+        let left store
+        left sub 1
+        let right store
+        right add 1
+        self
+            quicksort lo left
+            quicksort right hi
+    ]
+
+    # cond starts as an Int, becomes a Bool, then becomes the block to run.
+    cond become lo lessThan hi select partition nothing
+    run cond
+
+
+# Printing is a mutation of the console. Methods only reach the real
+# console when it is their receiver.
+method Console printLabeled label xs
+    self print label print xs newline
+
+
+# ---- small array ----
+
+let xs Array
+xs push 33 push 7 push 21 push -4 push 15 push 0 push 98 push 7 push 42 push 1
+
+let original xs     # a snapshot; copy-on-write keeps it unchanged below
+
+let hi 0
+hi lengthOf xs sub 1
+xs quicksort 0 hi
+
+console
+    printLabeled "before: " original
+    printLabeled "after:  " xs
+
+
+# ---- 2000 pseudo-random numbers ----
+
+let big Array
+let seed 12345
+let count 0
+let more false
+let skip [ ]
+
+let fill [
+    seed mul 1103515245 add 12345 mod 2147483648
+    let r seed
+    r mod 1000
+    big push r
+    count add 1
+    more become count lessThan 2000 select fill skip
+    run more
+]
+run fill
+
+let bhi 0
+bhi lengthOf big sub 1
+big quicksort 0 bhi
+
+# Verify: every element is >= the one before it.
+let sorted true
+let k 1
+let prev 0
+let cur 0
+let bad false
+let n 0
+n lengthOf big
+
+let check [
+    prev become k sub 1
+    prev at big prev
+    cur at big k
+    bad become cur lessThan prev not
+    sorted and bad
+    k add 1
+    more become k lessThan n select check skip
+    run more
+]
+run check
+
+let lowest 0
+lowest at big 0
+let highest 0
+highest at big bhi
+
+console
+    print "sorted " print n print " numbers: " print sorted newline
+    print "min " print lowest print ", max " print highest newline

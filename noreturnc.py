@@ -410,16 +410,18 @@ class Frame:
         self.comp.globals.append(f"static const NrSeg {name}[] = {{{', '.join(parts)}}};")
         return name
 
+    def index_now(self, g, line):
+        """The index of a one-step path, resolved at compile time when possible.
+        The runtime falls back to the general lookup if the root is a frame."""
+        if isinstance(g, int):
+            return f"nr_int({g}LL)"
+        if g != "length" and self.resolve(g, line, soft=True):
+            return self.val(g, line)
+        return "nr_nil()"
+
     def path_expr(self, root, segs, line):
         if len(segs) == 1:
-            # Resolve the index now; nr_path1 falls back to the general lookup if the root is a frame.
-            g = segs[0]
-            if isinstance(g, int):
-                idx = f"nr_int({g}LL)"
-            elif g != "length" and self.resolve(g, line, soft=True):
-                idx = self.val(g, line)
-            else:
-                idx = "nr_nil()"
+            idx = self.index_now(segs[0], line)
             return f"nr_path1(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {idx})"
         return f"nr_path_get(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {len(segs)})"
 
@@ -523,7 +525,8 @@ class Frame:
             self.emit(f"{{ Value pe = {self.path_expr(root, segs, s.line)};")
             for m in s.msgs:
                 self.gen_send("&pe", m)
-            self.emit(f"  nr_path_set(slots, nslots, {self.ptr(root, s.line)}, {self.segs(segs, s.line)}, pe); }}")
+            self.emit(f"  nr_path_set1(slots, nslots, {self.ptr(root, s.line)}, {self.segs(segs, s.line)},"
+                      f" {self.index_now(segs[0], s.line)}, pe); nr_release(pe); }}")
 
     def gen_send(self, target, m):
         if m.name == "of":

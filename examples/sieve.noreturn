@@ -1,0 +1,47 @@
+# sieve.noreturn: the Sieve benchmark from Are We Fast Yet (Marr et al., 2016).
+#
+# Counts the primes up to 5000 with the sieve of Eratosthenes, and checks
+# that there are 669. Like the original harness, each run allocates and
+# fills a fresh array of flags.
+
+# Count the primes up to size. flags.n says whether n + 1 may still be prime.
+Int define sieve [ primeCount flags size |
+    let number 2
+    frame while [ answer f | answer <= f.number f.size ] [
+        let index number sub 1
+        frame if [ answer f | answer == f.flags.index true ] [
+            primeCount add 1
+            let multiple number add number
+            frame while [ answer f | answer <= f.multiple f.size ] [
+                let index multiple sub 1
+                flags.index become false
+                multiple add number
+            ]
+        ]
+        number add 1
+    ]
+]
+
+let iterations 3000
+let run 0
+let allCorrect true
+frame while [ answer f | answer < f.run f.iterations ] [
+    let flags Array
+    let filled 0
+    frame while [ answer f | answer < f.filled 5000 ] [
+        flags push true
+        filled add 1
+    ]
+    let count 0
+    count sieve flags 5000
+    frame if [ answer f | answer != f.count 669 ] [ allCorrect become false ]
+    run add 1
+]
+
+let line Text
+line
+  append "Sieve: "
+  append iterations
+  append " runs, all found 669 primes: "
+  append allCorrect
+frame send console line

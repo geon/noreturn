@@ -129,7 +129,17 @@ static Value nr_retain(Value v) {
     return v;
 }
 
-static void nr_release(Value v) {
+/* Values that own heap memory. Everything else needs no reference counting. */
+#define NR_HEAP_TAGS ((1u << T_ARRAY) | (1u << T_TEXT) | (1u << T_FUNCTION) | (1u << T_FRAME))
+
+static void nr_release_heap(Value v);
+
+/* Inlined: for Ints, Bools and the like this is a single test. */
+static inline void nr_release(Value v) {
+    if ((1u << v.tag) & NR_HEAP_TAGS) nr_release_heap(v);
+}
+
+static void nr_release_heap(Value v) {
     if (v.tag == T_ARRAY) {
         if (--v.as.a->rc == 0) {
             for (long k = 0; k < v.as.a->len; k++) nr_release(v.as.a->data[k]);
@@ -318,6 +328,15 @@ static void nr_path_set(NrSlot *slots, int nslots, Value *root, const NrSeg *seg
     nr_expect(root, T_ARRAY, "path", "base");
     int64_t i = nr_index_of(slots, nslots, NULL, seg, root->as.a);
     nr_b_put(root, nr_int(i), v);
+}
+
+/* nr_path_set with the index already resolved by the compiler. */
+static void nr_path_set1(NrSlot *slots, int nslots, Value *root, const NrSeg *seg, Value idx, Value v) {
+    if (root->tag == T_ARRAY && idx.tag == T_INT && idx.as.i >= 0 && idx.as.i < root->as.a->len) {
+        nr_b_put(root, idx, v);
+        return;
+    }
+    nr_path_set(slots, nslots, root, seg, v);
 }
 
 /* ---- conditions ----

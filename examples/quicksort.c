@@ -302,6 +302,17 @@ static Value nr_path_get(NrSlot *slots, int nslots, Value root, const NrSeg *seg
     return nr_retain(cur);
 }
 
+/* A one-step path with its index already resolved by the compiler. Arrays take
+ * the fast path; frames, errors and indexes that live elsewhere take the slow one. */
+static Value nr_path1(NrSlot *slots, int nslots, Value root, const NrSeg *seg, Value idx) {
+    if (root.tag == T_ARRAY) {
+        if (!seg->is_int && seg->v == NR_ID_LENGTH) return nr_int(root.as.a->len);
+        if (idx.tag == T_INT && idx.as.i >= 0 && idx.as.i < root.as.a->len)
+            return nr_retain(root.as.a->data[idx.as.i]);
+    }
+    return nr_path_get(slots, nslots, root, seg, 1);
+}
+
 /* items.index as a receiver: the element was mutated as a copy; write it back. */
 static void nr_path_set(NrSlot *slots, int nslots, Value *root, const NrSeg *seg, Value v) {
     nr_expect(root, T_ARRAY, "path", "base");
@@ -353,6 +364,16 @@ static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) 
     *self = nr_bool(r);
 }
 
+/* Inlined condition blocks: the compiler proved the frame copy unnecessary. */
+static const char *nr_op_names[] = {"<", ">", "<=", ">=", "==", "!="};
+static int nr_test_cmp(int kind, Value a, Value b) {
+    Value answer = nr_ubool();
+    nr_compare(&answer, a, b, nr_op_names[kind], kind);
+    nr_release(a);
+    nr_release(b);
+    return (int)answer.as.i;
+}
+
 static void nr_b_lt(Value *self, Value a, Value b) { nr_compare(self, a, b, "<", 0); }
 static void nr_b_gt(Value *self, Value a, Value b) { nr_compare(self, a, b, ">", 1); }
 static void nr_b_le(Value *self, Value a, Value b) { nr_compare(self, a, b, "<=", 2); }
@@ -365,6 +386,12 @@ static void nr_b_is(Value *self, Value v, int tag) {
     if (self->tag == T_BOOL) nr_fail("'is': this answer is already set");
     nr_expect(self, T_UBOOL, "is", "receiver");
     *self = nr_bool(tag == NR_OBJECT || (int)v.tag == tag);
+}
+
+static int nr_test_is(Value v, int tag) {
+    int r = tag == NR_OBJECT || (int)v.tag == tag;
+    nr_release(v);
+    return r;
 }
 
 /* ---- Int ---- */
@@ -824,91 +851,20 @@ static void nr_finish(void) {
 }
 
 
-static const char *const nr_name_list[] = {"length", "quicksort", "first", "last", "f", "answer", "index", "items", "pivot", "boundary", "beforeBoundary", "afterBoundary", "n", "limit", "random", "position", "lastRandom", "previous", "console", "network", "numbers", "original", "small", "line", "seed", "value", "sorted", "lowest", "highest"};
-static const NrSeg path3[] = {{0, 2}};
-static const NrSeg path4[] = {{0, 3}};
-static const NrSeg path7[] = {{0, 3}};
-static const NrSeg path11[] = {{0, 6}};
-static const NrSeg path12[] = {{0, 3}};
-static const NrSeg path16[] = {{0, 7}, {0, 6}};
-static const NrSeg path17[] = {{0, 8}};
-static const NrSeg path20[] = {{0, 0}};
-static const NrSeg path25[] = {{0, 14}, {0, 0}};
-static const NrSeg path28[] = {{0, 0}};
-static const NrSeg path32[] = {{0, 15}};
-static const NrSeg path33[] = {{0, 14}, {0, 0}};
-static const NrSeg path36[] = {{1, 0LL}};
-static const NrSeg path37[] = {{0, 16}};
-static const NrSeg path38[] = {{0, 0}};
-static const NrSeg path40[] = {{0, 14}, {0, 17}};
-static const NrSeg path41[] = {{0, 14}, {0, 15}};
-static void fn2(Value *recv, Value *args, Env *env);
-static void fn10(Value *recv, Value *args, Env *env);
-static void fn15(Value *recv, Value *args, Env *env);
+static const char *const nr_name_list[] = {"length", "quicksort", "last", "index", "first", "pivot", "boundary", "beforeBoundary", "afterBoundary", "items", "n", "limit", "answer", "lastRandom", "previous", "position", "console", "network", "numbers", "original", "small", "line", "seed", "random", "value", "sorted", "lowest", "highest"};
+static const NrSeg path4[] = {{0, 2}};
+static const NrSeg path9[] = {{0, 3}};
+static const NrSeg path12[] = {{0, 0}};
+static const NrSeg path16[] = {{0, 0}};
+static const NrSeg path19[] = {{0, 0}};
+static const NrSeg path22[] = {{0, 0}};
+static const NrSeg path25[] = {{1, 0LL}};
+static const NrSeg path26[] = {{0, 13}};
+static const NrSeg path27[] = {{0, 0}};
+static const NrSeg path28[] = {{0, 14}};
+static const NrSeg path29[] = {{0, 15}};
 static void fn1(Value *recv, Value *args, Env *env);
-static void fn21(Value *recv, Value *args, Env *env);
-static void fn24(Value *recv, Value *args, Env *env);
-static void fn31(Value *recv, Value *args, Env *env);
-static void fn39(Value *recv, Value *args, Env *env);
-
-static void fn2(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_f = nr_retain(args[0]);
-    Value v_first = nr_retain(env->v[0]);
-    Value v_last = nr_retain(env->v[1]);
-    NrSlot slots[] = {{5, recv}, {4, &v_f}, {2, &v_first}, {3, &v_last}}; int nslots = 4;
-    (void)slots; (void)nslots;
-    /* line 10 */
-    { Value a0 = nr_path_get(slots, nslots, v_f, path3, 1); Value a1 = nr_path_get(slots, nslots, v_f, path4, 1); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_f);
-    nr_release(v_first);
-    nr_release(v_last);
-}
-
-static void fn10(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_f = nr_retain(args[0]);
-    Value v_index = nr_retain(env->v[0]);
-    Value v_last = nr_retain(env->v[1]);
-    NrSlot slots[] = {{5, recv}, {4, &v_f}, {6, &v_index}, {3, &v_last}}; int nslots = 4;
-    (void)slots; (void)nslots;
-    /* line 14 */
-    { Value a0 = nr_path_get(slots, nslots, v_f, path11, 1); Value a1 = nr_path_get(slots, nslots, v_f, path12, 1); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_f);
-    nr_release(v_index);
-    nr_release(v_last);
-}
-
-static void fn15(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_f = nr_retain(args[0]);
-    Value v_items = nr_retain(env->v[0]);
-    Value v_index = nr_retain(env->v[1]);
-    Value v_pivot = nr_retain(env->v[2]);
-    NrSlot slots[] = {{5, recv}, {4, &v_f}, {7, &v_items}, {6, &v_index}, {8, &v_pivot}}; int nslots = 5;
-    (void)slots; (void)nslots;
-    /* line 15 */
-    { Value a0 = nr_path_get(slots, nslots, v_f, path16, 2); Value a1 = nr_path_get(slots, nslots, v_f, path17, 1); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_f);
-    nr_release(v_items);
-    nr_release(v_index);
-    nr_release(v_pivot);
-}
+static void fn13(Value *recv, Value *args, Env *env);
 
 static void fn1(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
@@ -921,32 +877,32 @@ static void fn1(Value *recv, Value *args, Env *env) {
     Value v_index = nr_nil();
     Value v_beforeBoundary = nr_nil();
     Value v_afterBoundary = nr_nil();
-    NrSlot slots[] = {{7, recv}, {2, &v_first}, {3, &v_last}, {8, &v_pivot}, {9, &v_boundary}, {6, &v_index}, {10, &v_beforeBoundary}, {11, &v_afterBoundary}}; int nslots = 8;
+    NrSlot slots[] = {{9, recv}, {4, &v_first}, {2, &v_last}, {5, &v_pivot}, {6, &v_boundary}, {3, &v_index}, {7, &v_beforeBoundary}, {8, &v_afterBoundary}}; int nslots = 8;
     (void)slots; (void)nslots;
     /* line 10 */
-    if (nr_test(nr_closure(fn2, 2, 2, v_first, v_last), slots, nslots)) {
-        { Value b = nr_block(&&B6, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
+    if (nr_test_cmp(0, nr_retain(v_first), nr_retain(v_last))) {
+        { Value b = nr_block(&&B3, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
           if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R5; goto *L; }
-R5: ;
+          ks[kp++] = &&R2; goto *L; }
+R2: ;
     }
     goto nr_exit;
-B6: ;
+B3: ;
     /* line 11 */
-    { Value a0 = nr_path_get(slots, nslots, (*recv), path7, 1); nr_assign(&v_pivot, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, (*recv), path4, v_last); nr_assign(&v_pivot, a0); nr_release(a0); }
     /* line 12 */
     { Value a0 = nr_retain(v_first); nr_assign(&v_boundary, a0); nr_release(a0); }
     /* line 13 */
     { Value a0 = nr_retain(v_first); nr_assign(&v_index, a0); nr_release(a0); }
     /* line 14 */
-W8: ;
-    if (!nr_test(nr_closure(fn10, 2, 2, v_index, v_last), slots, nslots)) goto WE9;
-    { Value b = nr_block(&&B14, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
+W5: ;
+    if (!nr_test_cmp(0, nr_retain(v_index), nr_retain(v_last))) goto WE6;
+    { Value b = nr_block(&&B8, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
       if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-      ks[kp++] = &&R13; goto *L; }
-R13: ;
-    goto W8;
-WE9: ;
+      ks[kp++] = &&R7; goto *L; }
+R7: ;
+    goto W5;
+WE6: ;
     /* line 21 */
     { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_last); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 22 */
@@ -959,18 +915,18 @@ WE9: ;
     { Value a0 = nr_retain(v_first); Value a1 = nr_retain(v_beforeBoundary); Value args[] = {a0, a1}; nr_send(recv, 1, 2, args); nr_release(a0); nr_release(a1); }
     { Value a0 = nr_retain(v_afterBoundary); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(recv, 1, 2, args); nr_release(a0); nr_release(a1); }
     goto *ks[--kp];
-B14: ;
+B8: ;
     /* line 15 */
-    if (nr_test(nr_closure(fn15, 2, 3, (*recv), v_index, v_pivot), slots, nslots)) {
-        { Value b = nr_block(&&B19, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
+    if (nr_test_cmp(0, nr_path1(slots, nslots, (*recv), path9, v_index), nr_retain(v_pivot))) {
+        { Value b = nr_block(&&B11, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
           if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R18; goto *L; }
-R18: ;
+          ks[kp++] = &&R10; goto *L; }
+R10: ;
     }
     /* line 19 */
     { Value a0 = nr_int(1LL); nr_b_add(&v_index, a0); nr_release(a0); }
     goto *ks[--kp];
-B19: ;
+B11: ;
     /* line 16 */
     { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_index); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 17 */
@@ -987,13 +943,13 @@ nr_exit: ;
     nr_release(v_afterBoundary);
 }
 
-static void fn21(Value *recv, Value *args, Env *env) {
+static void fn13(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_n = nr_retain(args[0]);
     Value v_limit = nr_retain(env->v[0]);
-    NrSlot slots[] = {{5, recv}, {12, &v_n}, {13, &v_limit}}; int nslots = 3;
+    NrSlot slots[] = {{12, recv}, {10, &v_n}, {11, &v_limit}}; int nslots = 3;
     (void)slots; (void)nslots;
     /* line 51 */
     { Value a0 = nr_retain(v_n); Value a1 = nr_retain(v_limit); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
@@ -1002,63 +958,6 @@ nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_n);
     nr_release(v_limit);
-}
-
-static void fn24(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_f = nr_retain(args[0]);
-    Value v_random = nr_retain(env->v[0]);
-    NrSlot slots[] = {{5, recv}, {4, &v_f}, {14, &v_random}}; int nslots = 3;
-    (void)slots; (void)nslots;
-    /* line 76 */
-    { Value a0 = nr_path_get(slots, nslots, v_f, path25, 2); Value a1 = nr_int(2000LL); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_f);
-    nr_release(v_random);
-}
-
-static void fn31(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_f = nr_retain(args[0]);
-    Value v_position = nr_retain(env->v[0]);
-    Value v_random = nr_retain(env->v[1]);
-    NrSlot slots[] = {{5, recv}, {4, &v_f}, {15, &v_position}, {14, &v_random}}; int nslots = 4;
-    (void)slots; (void)nslots;
-    /* line 88 */
-    { Value a0 = nr_path_get(slots, nslots, v_f, path32, 1); Value a1 = nr_path_get(slots, nslots, v_f, path33, 2); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_f);
-    nr_release(v_position);
-    nr_release(v_random);
-}
-
-static void fn39(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_f = nr_retain(args[0]);
-    Value v_random = nr_retain(env->v[0]);
-    Value v_previous = nr_retain(env->v[1]);
-    Value v_position = nr_retain(env->v[2]);
-    NrSlot slots[] = {{5, recv}, {4, &v_f}, {14, &v_random}, {17, &v_previous}, {15, &v_position}}; int nslots = 5;
-    (void)slots; (void)nslots;
-    /* line 90 */
-    { Value a0 = nr_path_get(slots, nslots, v_f, path40, 2); Value a1 = nr_path_get(slots, nslots, v_f, path41, 2); nr_b_gt(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_f);
-    nr_release(v_random);
-    nr_release(v_previous);
-    nr_release(v_position);
 }
 
 static void nr_main(void) {
@@ -1081,7 +980,7 @@ static void nr_main(void) {
     Value v_previous = nr_nil();
     Value v_lowest = nr_nil();
     Value v_highest = nr_nil();
-    NrSlot slots[] = {{18, &v_console}, {19, &v_network}, {20, &v_numbers}, {21, &v_original}, {3, &v_last}, {13, &v_limit}, {22, &v_small}, {23, &v_line}, {24, &v_seed}, {14, &v_random}, {25, &v_value}, {16, &v_lastRandom}, {26, &v_sorted}, {15, &v_position}, {17, &v_previous}, {27, &v_lowest}, {28, &v_highest}}; int nslots = 17;
+    NrSlot slots[] = {{16, &v_console}, {17, &v_network}, {18, &v_numbers}, {19, &v_original}, {2, &v_last}, {11, &v_limit}, {20, &v_small}, {21, &v_line}, {22, &v_seed}, {23, &v_random}, {24, &v_value}, {13, &v_lastRandom}, {25, &v_sorted}, {15, &v_position}, {14, &v_previous}, {26, &v_lowest}, {27, &v_highest}}; int nslots = 17;
     (void)slots; (void)nslots;
     /* line 9 */
     { Value a0 = nr_closure(fn1, 3, 0); nr_define(T_ARRAY, 1, a0); nr_release(a0); }
@@ -1101,7 +1000,7 @@ static void nr_main(void) {
     /* line 45 */
     { Value a0 = nr_retain(v_numbers); nr_assign(&v_original, a0); nr_release(a0); }
     /* line 46 */
-    { Value a0 = nr_path_get(slots, nslots, v_numbers, path20, 1); nr_assign(&v_last, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_numbers, path12, nr_nil()); nr_assign(&v_last, a0); nr_release(a0); }
     { Value a0 = nr_int(1LL); nr_b_sub(&v_last, a0); nr_release(a0); }
     /* line 47 */
     { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(&v_numbers, 1, 2, args); nr_release(a0); nr_release(a1); }
@@ -1110,7 +1009,7 @@ static void nr_main(void) {
     /* line 50 */
     { Value a0 = nr_retain(v_numbers); nr_assign(&v_small, a0); nr_release(a0); }
     /* line 51 */
-    { Value a0 = nr_closure(fn21, 2, 1, v_limit); nr_b_filter(&v_small, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn13, 2, 1, v_limit); nr_b_filter(&v_small, a0); nr_release(a0); }
     /* line 53 */
     { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
     /* line 54 */
@@ -1137,16 +1036,16 @@ static void nr_main(void) {
     /* line 75 */
     { Value a0 = nr_new_array(); nr_assign(&v_random, a0); nr_release(a0); }
     /* line 76 */
-W22: ;
-    if (!nr_test(nr_closure(fn24, 2, 1, v_random), slots, nslots)) goto WE23;
-    { Value b = nr_block(&&B27, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
+W14: ;
+    if (!nr_test_cmp(0, nr_path1(slots, nslots, v_random, path16, nr_nil()), nr_int(2000LL))) goto WE15;
+    { Value b = nr_block(&&B18, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
       if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-      ks[kp++] = &&R26; goto *L; }
-R26: ;
-    goto W22;
-WE23: ;
+      ks[kp++] = &&R17; goto *L; }
+R17: ;
+    goto W14;
+WE15: ;
     /* line 82 */
-    { Value a0 = nr_path_get(slots, nslots, v_random, path28, 1); nr_assign(&v_lastRandom, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_random, path19, nr_nil()); nr_assign(&v_lastRandom, a0); nr_release(a0); }
     { Value a0 = nr_int(1LL); nr_b_sub(&v_lastRandom, a0); nr_release(a0); }
     /* line 83 */
     { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_lastRandom); Value args[] = {a0, a1}; nr_send(&v_random, 1, 2, args); nr_release(a0); nr_release(a1); }
@@ -1155,23 +1054,23 @@ WE23: ;
     /* line 87 */
     { Value a0 = nr_int(1LL); nr_assign(&v_position, a0); nr_release(a0); }
     /* line 88 */
-W29: ;
-    if (!nr_test(nr_closure(fn31, 2, 2, v_position, v_random), slots, nslots)) goto WE30;
-    { Value b = nr_block(&&B35, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
+W20: ;
+    if (!nr_test_cmp(0, nr_retain(v_position), nr_path1(slots, nslots, v_random, path22, nr_nil()))) goto WE21;
+    { Value b = nr_block(&&B24, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
       if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-      ks[kp++] = &&R34; goto *L; }
-R34: ;
-    goto W29;
-WE30: ;
+      ks[kp++] = &&R23; goto *L; }
+R23: ;
+    goto W20;
+WE21: ;
     /* line 94 */
-    { Value a0 = nr_path_get(slots, nslots, v_random, path36, 1); nr_assign(&v_lowest, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_random, path25, nr_int(0LL)); nr_assign(&v_lowest, a0); nr_release(a0); }
     /* line 95 */
-    { Value a0 = nr_path_get(slots, nslots, v_random, path37, 1); nr_assign(&v_highest, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_random, path26, v_lastRandom); nr_assign(&v_highest, a0); nr_release(a0); }
     /* line 97 */
     { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
     /* line 98 */
     { Value a0 = nr_str("sorted "); nr_b_append(&v_line, a0); nr_release(a0); }
-    { Value a0 = nr_path_get(slots, nslots, v_random, path38, 1); nr_b_append(&v_line, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_random, path27, nr_nil()); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str(" numbers: "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_sorted); nr_b_append(&v_line, a0); nr_release(a0); }
     /* line 103 */
@@ -1186,7 +1085,7 @@ WE30: ;
     /* line 111 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
-B27: ;
+B18: ;
     /* line 77 */
     { Value a0 = nr_int(1103515245LL); nr_b_mul(&v_seed, a0); nr_release(a0); }
     { Value a0 = nr_int(12345LL); nr_b_add(&v_seed, a0); nr_release(a0); }
@@ -1197,21 +1096,21 @@ B27: ;
     /* line 79 */
     { Value a0 = nr_retain(v_value); nr_b_push(&v_random, a0); nr_release(a0); }
     goto *ks[--kp];
-B35: ;
+B24: ;
     /* line 89 */
     { Value a0 = nr_retain(v_position); nr_assign(&v_previous, a0); nr_release(a0); }
     { Value a0 = nr_int(1LL); nr_b_sub(&v_previous, a0); nr_release(a0); }
     /* line 90 */
-    if (nr_test(nr_closure(fn39, 2, 3, v_random, v_previous, v_position), slots, nslots)) {
-        { Value b = nr_block(&&B43, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
+    if (nr_test_cmp(1, nr_path1(slots, nslots, v_random, path28, v_previous), nr_path1(slots, nslots, v_random, path29, v_position))) {
+        { Value b = nr_block(&&B31, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
           if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R42; goto *L; }
-R42: ;
+          ks[kp++] = &&R30; goto *L; }
+R30: ;
     }
     /* line 91 */
     { Value a0 = nr_int(1LL); nr_b_add(&v_position, a0); nr_release(a0); }
     goto *ks[--kp];
-B43: ;
+B31: ;
     /* line 90 */
     { Value a0 = nr_bool(0); nr_b_become(&v_sorted, a0); nr_release(a0); }
     goto *ks[--kp];

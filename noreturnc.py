@@ -411,7 +411,59 @@ class Frame:
         return name
 
     def path_expr(self, root, segs, line):
+        if len(segs) == 1:
+            # Resolve the index now; nr_path1 falls back to the general lookup if the root is a frame.
+            g = segs[0]
+            if isinstance(g, int):
+                idx = f"nr_int({g}LL)"
+            elif g != "length" and self.resolve(g, line, soft=True):
+                idx = self.val(g, line)
+            else:
+                idx = "nr_nil()"
+            return f"nr_path1(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {idx})"
         return f"nr_path_get(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {len(segs)})"
+
+    def inline_condition(self, a):
+        """[ answer f | answer < x y ] written in place, as a C int expression.
+
+        The block would get a fresh copy of this frame as f, and a closure
+        capturing copies of the current values. Neither copy is shared or
+        mutated, so reading this frame's variables directly is equivalent.
+        Returns None when the block does anything more, and the general,
+        allocating path is used instead."""
+        if a.kind != "block" or a.val[0] is None or len(a.val[0]) != 2 or len(a.val[1]) != 1:
+            return None
+        (answer, frame), (s,) = a.val
+        if s.let or s.target != ("var", answer) or len(s.msgs) != 1:
+            return None
+        m = s.msgs[0]
+        if m.name not in OPS and m.name != "is":
+            return None
+        operands = []
+        for x in (m.args if m.name in OPS else m.args[:1]):
+            if x.kind in ("int", "str") or (x.kind == "name" and x.val in LITERALS):
+                operands.append(self.arg_expr(x))
+            elif x.kind == "name":
+                if x.val in (answer, frame) or x.val in CLASSES or not self.resolve(x.val, x.line, soft=True):
+                    return None
+                operands.append(self.arg_expr(x))
+            elif x.kind == "path":
+                root, segs = x.val
+                if root == answer:
+                    return None
+                if root == frame:
+                    if isinstance(segs[0], int) or not self.resolve(segs[0], x.line, soft=True):
+                        return None
+                    root, segs = segs[0], segs[1:]
+                elif not self.resolve(root, x.line, soft=True):
+                    return None
+                operands.append(self.path_expr(root, segs, x.line) if segs else f"nr_retain({self.val(root, x.line)})")
+            else:
+                return None
+        if m.name == "is":
+            return f"nr_test_is({operands[0]}, {CLASSES[m.args[1].val]})"
+        kind = list(OPS).index(m.name)
+        return f"nr_test_cmp({kind}, {operands[0]}, {operands[1]})"
 
     def arg_expr(self, a):
         if a.kind == "int":
@@ -491,7 +543,7 @@ class Frame:
         self.emit(" ".join(p for p in ["{", decls, call, rel, "}"] if p))
 
     def gen_test(self, a):
-        return f"nr_test({self.arg_expr(a)}, slots, nslots)"
+        return self.inline_condition(a) or f"nr_test({self.arg_expr(a)}, slots, nslots)"
 
     def gen_run(self, a, depth=1):
         ret = self.comp.new_name("R")

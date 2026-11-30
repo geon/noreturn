@@ -301,6 +301,17 @@ static Value nr_path_get(NrSlot *slots, int nslots, Value root, const NrSeg *seg
     return nr_retain(cur);
 }
 
+/* A one-step path with its index already resolved by the compiler. Arrays take
+ * the fast path; frames, errors and indexes that live elsewhere take the slow one. */
+static Value nr_path1(NrSlot *slots, int nslots, Value root, const NrSeg *seg, Value idx) {
+    if (root.tag == T_ARRAY) {
+        if (!seg->is_int && seg->v == NR_ID_LENGTH) return nr_int(root.as.a->len);
+        if (idx.tag == T_INT && idx.as.i >= 0 && idx.as.i < root.as.a->len)
+            return nr_retain(root.as.a->data[idx.as.i]);
+    }
+    return nr_path_get(slots, nslots, root, seg, 1);
+}
+
 /* items.index as a receiver: the element was mutated as a copy; write it back. */
 static void nr_path_set(NrSlot *slots, int nslots, Value *root, const NrSeg *seg, Value v) {
     nr_expect(root, T_ARRAY, "path", "base");
@@ -352,6 +363,16 @@ static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) 
     *self = nr_bool(r);
 }
 
+/* Inlined condition blocks: the compiler proved the frame copy unnecessary. */
+static const char *nr_op_names[] = {"<", ">", "<=", ">=", "==", "!="};
+static int nr_test_cmp(int kind, Value a, Value b) {
+    Value answer = nr_ubool();
+    nr_compare(&answer, a, b, nr_op_names[kind], kind);
+    nr_release(a);
+    nr_release(b);
+    return (int)answer.as.i;
+}
+
 static void nr_b_lt(Value *self, Value a, Value b) { nr_compare(self, a, b, "<", 0); }
 static void nr_b_gt(Value *self, Value a, Value b) { nr_compare(self, a, b, ">", 1); }
 static void nr_b_le(Value *self, Value a, Value b) { nr_compare(self, a, b, "<=", 2); }
@@ -364,6 +385,12 @@ static void nr_b_is(Value *self, Value v, int tag) {
     if (self->tag == T_BOOL) nr_fail("'is': this answer is already set");
     nr_expect(self, T_UBOOL, "is", "receiver");
     *self = nr_bool(tag == NR_OBJECT || (int)v.tag == tag);
+}
+
+static int nr_test_is(Value v, int tag) {
+    int r = tag == NR_OBJECT || (int)v.tag == tag;
+    nr_release(v);
+    return r;
 }
 
 /* ---- Int ---- */

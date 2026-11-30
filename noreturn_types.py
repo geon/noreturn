@@ -1,0 +1,340 @@
+"""Static type checking for noreturn.
+
+Every expression gets a class at compile time. A value never changes class,
+so a local's class is fixed by its first `let`, and every message leaves its
+receiver's class as it was.
+
+Types are class names ("Int", "IntArray", ...), or one of
+    "Block"                     a block without parameters
+    ("Function", arg, scope)    a block with parameters, checked where it is used
+    ("Frame", scope)            the f of a condition block
+
+"Object" is dynamic: the compiler accepts it anywhere and the runtime checks
+it. Messages, plain Array elements and received values are Objects.
+
+A method is checked once per receiver class (as the Self compiler did),
+with its parameter classes taken from the first call. A later call with
+other argument classes is an error.
+"""
+from noreturnc import BUILTIN_CLASSES, LITERALS, OPS, CompileError
+
+OBJECT = "Object"
+
+
+class Scope:
+    """The variables of one frame. Blocks with parameters see their creator's scope."""
+
+    def __init__(self, parent=None):
+        self.vars = {}
+        self.parent = parent
+
+    def lookup(self, name):
+        s = self
+        while s:
+            if name in s.vars:
+                return s.vars[name]
+            s = s.parent
+        return None
+
+
+class Classes:
+    """The class hierarchy: built-in classes plus `let X Array of Y` at the top level."""
+
+    def __init__(self, program):
+        self.parent = {c: OBJECT for c in BUILTIN_CLASSES}
+        self.parent[OBJECT] = None
+        self.elem = {}
+        self.methods = {}  # (class, method name) -> the block Arg
+        for s in program:
+            if s.target[0] != "class":
+                continue
+            cls = s.target[1]
+            if s.let:
+                parent = s.let[1].val
+                if not self.inherits(parent, "Array"):
+                    raise CompileError(s.line, f"only Array can be copied into a new class, not {parent}")
+                self.parent[cls] = parent
+                if parent in self.elem:
+                    self.elem[cls] = self.elem[parent]
+            for m in s.msgs:
+                if m.name == "of":
+                    if cls == "Array" or not self.inherits(cls, "Array"):
+                        raise CompileError(m.line, "only a copy of Array can get an element class")
+                    if cls in self.elem:
+                        raise CompileError(m.line, f"{cls} already holds {self.elem[cls]}")
+                    self.elem[cls] = m.args[0].val
+                elif m.name == "define":
+                    block = m.args[1]
+                    if block.kind != "block" or not block.val[0]:
+                        raise CompileError(m.line, "define needs a block whose first parameter is the receiver")
+                    self.methods[(cls, m.args[0].val)] = block
+
+    def inherits(self, cls, base):
+        while cls:
+            if cls == base:
+                return True
+            cls = self.parent.get(cls)
+        return False
+
+    def is_array(self, t):
+        return isinstance(t, str) and self.inherits(t, "Array")
+
+    def element(self, t):
+        return self.elem.get(t, OBJECT)
+
+    def find_method(self, cls, name):
+        c = cls
+        while c:
+            if (c, name) in self.methods:
+                return self.methods[(c, name)]
+            c = self.parent.get(c)
+        return None
+
+
+def name_of(t):
+    return t if isinstance(t, str) else t[0]
+
+
+class Checker:
+    def __init__(self, program):
+        self.program = program
+        self.classes = Classes(program)
+        self.main = Scope()
+        self.main.vars.update(console="Address", network="Address")
+        self.signatures = {}  # (method name, receiver class) -> (argument classes, line)
+        self.checked_blocks = set()
+
+    # -- compatibility
+
+    def fits(self, expected, actual):
+        """Can a value of class `actual` go where `expected` is needed?"""
+        if expected == OBJECT or actual == OBJECT:
+            return True
+        if isinstance(expected, str) and isinstance(actual, str):
+            return self.classes.inherits(actual, expected)
+        return name_of(expected) == name_of(actual)
+
+    def same(self, a, b):
+        """For := and let: the exact same class (or Object, checked at runtime)."""
+        return a == OBJECT or b == OBJECT or name_of(a) == name_of(b)
+
+    def expect(self, expected, actual, line, what):
+        if not self.fits(expected, actual):
+            raise CompileError(line, f"{what}: expected {name_of(expected)}, got {name_of(actual)}")
+
+    # -- the program
+
+    def check(self):
+        self.check_stmts(self.program, self.main)
+        # Methods no call reached are still checked, on their own class with dynamic arguments.
+        for (cls, name), block in self.classes.methods.items():
+            if not any(n == name and self.classes.inherits(c, cls) for n, c in self.signatures):
+                nparams = len(block.val[0]) - 1
+                self.check_method(name, cls, [OBJECT] * nparams, block.line)
+
+    def check_stmts(self, stmts, scope):
+        for s in stmts:
+            self.check_stmt(s, scope)
+
+    def check_stmt(self, s, scope):
+        kind = s.target[0]
+        if kind == "class":
+            return  # gathered by Classes; method bodies are checked per call
+        if kind == "frame":
+            for m in s.msgs:
+                self.check_frame_msg(m, scope)
+            return
+        if s.let:
+            name, value = s.let
+            t = self.type_of(value, scope)
+            old = scope.vars.get(name)
+            if old is not None and not self.same(old, t):
+                raise CompileError(s.line, f"let {name}: it holds {name_of(old)}, cannot hold {name_of(t)}")
+            if old is None or old == OBJECT:
+                scope.vars[name] = t
+        if kind == "var":
+            t = scope.lookup(s.target[1])
+            if t is None:
+                raise CompileError(s.line, f"'{s.target[1]}' is used before its let")
+        else:
+            _, root, segs = s.target
+            t = self.path_type(root, segs, scope, s.line)
+        for m in s.msgs:
+            self.check_msg(t, m, scope)
+
+    # -- expressions
+
+    def type_of(self, a, scope):
+        if a.kind == "int":
+            return "Int"
+        if a.kind == "str":
+            return "String"
+        if a.kind == "path":
+            return self.path_type(a.val[0], a.val[1], scope, a.line)
+        if a.kind == "block":
+            params, stmts = a.val
+            if params is None:
+                self.check_stmts(stmts, scope)  # it runs on this frame
+                return "Block"
+            return ("Function", a, scope)
+        name = a.val
+        if name in LITERALS:
+            return {"true": "Bool", "false": "Bool", "nil": "Nil"}[name]
+        if name[0].isupper():
+            return name  # a class used as a value: a new instance
+        t = scope.lookup(name)
+        if t is None:
+            raise CompileError(a.line, f"'{name}' is used before its let")
+        return t
+
+    def path_type(self, root, segs, scope, line):
+        t = scope.lookup(root)
+        if t is None:
+            raise CompileError(line, f"'{root}' is used before its let")
+        names = scope  # where an index name is looked up
+        for g in segs:
+            if isinstance(t, tuple) and t[0] == "Frame":
+                if isinstance(g, int) or t[1].lookup(g) is None:
+                    raise CompileError(line, f"the frame has no '{g}'")
+                names = t[1]
+                t = names.lookup(g)
+            elif self.classes.is_array(t):
+                if g == "length":
+                    t = "Int"
+                    continue
+                if isinstance(g, str):
+                    it = names.lookup(g)
+                    if it is None:
+                        raise CompileError(line, f"'{g}' is used before its let")
+                    self.expect("Int", it, line, f"index {g}")
+                t = self.classes.element(t)
+            elif t == OBJECT:
+                return OBJECT
+            else:
+                raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
+        return t
+
+    # -- blocks with parameters
+
+    def check_function(self, fn, param_types, line, what):
+        """Check a block with parameters, given the classes of its parameters."""
+        if not (isinstance(fn, tuple) and fn[0] == "Function"):
+            if fn == OBJECT:
+                return
+            raise CompileError(line, f"{what}: expected a block with parameters, got {name_of(fn)}")
+        _, arg, creator = fn
+        params, stmts = arg.val
+        if len(params) != len(param_types):
+            raise CompileError(line, f"{what}: the block needs {len(param_types)} parameters, it has {len(params)}")
+        key = (id(arg), tuple(map(name_of, param_types)))
+        if key in self.checked_blocks:
+            return
+        self.checked_blocks.add(key)
+        scope = Scope(creator)
+        scope.vars.update(zip(params, param_types))
+        self.check_stmts(stmts, scope)
+
+    def check_condition(self, a, scope, line):
+        t = self.type_of(a, scope)
+        if t == "Bool" or t == OBJECT:
+            return
+        self.check_function(t, ["Bool", ("Frame", scope)], line, "condition")
+
+    def check_method(self, name, cls, arg_types, line):
+        block = self.classes.find_method(cls, name)
+        if block is None:
+            raise CompileError(line, f"{cls} does not understand '{name}'")
+        key = (name, cls)
+        if key in self.signatures:
+            known, first = self.signatures[key]
+            for k, (a, b) in enumerate(zip(known, arg_types)):
+                if not self.same(a, b):
+                    raise CompileError(line, f"{cls} {name}: argument {k + 1} is {name_of(b)} here, "
+                                             f"but {name_of(a)} in the call on line {first}")
+            return
+        self.signatures[key] = (list(arg_types), line)
+        params, stmts = block.val
+        scope = Scope(self.main)
+        scope.vars.update(zip(params, [cls] + list(arg_types)))
+        self.check_stmts(stmts, scope)
+
+    # -- messages
+
+    def check_frame_msg(self, m, scope):
+        a = m.args
+        if m.name in ("if", "while"):
+            self.check_condition(a[0], scope, m.line)
+            self.expect("Block", self.type_of(a[1], scope), m.line, m.name)
+        elif m.name == "ifElse":
+            self.check_condition(a[0], scope, m.line)
+            self.expect("Block", self.type_of(a[1], scope), m.line, "ifElse")
+            self.expect("Block", self.type_of(a[2], scope), m.line, "ifElse")
+        elif m.name == "run":
+            self.expect("Block", self.type_of(a[0], scope), m.line, "run")
+        elif m.name == "send":
+            self.expect("Address", self.type_of(a[0], scope), m.line, "send")
+            self.type_of(a[1], scope)
+        elif m.name == "receive":
+            name = a[0].val
+            if name not in scope.vars:
+                scope.vars[name] = OBJECT  # messages are dynamic
+        elif m.name == "actor":
+            self.expect("Address", self.type_of(a[0], scope), m.line, "actor")
+            state = self.type_of(a[1], scope)
+            self.check_function(self.type_of(a[2], scope), [state, OBJECT, "Address"], m.line, "actor handler")
+
+    def check_msg(self, t, m, scope):
+        name, line = m.name, m.line
+        if name == "is":
+            self.expect("Bool", t, line, "is")
+            self.type_of(m.args[0], scope)
+            return
+        args = [self.type_of(a, scope) for a in m.args]
+        if t == OBJECT:
+            # A dynamic receiver: the runtime finds the method. Still check the blocks.
+            return
+        if name == ":=":
+            if not self.same(t, args[0]):
+                raise CompileError(line, f":=: this is {name_of(t)}, cannot hold {name_of(args[0])}")
+        elif name in ("add", "sub", "mul", "div", "mod"):
+            self.expect("Int", t, line, f"{name} receiver")
+            self.expect("Int", args[0], line, name)
+        elif name in OPS:
+            self.expect("Bool", t, line, f"{name} receiver (an answer)")
+            if name in ("==", "!="):
+                if not self.same(args[0], args[1]):
+                    raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
+            else:
+                self.expect("Int", args[0], line, name)
+                self.expect("Int", args[1], line, name)
+        elif name == "not":
+            self.expect("Bool", t, line, "not")
+        elif name in ("and", "or"):
+            self.expect("Bool", t, line, name)
+            self.expect("Bool", args[0], line, name)
+        elif name in ("push", "put", "swap", "filter", "each"):
+            if not self.classes.is_array(t):
+                raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")
+            elem = self.classes.element(t)
+            if name == "push":
+                self.expect(elem, args[0], line, f"push into {t}")
+            elif name == "put":
+                self.expect("Int", args[0], line, "put index")
+                self.expect(elem, args[1], line, f"put into {t}")
+            elif name == "swap":
+                self.expect("Int", args[0], line, "swap")
+                self.expect("Int", args[1], line, "swap")
+            elif name == "filter":
+                self.check_function(args[0], ["Bool", elem], line, "filter")
+            else:
+                self.check_function(args[0], [elem], line, "each")
+        elif name == "append":
+            self.expect("Text", t, line, "append")
+        else:
+            if not isinstance(t, str):
+                raise CompileError(line, f"{name_of(t)} does not understand '{name}'")
+            self.check_method(name, t, args, line)
+
+
+def check(program):
+    Checker(program).check()

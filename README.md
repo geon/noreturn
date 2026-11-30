@@ -45,6 +45,8 @@ let numbers IntArray       # a class used as a value is a new, empty instance
 
 `IntArray` inherits everything defined on `Array`. A plain `Array` holds values of any class.
 
+The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and plain `Array` elements are `Object`s, which the runtime checks instead.
+
 ## Blocks and methods
 
 `[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate:

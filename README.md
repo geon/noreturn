@@ -26,14 +26,24 @@ let last numbers.length sub 1
 
 `items.index` is element `index` of `items`. `items.length` is its length.
 
-## Arrays
+## Types
 
-An array holds values of one type. `of` fixes the type; otherwise the first element does. `of Object` allows any type:
+A value never changes its class. The first `let` fixes a local's class, and `:=` replaces a value with another of the same class:
 
 ```
-let members Array
-members of Address
+let count 0
+count := 5
+flags.index := false
 ```
+
+Capitalized names are classes. A program makes its own at the top level, by copying `Array` and giving it an element class:
+
+```
+let IntArray Array of Int
+let numbers IntArray       # a class used as a value is a new, empty instance
+```
+
+`IntArray` inherits everything defined on `Array`. A plain `Array` holds values of any class.
 
 ## Blocks and methods
 
@@ -59,7 +69,7 @@ frame ifElse condition [ ... ] [ ... ]
 frame while [ answer f | answer < f.index f.items.length ] [ ... ]
 ```
 
-A condition is a block. Its receiver is a fresh `UninitializedBool`, which `<`, `>`, `<=`, `>=`, `==` or `!=` turns into a `Bool`, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`.
+A condition is a block. Its receiver is an unset `Bool`, which `<`, `>`, `<=`, `>=`, `==`, `!=` or `is` sets, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`.
 
 ## Actors
 

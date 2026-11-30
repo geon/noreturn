@@ -29,27 +29,25 @@ import sys
 
 # Builtin messages and their arity. Implemented in noreturn_runtime.c as nr_b_<name>.
 BUILTINS = {
-    "become": 1,
+    ":=": 1,  # replace the value, keeping its class
     "add": 1, "sub": 1, "mul": 1, "div": 1, "mod": 1,
-    "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # UninitializedBool becomes Bool
+    "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "not": 0, "and": 1, "or": 1,
-    "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1, "of": 1,  # of: Array -> Array of a type
-    "is": 2,  # answer is value Type
+    "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1,
+    "is": 2,  # answer is value Class
     "append": 1,
 }
 # Messages understood by `frame`, with their arity.
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "actor": 3, "send": 2, "receive": 1}
-CLASSES = {
-    "Object": "NR_OBJECT", "Nil": "T_NIL", "Int": "T_INT", "Bool": "T_BOOL", "String": "T_STRING",
-    "Array": "T_ARRAY", "Text": "T_TEXT", "Address": "T_ADDRESS", "UninitializedBool": "T_UBOOL",
-}
-# A class used as a value gives an empty instance.
-INSTANCES = {"Array": "nr_new_array()", "Text": "nr_new_text()", "Address": "nr_new_address()",
-             "UninitializedBool": "nr_ubool()"}
+# Built-in classes. Programs add their own with a capitalized let at the top level:
+#   let IntArray Array of Int
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Bool", "String", "Array", "Text", "Address",
+                   "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Operator messages and the C names of their builtins.
 OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
-RESERVED = {"let", "frame", "define", "length", "console", "network"} | set(CLASSES) | set(LITERALS)
+C_NAMES = dict(OPS, **{":=": "assign"})
+RESERVED = {"let", "frame", "define", "length", "console", "network"} | set(LITERALS)
 
 
 class CompileError(Exception):
@@ -91,7 +89,7 @@ def lex(src):
             if first:
                 indent = col
             two = line[i:i + 2]
-            if two in OPS:
+            if two in OPS or two == ":=":
                 kind, val = "op", two
                 i += 2
             elif c in OPS:
@@ -165,6 +163,16 @@ class Parser:
         self.toks = toks
         self.pos = 0
         self.arity = dict(BUILTINS)
+        self.depth = 0  # how many blocks deep the parser is
+        # Classes: the built-in ones, and every capitalized let at the top level.
+        self.classes = list(BUILTIN_CLASSES)
+        for k, t in enumerate(toks):
+            if t.kind == "name" and t.val == "let" and toks[k + 1].kind == "name" and toks[k + 1].val[0].isupper():
+                if t.col != 0:
+                    raise CompileError(t.line, "classes are created only at the top level")
+                if toks[k + 1].val in self.classes:
+                    raise CompileError(t.line, f"class {toks[k + 1].val} already exists")
+                self.classes.append(toks[k + 1].val)
         self.collect_method_arities()
 
     def peek(self):
@@ -216,6 +224,11 @@ class Parser:
             stmts.append(self.parse_stmt())
         return stmts
 
+    def class_arg(self, a, line):
+        if a.kind != "name" or a.val not in self.classes:
+            raise CompileError(line, f"expected a class, got {a.val!r}")
+        return a
+
     def local_name(self, t):
         if t.kind != "name" or t.val in RESERVED or t.val[0].isupper():
             raise CompileError(t.line, f"{t.val!r} cannot be a local name")
@@ -234,18 +247,28 @@ class Parser:
         elif start.val == "let":
             if not self.continues(self.peek(), base):
                 raise CompileError(start.line, "expected: let name value")
-            name = self.local_name(self.next())
-            let = (name, self.parse_arg(base, "let"))
-            target = ("var", name)
+            nt = self.peek()
+            if nt.kind == "name" and nt.val[0].isupper():  # a new class
+                self.next()
+                let = (nt.val, self.class_arg(self.parse_arg(base, "let"), start.line))
+                target = ("class", nt.val)
+            else:
+                name = self.local_name(self.next())
+                let = (name, self.parse_arg(base, "let"))
+                target = ("var", name)
         elif start.val == "frame":
             target = ("frame",)
-        elif start.val in CLASSES:
+        elif start.val[0].isupper():
+            if start.val not in self.classes:
+                raise CompileError(start.line, f"unknown class {start.val}")
             target = ("class", start.val)
         elif start.val in RESERVED and start.val not in ("console", "network"):
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
             target = ("var", start.val)
 
+        if target[0] == "class" and self.depth:
+            raise CompileError(start.line, "classes are created and changed only at the top level")
         msgs = []
         while self.continues(self.peek(), base):
             t = self.next()
@@ -262,21 +285,23 @@ class Parser:
                     self.local_name(Tok("name", args[0].val, t.line, 0, False, 0))
                 msgs.append(Msg(t.val, args, t.line))
             elif target[0] == "class":
+                if t.val == "of":
+                    msgs.append(Msg("of", [self.class_arg(self.parse_arg(base, "of"), t.line)], t.line))
+                    continue
                 if t.val != "define":
-                    raise CompileError(t.line, f"a class only understands define, not '{t.val}'")
+                    raise CompileError(t.line, f"a class only understands define and of, not '{t.val}'")
                 sym = self.next()
                 if sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
                 msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
             else:
-                if t.val in FRAME_MESSAGES or t.val == "define":
+                if t.val in FRAME_MESSAGES or t.val in ("define", "of"):
                     raise CompileError(t.line, f"'{t.val}' is not a message for values")
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
                 args = [self.parse_arg(base, t.val) for _ in range(self.arity[t.val])]
-                cls = args[-1] if t.val in ("of", "is") else None
-                if cls and (cls.kind != "name" or cls.val not in CLASSES):
-                    raise CompileError(t.line, f"expected a type ({', '.join(CLASSES)})")
+                if t.val == "is":
+                    self.class_arg(args[1], t.line)
                 msgs.append(Msg(t.val, args, t.line))
         if not msgs and not let:
             raise CompileError(start.line, f"'{start.val}' is sent no message")
@@ -301,12 +326,14 @@ class Parser:
             else:
                 self.pos, params = save, None
             stmts = []
+            self.depth += 1
             while True:
                 p = self.peek()
                 if p.kind == ";":
                     self.next()
                 elif p.kind == "]":
                     self.next()
+                    self.depth -= 1
                     return Arg("block", (params, stmts), t.line)
                 elif p.kind == "eof":
                     raise CompileError(t.line, "unclosed [")
@@ -446,7 +473,7 @@ class Frame:
             if x.kind in ("int", "str") or (x.kind == "name" and x.val in LITERALS):
                 operands.append(self.arg_expr(x))
             elif x.kind == "name":
-                if x.val in (answer, frame) or x.val in CLASSES or not self.resolve(x.val, x.line, soft=True):
+                if x.val in (answer, frame) or x.val[0].isupper() or not self.resolve(x.val, x.line, soft=True):
                     return None
                 operands.append(self.arg_expr(x))
             elif x.kind == "path":
@@ -463,7 +490,7 @@ class Frame:
             else:
                 return None
         if m.name == "is":
-            return f"nr_test_is({operands[0]}, {CLASSES[m.args[1].val]})"
+            return f"nr_test_is({operands[0]}, nrc_{m.args[1].val})"
         kind = list(OPS).index(m.name)
         return f"nr_test_cmp({kind}, {operands[0]}, {operands[1]})"
 
@@ -485,12 +512,12 @@ class Frame:
             caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
             return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})"
         name = a.val
-        if name in INSTANCES:
-            return INSTANCES[name]
         if name in LITERALS:
             return LITERALS[name]
-        if name in CLASSES:
-            raise CompileError(a.line, f"{name} cannot be used as a value")
+        if name[0].isupper():  # a class used as a value: a new, empty instance
+            if name not in self.comp.classes:
+                raise CompileError(a.line, f"unknown class {name}")
+            return f"nr_new_instance(nrc_{name})"
         return f"nr_retain({self.val(name, a.line)})"
 
     # -- statements
@@ -504,16 +531,23 @@ class Frame:
 
     def gen_stmt(self, s):
         self.emit(f"/* line {s.line} */")
-        if s.let:
-            name, value = s.let
-            self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_assign({self.ptr(name, s.line)}, a0); nr_release(a0); }}")
         kind = s.target[0]
+        if s.let and kind == "class":
+            name, parent = s.let
+            self.emit(f"nrc_{name} = nr_subclass({c_string(name)}, nrc_{parent.val});")
+        elif s.let:
+            name, value = s.let
+            self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_let({self.ptr(name, s.line)}, a0, {c_string(name)});"
+                      " nr_release(a0); }")
         if kind == "frame":
             for m in s.msgs:
                 self.gen_frame_msg(m)
         elif kind == "class":
-            cls = CLASSES[s.target[1]]
+            cls = f"nrc_{s.target[1]}"
             for m in s.msgs:
+                if m.name == "of":
+                    self.emit(f"nr_class_of_elements({cls}, nrc_{m.args[0].val});")
+                    continue
                 ident = self.comp.intern(m.args[0].val)
                 self.emit(f"{{ Value a0 = {self.arg_expr(m.args[1])}; nr_define({cls}, {ident}, a0); nr_release(a0); }}")
         elif kind == "var":
@@ -529,16 +563,13 @@ class Frame:
                       f" {self.index_now(segs[0], s.line)}, pe); nr_release(pe); }}")
 
     def gen_send(self, target, m):
-        if m.name == "of":
-            self.emit(f"nr_b_of({target}, {CLASSES[m.args[0].val]});")
-            return
         if m.name == "is":
-            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_b_is({target}, a0, {CLASSES[m.args[1].val]}); nr_release(a0); }}")
+            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_b_is({target}, a0, nrc_{m.args[1].val}); nr_release(a0); }}")
             return
         temps = [f"a{k}" for k in range(len(m.args))]
         decls = " ".join(f"Value {t} = {self.arg_expr(a)};" for t, a in zip(temps, m.args))
         if m.name in BUILTINS:
-            call = f"nr_b_{OPS.get(m.name, m.name)}({', '.join([target] + temps)});"
+            call = f"nr_b_{C_NAMES.get(m.name, m.name)}({', '.join([target] + temps)});"
         else:
             arr = f"Value args[] = {{{', '.join(temps)}}}; " if temps else ""
             call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {'args' if temps else 'NULL'});"
@@ -650,8 +681,14 @@ class Compiler:
         return self.names.index(name)
 
     def compile(self, src, runtime):
-        Frame(self, None, Parser(lex(src)).parse_program(), None).generate()
+        parser = Parser(lex(src))
+        program = parser.parse_program()
+        self.classes = parser.classes
+        Frame(self, None, program, None).generate()
         out = ["/* Generated by noreturnc. Requires GCC or Clang (computed goto). */", runtime, ""]
+        for name in self.classes:
+            if name not in BUILTIN_CLASSES:
+                out.append(f"static NrClass *nrc_{name};")
         names = ", ".join(c_string(n) for n in self.names) or '""'
         out.append(f"static const char *const nr_name_list[] = {{{names}}};")
         out.extend(self.globals)

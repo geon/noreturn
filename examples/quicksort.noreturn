@@ -5,7 +5,9 @@
 # console is the address of an actor that prints every message it gets.
 
 
-# Sort items[first..last] in place.
+let IntArray Array of Int
+
+# Sort items[first..last] in place. Defined on Array, so IntArray has it too.
 Array define quicksort [ items first last |
     frame if [ answer f | answer < f.first f.last ] [
         let pivot items.last
@@ -29,7 +31,7 @@ Array define quicksort [ items first last |
 
 # ---- a small array ----
 
-let numbers Array
+let numbers IntArray
 numbers
   push 33
   push 7
@@ -72,7 +74,7 @@ frame send console line
 # ---- 2000 pseudo-random numbers ----
 
 let seed 12345
-let random Array
+let random IntArray
 frame while [ answer f | answer < f.random.length 2000 ] [
     seed mul 1103515245 add 12345 mod 2147483648
     let value seed mod 1000
@@ -87,7 +89,7 @@ let sorted true
 let position 1
 frame while [ answer f | answer < f.position f.random.length ] [
     let previous position sub 1
-    frame if [ answer f | answer > f.random.previous f.random.position ] [ sorted become false ]
+    frame if [ answer f | answer > f.random.previous f.random.position ] [ sorted := false ]
     position add 1
 ]
 

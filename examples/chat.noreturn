@@ -6,8 +6,10 @@
 # The room is the shared state: the addresses of everyone connected.
 # The network sends it a connection's address when a client connects,
 # each line the client types as Text, and nil when the client leaves.
+let AddressArray Array of Address
+
 let room Address
-frame actor room Array [ members message sender |
+frame actor room AddressArray [ members message sender |
     frame ifElse [ answer f | answer is f.message Address ] [
         members push message
         frame send message "welcome to the room\n"
@@ -26,9 +28,8 @@ frame actor room Array [ members message sender |
     ]
 ]
 
-let listen Array
+let listen Array               # a plain Array holds anything
 listen
-  of Object
   push 8080
   push room
 frame send network listen

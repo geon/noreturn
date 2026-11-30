@@ -23,15 +23,14 @@
 
 /* Programs use only some builtins. */
 #pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-const-variable"
 
 typedef enum {
-    T_NIL, T_INT, T_BOOL, T_UBOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME,
-    T_ADDRESS, NR_NTAGS
+    T_NIL, T_INT, T_BOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
+    NR_NTAGS
 } Tag;
-#define NR_OBJECT NR_NTAGS /* class index for methods defined on Object */
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "UninitializedBool", "String", "Array", "Text", "Block", "Function",
-    "Frame", "Address", "Object"};
+    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -41,8 +40,9 @@ static const char *const *nr_names;
 typedef struct Value Value;
 typedef struct Env Env;
 typedef struct Snap Snap;
-/* elem: the element type (a Tag), -1 while unknown, NR_OBJECT for any type. */
-typedef struct { long rc; long len, cap; int elem; Value *data; } Arr;
+typedef struct NrClass NrClass;
+/* An array knows its class; the class says which elements it holds. */
+typedef struct { long rc; long len, cap; NrClass *cls; Value *data; } Arr;
 typedef struct { long rc; long len, cap; char *data; } Txt;
 /* A block with parameters. recv is the first parameter, args the rest. */
 typedef void (*NrFn)(Value *recv, Value *args, Env *env);
@@ -59,6 +59,52 @@ struct Value {
         Snap *snap;                                    /* a copy of a frame's locals */
     } as;
 };
+
+/* ---- classes ----
+ * Classes are objects: a name, a parent, a method table, and for arrays the
+ * class of their elements. The built-in classes below say how instances are
+ * stored. Capitalized names are classes; the program creates its own at the
+ * top level by copying Array: `let IntArray Array of Int`. */
+
+typedef struct NrMethod NrMethod;
+struct NrClass {
+    const char *name;
+    NrClass *parent;
+    Tag tag;          /* how instances are stored */
+    NrClass *elem;    /* arrays: the class of the elements; NULL for any */
+    NrMethod *methods;
+};
+
+static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL};
+#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL}
+NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL);
+NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT);
+NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL);
+NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING);
+NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY);
+NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT);
+NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK);
+NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION);
+NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME);
+NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS);
+static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
+    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_String = &nr_cls_string,
+    *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
+    *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
+    *const nrc_Address = &nr_cls_address;
+/* The class of a value of each tag (arrays carry their own). */
+static NrClass *const nr_tag_class[] = {
+    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_string, &nr_cls_array, &nr_cls_text,
+    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address};
+
+static NrClass *nr_class_of(Value v) { return v.tag == T_ARRAY ? v.as.a->cls : nr_tag_class[v.tag]; }
+static const char *nr_type_name(Value v) { return nr_class_of(v)->name; }
+
+static int nr_inherits(const NrClass *c, const NrClass *base) {
+    for (; c; c = c->parent)
+        if (c == base) return 1;
+    return 0;
+}
 
 /* Values captured by a block when it was created (by value). */
 struct Env { long rc; int n; Value v[]; };
@@ -102,14 +148,16 @@ static void *nr_alloc(size_t n) {
 static Value nr_nil(void) { Value v; v.tag = T_NIL; v.as.i = 0; return v; }
 static Value nr_int(int64_t i) { Value v; v.tag = T_INT; v.as.i = i; return v; }
 static Value nr_bool(int b) { Value v; v.tag = T_BOOL; v.as.i = b != 0; return v; }
-static Value nr_ubool(void) { Value v; v.tag = T_UBOOL; v.as.i = 0; return v; }
+/* A condition's answer: a Bool that is not set yet. */
+#define NR_UNSET (-1)
+static Value nr_ubool(void) { Value v; v.tag = T_BOOL; v.as.i = NR_UNSET; return v; }
 static Value nr_str(const char *s) { Value v; v.tag = T_STRING; v.as.s = s; return v; }
 static Value nr_block(void *label, void *frame) {
     Value v; v.tag = T_BLOCK; v.as.b.label = label; v.as.b.frame = frame; return v;
 }
-static Value nr_new_array(void) {
+static Value nr_new_array(NrClass *cls) {
     Arr *a = nr_alloc(sizeof *a);
-    a->rc = 1; a->len = 0; a->cap = 0; a->elem = -1; a->data = NULL;
+    a->rc = 1; a->len = 0; a->cap = 0; a->cls = cls; a->data = NULL;
     Value v; v.tag = T_ARRAY; v.as.a = a; return v;
 }
 static Value nr_new_text(void) {
@@ -205,7 +253,7 @@ static void nr_arr_unique(Value *self) {
     Arr *a = self->as.a;
     if (a->rc == 1) return;
     Arr *c = nr_alloc(sizeof *c);
-    c->rc = 1; c->len = a->len; c->cap = a->len; c->elem = a->elem;
+    c->rc = 1; c->len = a->len; c->cap = a->len; c->cls = a->cls;
     c->data = nr_alloc(sizeof(Value) * (size_t)a->len);
     for (long k = 0; k < a->len; k++) c->data[k] = nr_retain(a->data[k]);
     a->rc--;
@@ -225,25 +273,56 @@ static void nr_txt_unique(Value *self) {
 
 /* ---- classes and methods ---- */
 
-typedef struct NrMethod { int name; Value fn; struct NrMethod *next; } NrMethod;
-static NrMethod *nr_classes[NR_NTAGS + 1];
+struct NrMethod { int name; Value fn; struct NrMethod *next; };
+
+/* `let IntArray Array`: a new class whose parent is Array. */
+static NrClass *nr_subclass(const char *name, NrClass *parent) {
+    if (!nr_inherits(parent, nrc_Array)) nr_fail("let %s: only Array can be copied into a new class", name);
+    NrClass *c = nr_alloc(sizeof *c);
+    c->name = name; c->parent = parent; c->tag = parent->tag; c->elem = parent->elem; c->methods = NULL;
+    return c;
+}
+
+/* `IntArray of Int`: the class's arrays hold only Ints. */
+static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
+    if (cls->tag != T_ARRAY || cls == nrc_Array) nr_fail("of: only a copy of Array can get an element type");
+    if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
+    cls->elem = elem;
+}
+
+/* A class used as a value: a new, empty instance. */
+static Value nr_new_address(void);
+static Value nr_new_instance(NrClass *cls) {
+    switch (cls->tag) {
+    case T_ARRAY: return nr_new_array(cls);
+    case T_TEXT: return nr_new_text();
+    case T_ADDRESS: return nr_new_address();
+    case T_INT: return nr_int(0);
+    case T_BOOL: return nr_bool(0);
+    case T_STRING: return nr_str("");
+    default:
+        if (cls == nrc_Nil) return nr_nil();
+        nr_fail("cannot create an instance of %s", cls->name);
+        return nr_nil();
+    }
+}
 
 /* `Class define name block`: mutates the class. */
-static void nr_define(int cls, int name, Value fn) {
+static void nr_define(NrClass *cls, int name, Value fn) {
     if (fn.tag != T_FUNCTION || fn.as.f.nparams < 1)
         nr_fail("define %s: needs a block whose first parameter is the receiver", nr_names[name]);
-    for (NrMethod *m = nr_classes[cls]; m; m = m->next)
+    for (NrMethod *m = cls->methods; m; m = m->next)
         if (m->name == name) { nr_assign(&m->fn, fn); return; }
     NrMethod *m = nr_alloc(sizeof *m);
-    m->name = name; m->fn = nr_retain(fn); m->next = nr_classes[cls];
-    nr_classes[cls] = m;
+    m->name = name; m->fn = nr_retain(fn); m->next = cls->methods;
+    cls->methods = m;
 }
 
 static void nr_send(Value *recv, int name, int nargs, Value *args) {
     NrMethod *m = NULL;
-    for (int pass = 0; pass < 2 && !m; pass++)
-        for (m = nr_classes[pass ? NR_OBJECT : (int)recv->tag]; m && m->name != name; m = m->next) {}
-    if (!m) nr_fail("%s does not understand '%s'", nr_tag_names[recv->tag], nr_names[name]);
+    for (NrClass *c = nr_class_of(*recv); c && !m; c = c->parent)
+        for (m = c->methods; m && m->name != name; m = m->next) {}
+    if (!m) nr_fail("%s does not understand '%s'", nr_type_name(*recv), nr_names[name]);
     if (m->fn.as.f.nparams - 1 != nargs)
         nr_fail("'%s' takes %d arguments, got %d", nr_names[name], m->fn.as.f.nparams - 1, nargs);
     Value fn = nr_retain(m->fn); /* survives a redefinition during the call */
@@ -339,17 +418,17 @@ static void nr_path_set1(NrSlot *slots, int nslots, Value *root, const NrSeg *se
 }
 
 /* ---- conditions ----
- * A condition is a block [ answer f | ... ]. The frame runs it with a fresh
- * UninitializedBool as receiver and a copy of itself as f. Consumes c. */
+ * A condition is a block [ answer f | ... ]. The frame runs it with an unset
+ * Bool as receiver and a copy of itself as f. Consumes c. */
 
 static int nr_test(Value c, NrSlot *slots, int nslots) {
     int result = 0;
-    if (c.tag == T_BOOL) {
+    if (c.tag == T_BOOL && c.as.i != NR_UNSET) {
         result = (int)c.as.i;
     } else if (c.tag == T_FUNCTION && c.as.f.nparams == 2) {
         Value frame = nr_snapshot(slots, nslots), answer = nr_ubool();
         c.as.f.fn(&answer, &frame, c.as.f.env);
-        if (answer.tag != T_BOOL) nr_fail("condition: the block did not set its answer");
+        if (answer.tag != T_BOOL || answer.as.i == NR_UNSET) nr_fail("condition: the block did not set its answer");
         result = (int)answer.as.i;
         nr_release(answer);
         nr_release(frame);
@@ -361,14 +440,18 @@ static int nr_test(Value c, NrSlot *slots, int nslots) {
     return result;
 }
 
-/* ---- UninitializedBool: comparisons set it, once ---- */
+/* ---- answers: comparisons set an unset Bool, once ---- */
+
+static void nr_expect_unset(const Value *self, const char *op) {
+    nr_expect(self, T_BOOL, op, "receiver");
+    if (self->as.i != NR_UNSET) nr_fail("'%s': this answer is already set", op);
+}
 
 static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) {
-    if (self->tag == T_BOOL) nr_fail("'%s': this answer is already set", op);
-    nr_expect(self, T_UBOOL, op, "receiver");
+    nr_expect_unset(self, op);
     int ordered = kind < 4;
     if (a.tag != b.tag || (a.tag != T_INT && (ordered || (a.tag != T_BOOL && a.tag != T_ADDRESS))))
-        nr_fail("'%s': cannot compare %s with %s", op, nr_tag_names[a.tag], nr_tag_names[b.tag]);
+        nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
     int64_t x = a.as.i, y = b.as.i;
     int r;
     switch (kind) {
@@ -400,14 +483,13 @@ static void nr_b_eq(Value *self, Value a, Value b) { nr_compare(self, a, b, "=="
 static void nr_b_ne(Value *self, Value a, Value b) { nr_compare(self, a, b, "!=", 5); }
 
 /* answer is value Type */
-static void nr_b_is(Value *self, Value v, int tag) {
-    if (self->tag == T_BOOL) nr_fail("'is': this answer is already set");
-    nr_expect(self, T_UBOOL, "is", "receiver");
-    *self = nr_bool(tag == NR_OBJECT || (int)v.tag == tag);
+static void nr_b_is(Value *self, Value v, NrClass *cls) {
+    nr_expect_unset(self, "is");
+    *self = nr_bool(nr_inherits(nr_class_of(v), cls));
 }
 
-static int nr_test_is(Value v, int tag) {
-    int r = tag == NR_OBJECT || (int)v.tag == tag;
+static int nr_test_is(Value v, NrClass *cls) {
+    int r = nr_inherits(nr_class_of(v), cls);
     nr_release(v);
     return r;
 }
@@ -435,7 +517,19 @@ static void nr_b_mod(Value *self, Value a) {
 
 /* ---- Any value ---- */
 
-static void nr_b_become(Value *self, Value a) { nr_assign(self, a); }
+/* `x := value`: replace the value, keeping its class. */
+static void nr_b_assign(Value *self, Value a) {
+    if (nr_class_of(*self) != nr_class_of(a))
+        nr_fail(":=: this is %s, cannot hold %s", nr_type_name(*self), nr_type_name(a));
+    nr_assign(self, a);
+}
+
+/* `let name value`: the first let fixes the local's class. */
+static void nr_let(Value *dst, Value a, const char *name) {
+    if (dst->tag != T_NIL && nr_class_of(*dst) != nr_class_of(a))
+        nr_fail("let %s: it holds %s, cannot hold %s", name, nr_type_name(*dst), nr_type_name(a));
+    nr_assign(dst, a);
+}
 
 /* ---- Bool ---- */
 
@@ -457,21 +551,10 @@ static void nr_check_index(const Arr *a, Value i, const char *name) {
         nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i.as.i, a->len);
 }
 
-/* The element type is fixed by `of`, or by the first element. */
+/* The array's class decides what it may hold. */
 static void nr_check_elem(Arr *a, Value v, const char *name) {
-    if (a->elem < 0) a->elem = (int)v.tag;
-    else if (a->elem != NR_OBJECT && a->elem != (int)v.tag)
-        nr_fail("%s: this is an Array of %s, got %s", name, nr_tag_names[a->elem], nr_tag_names[v.tag]);
-}
-
-/* `of Type`: an Array of unknown type becomes an Array of Type. */
-static void nr_b_of(Value *self, int tag) {
-    nr_expect(self, T_ARRAY, "of", "receiver");
-    int elem = self->as.a->elem;
-    if (elem >= 0 && elem != tag)
-        nr_fail("of: this is already an Array of %s", nr_tag_names[elem]);
-    nr_arr_unique(self);
-    self->as.a->elem = tag;
+    if (a->cls->elem && !nr_inherits(nr_class_of(v), a->cls->elem))
+        nr_fail("%s: %s holds %s, got %s", name, a->cls->name, a->cls->elem->name, nr_type_name(v));
 }
 
 static void nr_b_push(Value *self, Value v) {
@@ -521,12 +604,11 @@ static void nr_b_filter(Value *self, Value f) {
     nr_expect(self, T_ARRAY, "filter", "receiver");
     nr_expect(&f, T_FUNCTION, "filter", "argument");
     if (f.as.f.nparams != 2) nr_fail("filter: the block must be [ answer element | ... ]");
-    Value src = nr_retain(*self), out = nr_new_array();
-    out.as.a->elem = src.as.a->elem;
+    Value src = nr_retain(*self), out = nr_new_array(src.as.a->cls);
     for (long k = 0; k < src.as.a->len; k++) {
         Value answer = nr_ubool(), element = nr_retain(src.as.a->data[k]);
         f.as.f.fn(&answer, &element, f.as.f.env);
-        if (answer.tag != T_BOOL) nr_fail("filter: the block did not set its answer");
+        if (answer.as.i == NR_UNSET) nr_fail("filter: the block did not set its answer");
         if (answer.as.i) nr_b_push(&out, element);
         nr_release(element);
     }

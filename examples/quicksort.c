@@ -24,15 +24,14 @@
 
 /* Programs use only some builtins. */
 #pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-const-variable"
 
 typedef enum {
-    T_NIL, T_INT, T_BOOL, T_UBOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME,
-    T_ADDRESS, NR_NTAGS
+    T_NIL, T_INT, T_BOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
+    NR_NTAGS
 } Tag;
-#define NR_OBJECT NR_NTAGS /* class index for methods defined on Object */
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "UninitializedBool", "String", "Array", "Text", "Block", "Function",
-    "Frame", "Address", "Object"};
+    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -42,8 +41,9 @@ static const char *const *nr_names;
 typedef struct Value Value;
 typedef struct Env Env;
 typedef struct Snap Snap;
-/* elem: the element type (a Tag), -1 while unknown, NR_OBJECT for any type. */
-typedef struct { long rc; long len, cap; int elem; Value *data; } Arr;
+typedef struct NrClass NrClass;
+/* An array knows its class; the class says which elements it holds. */
+typedef struct { long rc; long len, cap; NrClass *cls; Value *data; } Arr;
 typedef struct { long rc; long len, cap; char *data; } Txt;
 /* A block with parameters. recv is the first parameter, args the rest. */
 typedef void (*NrFn)(Value *recv, Value *args, Env *env);
@@ -60,6 +60,52 @@ struct Value {
         Snap *snap;                                    /* a copy of a frame's locals */
     } as;
 };
+
+/* ---- classes ----
+ * Classes are objects: a name, a parent, a method table, and for arrays the
+ * class of their elements. The built-in classes below say how instances are
+ * stored. Capitalized names are classes; the program creates its own at the
+ * top level by copying Array: `let IntArray Array of Int`. */
+
+typedef struct NrMethod NrMethod;
+struct NrClass {
+    const char *name;
+    NrClass *parent;
+    Tag tag;          /* how instances are stored */
+    NrClass *elem;    /* arrays: the class of the elements; NULL for any */
+    NrMethod *methods;
+};
+
+static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL};
+#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL}
+NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL);
+NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT);
+NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL);
+NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING);
+NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY);
+NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT);
+NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK);
+NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION);
+NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME);
+NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS);
+static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
+    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_String = &nr_cls_string,
+    *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
+    *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
+    *const nrc_Address = &nr_cls_address;
+/* The class of a value of each tag (arrays carry their own). */
+static NrClass *const nr_tag_class[] = {
+    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_string, &nr_cls_array, &nr_cls_text,
+    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address};
+
+static NrClass *nr_class_of(Value v) { return v.tag == T_ARRAY ? v.as.a->cls : nr_tag_class[v.tag]; }
+static const char *nr_type_name(Value v) { return nr_class_of(v)->name; }
+
+static int nr_inherits(const NrClass *c, const NrClass *base) {
+    for (; c; c = c->parent)
+        if (c == base) return 1;
+    return 0;
+}
 
 /* Values captured by a block when it was created (by value). */
 struct Env { long rc; int n; Value v[]; };
@@ -103,14 +149,16 @@ static void *nr_alloc(size_t n) {
 static Value nr_nil(void) { Value v; v.tag = T_NIL; v.as.i = 0; return v; }
 static Value nr_int(int64_t i) { Value v; v.tag = T_INT; v.as.i = i; return v; }
 static Value nr_bool(int b) { Value v; v.tag = T_BOOL; v.as.i = b != 0; return v; }
-static Value nr_ubool(void) { Value v; v.tag = T_UBOOL; v.as.i = 0; return v; }
+/* A condition's answer: a Bool that is not set yet. */
+#define NR_UNSET (-1)
+static Value nr_ubool(void) { Value v; v.tag = T_BOOL; v.as.i = NR_UNSET; return v; }
 static Value nr_str(const char *s) { Value v; v.tag = T_STRING; v.as.s = s; return v; }
 static Value nr_block(void *label, void *frame) {
     Value v; v.tag = T_BLOCK; v.as.b.label = label; v.as.b.frame = frame; return v;
 }
-static Value nr_new_array(void) {
+static Value nr_new_array(NrClass *cls) {
     Arr *a = nr_alloc(sizeof *a);
-    a->rc = 1; a->len = 0; a->cap = 0; a->elem = -1; a->data = NULL;
+    a->rc = 1; a->len = 0; a->cap = 0; a->cls = cls; a->data = NULL;
     Value v; v.tag = T_ARRAY; v.as.a = a; return v;
 }
 static Value nr_new_text(void) {
@@ -206,7 +254,7 @@ static void nr_arr_unique(Value *self) {
     Arr *a = self->as.a;
     if (a->rc == 1) return;
     Arr *c = nr_alloc(sizeof *c);
-    c->rc = 1; c->len = a->len; c->cap = a->len; c->elem = a->elem;
+    c->rc = 1; c->len = a->len; c->cap = a->len; c->cls = a->cls;
     c->data = nr_alloc(sizeof(Value) * (size_t)a->len);
     for (long k = 0; k < a->len; k++) c->data[k] = nr_retain(a->data[k]);
     a->rc--;
@@ -226,25 +274,56 @@ static void nr_txt_unique(Value *self) {
 
 /* ---- classes and methods ---- */
 
-typedef struct NrMethod { int name; Value fn; struct NrMethod *next; } NrMethod;
-static NrMethod *nr_classes[NR_NTAGS + 1];
+struct NrMethod { int name; Value fn; struct NrMethod *next; };
+
+/* `let IntArray Array`: a new class whose parent is Array. */
+static NrClass *nr_subclass(const char *name, NrClass *parent) {
+    if (!nr_inherits(parent, nrc_Array)) nr_fail("let %s: only Array can be copied into a new class", name);
+    NrClass *c = nr_alloc(sizeof *c);
+    c->name = name; c->parent = parent; c->tag = parent->tag; c->elem = parent->elem; c->methods = NULL;
+    return c;
+}
+
+/* `IntArray of Int`: the class's arrays hold only Ints. */
+static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
+    if (cls->tag != T_ARRAY || cls == nrc_Array) nr_fail("of: only a copy of Array can get an element type");
+    if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
+    cls->elem = elem;
+}
+
+/* A class used as a value: a new, empty instance. */
+static Value nr_new_address(void);
+static Value nr_new_instance(NrClass *cls) {
+    switch (cls->tag) {
+    case T_ARRAY: return nr_new_array(cls);
+    case T_TEXT: return nr_new_text();
+    case T_ADDRESS: return nr_new_address();
+    case T_INT: return nr_int(0);
+    case T_BOOL: return nr_bool(0);
+    case T_STRING: return nr_str("");
+    default:
+        if (cls == nrc_Nil) return nr_nil();
+        nr_fail("cannot create an instance of %s", cls->name);
+        return nr_nil();
+    }
+}
 
 /* `Class define name block`: mutates the class. */
-static void nr_define(int cls, int name, Value fn) {
+static void nr_define(NrClass *cls, int name, Value fn) {
     if (fn.tag != T_FUNCTION || fn.as.f.nparams < 1)
         nr_fail("define %s: needs a block whose first parameter is the receiver", nr_names[name]);
-    for (NrMethod *m = nr_classes[cls]; m; m = m->next)
+    for (NrMethod *m = cls->methods; m; m = m->next)
         if (m->name == name) { nr_assign(&m->fn, fn); return; }
     NrMethod *m = nr_alloc(sizeof *m);
-    m->name = name; m->fn = nr_retain(fn); m->next = nr_classes[cls];
-    nr_classes[cls] = m;
+    m->name = name; m->fn = nr_retain(fn); m->next = cls->methods;
+    cls->methods = m;
 }
 
 static void nr_send(Value *recv, int name, int nargs, Value *args) {
     NrMethod *m = NULL;
-    for (int pass = 0; pass < 2 && !m; pass++)
-        for (m = nr_classes[pass ? NR_OBJECT : (int)recv->tag]; m && m->name != name; m = m->next) {}
-    if (!m) nr_fail("%s does not understand '%s'", nr_tag_names[recv->tag], nr_names[name]);
+    for (NrClass *c = nr_class_of(*recv); c && !m; c = c->parent)
+        for (m = c->methods; m && m->name != name; m = m->next) {}
+    if (!m) nr_fail("%s does not understand '%s'", nr_type_name(*recv), nr_names[name]);
     if (m->fn.as.f.nparams - 1 != nargs)
         nr_fail("'%s' takes %d arguments, got %d", nr_names[name], m->fn.as.f.nparams - 1, nargs);
     Value fn = nr_retain(m->fn); /* survives a redefinition during the call */
@@ -340,17 +419,17 @@ static void nr_path_set1(NrSlot *slots, int nslots, Value *root, const NrSeg *se
 }
 
 /* ---- conditions ----
- * A condition is a block [ answer f | ... ]. The frame runs it with a fresh
- * UninitializedBool as receiver and a copy of itself as f. Consumes c. */
+ * A condition is a block [ answer f | ... ]. The frame runs it with an unset
+ * Bool as receiver and a copy of itself as f. Consumes c. */
 
 static int nr_test(Value c, NrSlot *slots, int nslots) {
     int result = 0;
-    if (c.tag == T_BOOL) {
+    if (c.tag == T_BOOL && c.as.i != NR_UNSET) {
         result = (int)c.as.i;
     } else if (c.tag == T_FUNCTION && c.as.f.nparams == 2) {
         Value frame = nr_snapshot(slots, nslots), answer = nr_ubool();
         c.as.f.fn(&answer, &frame, c.as.f.env);
-        if (answer.tag != T_BOOL) nr_fail("condition: the block did not set its answer");
+        if (answer.tag != T_BOOL || answer.as.i == NR_UNSET) nr_fail("condition: the block did not set its answer");
         result = (int)answer.as.i;
         nr_release(answer);
         nr_release(frame);
@@ -362,14 +441,18 @@ static int nr_test(Value c, NrSlot *slots, int nslots) {
     return result;
 }
 
-/* ---- UninitializedBool: comparisons set it, once ---- */
+/* ---- answers: comparisons set an unset Bool, once ---- */
+
+static void nr_expect_unset(const Value *self, const char *op) {
+    nr_expect(self, T_BOOL, op, "receiver");
+    if (self->as.i != NR_UNSET) nr_fail("'%s': this answer is already set", op);
+}
 
 static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) {
-    if (self->tag == T_BOOL) nr_fail("'%s': this answer is already set", op);
-    nr_expect(self, T_UBOOL, op, "receiver");
+    nr_expect_unset(self, op);
     int ordered = kind < 4;
     if (a.tag != b.tag || (a.tag != T_INT && (ordered || (a.tag != T_BOOL && a.tag != T_ADDRESS))))
-        nr_fail("'%s': cannot compare %s with %s", op, nr_tag_names[a.tag], nr_tag_names[b.tag]);
+        nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
     int64_t x = a.as.i, y = b.as.i;
     int r;
     switch (kind) {
@@ -401,14 +484,13 @@ static void nr_b_eq(Value *self, Value a, Value b) { nr_compare(self, a, b, "=="
 static void nr_b_ne(Value *self, Value a, Value b) { nr_compare(self, a, b, "!=", 5); }
 
 /* answer is value Type */
-static void nr_b_is(Value *self, Value v, int tag) {
-    if (self->tag == T_BOOL) nr_fail("'is': this answer is already set");
-    nr_expect(self, T_UBOOL, "is", "receiver");
-    *self = nr_bool(tag == NR_OBJECT || (int)v.tag == tag);
+static void nr_b_is(Value *self, Value v, NrClass *cls) {
+    nr_expect_unset(self, "is");
+    *self = nr_bool(nr_inherits(nr_class_of(v), cls));
 }
 
-static int nr_test_is(Value v, int tag) {
-    int r = tag == NR_OBJECT || (int)v.tag == tag;
+static int nr_test_is(Value v, NrClass *cls) {
+    int r = nr_inherits(nr_class_of(v), cls);
     nr_release(v);
     return r;
 }
@@ -436,7 +518,19 @@ static void nr_b_mod(Value *self, Value a) {
 
 /* ---- Any value ---- */
 
-static void nr_b_become(Value *self, Value a) { nr_assign(self, a); }
+/* `x := value`: replace the value, keeping its class. */
+static void nr_b_assign(Value *self, Value a) {
+    if (nr_class_of(*self) != nr_class_of(a))
+        nr_fail(":=: this is %s, cannot hold %s", nr_type_name(*self), nr_type_name(a));
+    nr_assign(self, a);
+}
+
+/* `let name value`: the first let fixes the local's class. */
+static void nr_let(Value *dst, Value a, const char *name) {
+    if (dst->tag != T_NIL && nr_class_of(*dst) != nr_class_of(a))
+        nr_fail("let %s: it holds %s, cannot hold %s", name, nr_type_name(*dst), nr_type_name(a));
+    nr_assign(dst, a);
+}
 
 /* ---- Bool ---- */
 
@@ -458,21 +552,10 @@ static void nr_check_index(const Arr *a, Value i, const char *name) {
         nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i.as.i, a->len);
 }
 
-/* The element type is fixed by `of`, or by the first element. */
+/* The array's class decides what it may hold. */
 static void nr_check_elem(Arr *a, Value v, const char *name) {
-    if (a->elem < 0) a->elem = (int)v.tag;
-    else if (a->elem != NR_OBJECT && a->elem != (int)v.tag)
-        nr_fail("%s: this is an Array of %s, got %s", name, nr_tag_names[a->elem], nr_tag_names[v.tag]);
-}
-
-/* `of Type`: an Array of unknown type becomes an Array of Type. */
-static void nr_b_of(Value *self, int tag) {
-    nr_expect(self, T_ARRAY, "of", "receiver");
-    int elem = self->as.a->elem;
-    if (elem >= 0 && elem != tag)
-        nr_fail("of: this is already an Array of %s", nr_tag_names[elem]);
-    nr_arr_unique(self);
-    self->as.a->elem = tag;
+    if (a->cls->elem && !nr_inherits(nr_class_of(v), a->cls->elem))
+        nr_fail("%s: %s holds %s, got %s", name, a->cls->name, a->cls->elem->name, nr_type_name(v));
 }
 
 static void nr_b_push(Value *self, Value v) {
@@ -522,12 +605,11 @@ static void nr_b_filter(Value *self, Value f) {
     nr_expect(self, T_ARRAY, "filter", "receiver");
     nr_expect(&f, T_FUNCTION, "filter", "argument");
     if (f.as.f.nparams != 2) nr_fail("filter: the block must be [ answer element | ... ]");
-    Value src = nr_retain(*self), out = nr_new_array();
-    out.as.a->elem = src.as.a->elem;
+    Value src = nr_retain(*self), out = nr_new_array(src.as.a->cls);
     for (long k = 0; k < src.as.a->len; k++) {
         Value answer = nr_ubool(), element = nr_retain(src.as.a->data[k]);
         f.as.f.fn(&answer, &element, f.as.f.env);
-        if (answer.tag != T_BOOL) nr_fail("filter: the block did not set its answer");
+        if (answer.as.i == NR_UNSET) nr_fail("filter: the block did not set its answer");
         if (answer.as.i) nr_b_push(&out, element);
         nr_release(element);
     }
@@ -870,7 +952,8 @@ static void nr_finish(void) {
 }
 
 
-static const char *const nr_name_list[] = {"length", "quicksort", "last", "index", "first", "pivot", "boundary", "beforeBoundary", "afterBoundary", "items", "n", "limit", "answer", "lastRandom", "previous", "position", "console", "network", "numbers", "original", "small", "line", "seed", "random", "value", "sorted", "lowest", "highest"};
+static NrClass *nrc_IntArray;
+static const char *const nr_name_list[] = {"length", "quicksort", "last", "index", "first", "pivot", "boundary", "beforeBoundary", "afterBoundary", "items", "n", "limit", "answer", "lastRandom", "previous", "position", "console", "network", "IntArray", "numbers", "original", "small", "line", "seed", "random", "value", "sorted", "lowest", "highest"};
 static const NrSeg path4[] = {{0, 2}};
 static const NrSeg path9[] = {{0, 3}};
 static const NrSeg path12[] = {{0, 0}};
@@ -898,7 +981,7 @@ static void fn1(Value *recv, Value *args, Env *env) {
     Value v_afterBoundary = nr_nil();
     NrSlot slots[] = {{9, recv}, {4, &v_first}, {2, &v_last}, {5, &v_pivot}, {6, &v_boundary}, {3, &v_index}, {7, &v_beforeBoundary}, {8, &v_afterBoundary}}; int nslots = 8;
     (void)slots; (void)nslots;
-    /* line 10 */
+    /* line 12 */
     if (nr_test_cmp(0, nr_retain(v_first), nr_retain(v_last))) {
         { Value b = nr_block(&&B3, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
           if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
@@ -907,13 +990,13 @@ R2: ;
     }
     goto nr_exit;
 B3: ;
-    /* line 11 */
-    { Value a0 = nr_path1(slots, nslots, (*recv), path4, v_last); nr_assign(&v_pivot, a0); nr_release(a0); }
-    /* line 12 */
-    { Value a0 = nr_retain(v_first); nr_assign(&v_boundary, a0); nr_release(a0); }
     /* line 13 */
-    { Value a0 = nr_retain(v_first); nr_assign(&v_index, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, (*recv), path4, v_last); nr_let(&v_pivot, a0, "pivot"); nr_release(a0); }
     /* line 14 */
+    { Value a0 = nr_retain(v_first); nr_let(&v_boundary, a0, "boundary"); nr_release(a0); }
+    /* line 15 */
+    { Value a0 = nr_retain(v_first); nr_let(&v_index, a0, "index"); nr_release(a0); }
+    /* line 16 */
 W5: ;
     if (!nr_test_cmp(0, nr_retain(v_index), nr_retain(v_last))) goto WE6;
     { Value b = nr_block(&&B8, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
@@ -922,33 +1005,33 @@ W5: ;
 R7: ;
     goto W5;
 WE6: ;
-    /* line 21 */
-    { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_last); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 22 */
-    { Value a0 = nr_retain(v_boundary); nr_assign(&v_beforeBoundary, a0); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_sub(&v_beforeBoundary, a0); nr_release(a0); }
     /* line 23 */
-    { Value a0 = nr_retain(v_boundary); nr_assign(&v_afterBoundary, a0); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_add(&v_afterBoundary, a0); nr_release(a0); }
+    { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_last); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 24 */
+    { Value a0 = nr_retain(v_boundary); nr_let(&v_beforeBoundary, a0, "beforeBoundary"); nr_release(a0); }
+    { Value a0 = nr_int(1LL); nr_b_sub(&v_beforeBoundary, a0); nr_release(a0); }
+    /* line 25 */
+    { Value a0 = nr_retain(v_boundary); nr_let(&v_afterBoundary, a0, "afterBoundary"); nr_release(a0); }
+    { Value a0 = nr_int(1LL); nr_b_add(&v_afterBoundary, a0); nr_release(a0); }
+    /* line 26 */
     { Value a0 = nr_retain(v_first); Value a1 = nr_retain(v_beforeBoundary); Value args[] = {a0, a1}; nr_send(recv, 1, 2, args); nr_release(a0); nr_release(a1); }
     { Value a0 = nr_retain(v_afterBoundary); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(recv, 1, 2, args); nr_release(a0); nr_release(a1); }
     goto *ks[--kp];
 B8: ;
-    /* line 15 */
+    /* line 17 */
     if (nr_test_cmp(0, nr_path1(slots, nslots, (*recv), path9, v_index), nr_retain(v_pivot))) {
         { Value b = nr_block(&&B11, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
           if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
           ks[kp++] = &&R10; goto *L; }
 R10: ;
     }
-    /* line 19 */
+    /* line 21 */
     { Value a0 = nr_int(1LL); nr_b_add(&v_index, a0); nr_release(a0); }
     goto *ks[--kp];
 B11: ;
-    /* line 16 */
+    /* line 18 */
     { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_index); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 17 */
+    /* line 19 */
     { Value a0 = nr_int(1LL); nr_b_add(&v_boundary, a0); nr_release(a0); }
     goto *ks[--kp];
 nr_exit: ;
@@ -970,7 +1053,7 @@ static void fn13(Value *recv, Value *args, Env *env) {
     Value v_limit = nr_retain(env->v[0]);
     NrSlot slots[] = {{12, recv}, {10, &v_n}, {11, &v_limit}}; int nslots = 3;
     (void)slots; (void)nslots;
-    /* line 51 */
+    /* line 53 */
     { Value a0 = nr_retain(v_n); Value a1 = nr_retain(v_limit); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -984,6 +1067,7 @@ static void nr_main(void) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
+    Value v_IntArray = nr_nil();
     Value v_numbers = nr_nil();
     Value v_original = nr_nil();
     Value v_last = nr_nil();
@@ -999,13 +1083,16 @@ static void nr_main(void) {
     Value v_previous = nr_nil();
     Value v_lowest = nr_nil();
     Value v_highest = nr_nil();
-    NrSlot slots[] = {{16, &v_console}, {17, &v_network}, {18, &v_numbers}, {19, &v_original}, {2, &v_last}, {11, &v_limit}, {20, &v_small}, {21, &v_line}, {22, &v_seed}, {23, &v_random}, {24, &v_value}, {13, &v_lastRandom}, {25, &v_sorted}, {15, &v_position}, {14, &v_previous}, {26, &v_lowest}, {27, &v_highest}}; int nslots = 17;
+    NrSlot slots[] = {{16, &v_console}, {17, &v_network}, {18, &v_IntArray}, {19, &v_numbers}, {20, &v_original}, {2, &v_last}, {11, &v_limit}, {21, &v_small}, {22, &v_line}, {23, &v_seed}, {24, &v_random}, {25, &v_value}, {13, &v_lastRandom}, {26, &v_sorted}, {15, &v_position}, {14, &v_previous}, {27, &v_lowest}, {28, &v_highest}}; int nslots = 18;
     (void)slots; (void)nslots;
-    /* line 9 */
-    { Value a0 = nr_closure(fn1, 3, 0); nr_define(T_ARRAY, 1, a0); nr_release(a0); }
-    /* line 32 */
-    { Value a0 = nr_new_array(); nr_assign(&v_numbers, a0); nr_release(a0); }
-    /* line 33 */
+    /* line 8 */
+    nrc_IntArray = nr_subclass("IntArray", nrc_Array);
+    nr_class_of_elements(nrc_IntArray, nrc_Int);
+    /* line 11 */
+    { Value a0 = nr_closure(fn1, 3, 0); nr_define(nrc_Array, 1, a0); nr_release(a0); }
+    /* line 34 */
+    { Value a0 = nr_new_instance(nrc_IntArray); nr_let(&v_numbers, a0, "numbers"); nr_release(a0); }
+    /* line 35 */
     { Value a0 = nr_int(33LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
     { Value a0 = nr_int(7LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
     { Value a0 = nr_int(21LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
@@ -1016,45 +1103,45 @@ static void nr_main(void) {
     { Value a0 = nr_int(7LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
     { Value a0 = nr_int(42LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
     { Value a0 = nr_int(1LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    /* line 45 */
-    { Value a0 = nr_retain(v_numbers); nr_assign(&v_original, a0); nr_release(a0); }
-    /* line 46 */
-    { Value a0 = nr_path1(slots, nslots, v_numbers, path12, nr_nil()); nr_assign(&v_last, a0); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_sub(&v_last, a0); nr_release(a0); }
     /* line 47 */
-    { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(&v_numbers, 1, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_numbers); nr_let(&v_original, a0, "original"); nr_release(a0); }
+    /* line 48 */
+    { Value a0 = nr_path1(slots, nslots, v_numbers, path12, nr_nil()); nr_let(&v_last, a0, "last"); nr_release(a0); }
+    { Value a0 = nr_int(1LL); nr_b_sub(&v_last, a0); nr_release(a0); }
     /* line 49 */
-    { Value a0 = nr_int(10LL); nr_assign(&v_limit, a0); nr_release(a0); }
-    /* line 50 */
-    { Value a0 = nr_retain(v_numbers); nr_assign(&v_small, a0); nr_release(a0); }
+    { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(&v_numbers, 1, 2, args); nr_release(a0); nr_release(a1); }
     /* line 51 */
-    { Value a0 = nr_closure(fn13, 2, 1, v_limit); nr_b_filter(&v_small, a0); nr_release(a0); }
+    { Value a0 = nr_int(10LL); nr_let(&v_limit, a0, "limit"); nr_release(a0); }
+    /* line 52 */
+    { Value a0 = nr_retain(v_numbers); nr_let(&v_small, a0, "small"); nr_release(a0); }
     /* line 53 */
-    { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
-    /* line 54 */
+    { Value a0 = nr_closure(fn13, 2, 1, v_limit); nr_b_filter(&v_small, a0); nr_release(a0); }
+    /* line 55 */
+    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
+    /* line 56 */
     { Value a0 = nr_str("before:   "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_original); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 57 */
-    { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 59 */
-    { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
-    /* line 60 */
+    { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 61 */
+    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
+    /* line 62 */
     { Value a0 = nr_str("after:    "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_numbers); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 63 */
-    { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 65 */
-    { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
-    /* line 66 */
+    { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 67 */
+    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
+    /* line 68 */
     { Value a0 = nr_str("below 10: "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_small); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 69 */
+    /* line 71 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 74 */
-    { Value a0 = nr_int(12345LL); nr_assign(&v_seed, a0); nr_release(a0); }
-    /* line 75 */
-    { Value a0 = nr_new_array(); nr_assign(&v_random, a0); nr_release(a0); }
     /* line 76 */
+    { Value a0 = nr_int(12345LL); nr_let(&v_seed, a0, "seed"); nr_release(a0); }
+    /* line 77 */
+    { Value a0 = nr_new_instance(nrc_IntArray); nr_let(&v_random, a0, "random"); nr_release(a0); }
+    /* line 78 */
 W14: ;
     if (!nr_test_cmp(0, nr_path1(slots, nslots, v_random, path16, nr_nil()), nr_int(2000LL))) goto WE15;
     { Value b = nr_block(&&B18, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
@@ -1063,16 +1150,16 @@ W14: ;
 R17: ;
     goto W14;
 WE15: ;
-    /* line 82 */
-    { Value a0 = nr_path1(slots, nslots, v_random, path19, nr_nil()); nr_assign(&v_lastRandom, a0); nr_release(a0); }
+    /* line 84 */
+    { Value a0 = nr_path1(slots, nslots, v_random, path19, nr_nil()); nr_let(&v_lastRandom, a0, "lastRandom"); nr_release(a0); }
     { Value a0 = nr_int(1LL); nr_b_sub(&v_lastRandom, a0); nr_release(a0); }
-    /* line 83 */
+    /* line 85 */
     { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_lastRandom); Value args[] = {a0, a1}; nr_send(&v_random, 1, 2, args); nr_release(a0); nr_release(a1); }
-    /* line 86 */
-    { Value a0 = nr_bool(1); nr_assign(&v_sorted, a0); nr_release(a0); }
-    /* line 87 */
-    { Value a0 = nr_int(1LL); nr_assign(&v_position, a0); nr_release(a0); }
     /* line 88 */
+    { Value a0 = nr_bool(1); nr_let(&v_sorted, a0, "sorted"); nr_release(a0); }
+    /* line 89 */
+    { Value a0 = nr_int(1LL); nr_let(&v_position, a0, "position"); nr_release(a0); }
+    /* line 90 */
 W20: ;
     if (!nr_test_cmp(0, nr_retain(v_position), nr_path1(slots, nslots, v_random, path22, nr_nil()))) goto WE21;
     { Value b = nr_block(&&B24, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
@@ -1081,63 +1168,64 @@ W20: ;
 R23: ;
     goto W20;
 WE21: ;
-    /* line 94 */
-    { Value a0 = nr_path1(slots, nslots, v_random, path25, nr_int(0LL)); nr_assign(&v_lowest, a0); nr_release(a0); }
-    /* line 95 */
-    { Value a0 = nr_path1(slots, nslots, v_random, path26, v_lastRandom); nr_assign(&v_highest, a0); nr_release(a0); }
+    /* line 96 */
+    { Value a0 = nr_path1(slots, nslots, v_random, path25, nr_int(0LL)); nr_let(&v_lowest, a0, "lowest"); nr_release(a0); }
     /* line 97 */
-    { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
-    /* line 98 */
+    { Value a0 = nr_path1(slots, nslots, v_random, path26, v_lastRandom); nr_let(&v_highest, a0, "highest"); nr_release(a0); }
+    /* line 99 */
+    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
+    /* line 100 */
     { Value a0 = nr_str("sorted "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_path1(slots, nslots, v_random, path27, nr_nil()); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str(" numbers: "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_sorted); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 103 */
-    { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 105 */
-    { Value a0 = nr_new_text(); nr_assign(&v_line, a0); nr_release(a0); }
-    /* line 106 */
+    { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 107 */
+    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
+    /* line 108 */
     { Value a0 = nr_str("min "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_lowest); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str(", max "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_highest); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 111 */
+    /* line 113 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 B18: ;
-    /* line 77 */
+    /* line 79 */
     { Value a0 = nr_int(1103515245LL); nr_b_mul(&v_seed, a0); nr_release(a0); }
     { Value a0 = nr_int(12345LL); nr_b_add(&v_seed, a0); nr_release(a0); }
     { Value a0 = nr_int(2147483648LL); nr_b_mod(&v_seed, a0); nr_release(a0); }
-    /* line 78 */
-    { Value a0 = nr_retain(v_seed); nr_assign(&v_value, a0); nr_release(a0); }
+    /* line 80 */
+    { Value a0 = nr_retain(v_seed); nr_let(&v_value, a0, "value"); nr_release(a0); }
     { Value a0 = nr_int(1000LL); nr_b_mod(&v_value, a0); nr_release(a0); }
-    /* line 79 */
+    /* line 81 */
     { Value a0 = nr_retain(v_value); nr_b_push(&v_random, a0); nr_release(a0); }
     goto *ks[--kp];
 B24: ;
-    /* line 89 */
-    { Value a0 = nr_retain(v_position); nr_assign(&v_previous, a0); nr_release(a0); }
+    /* line 91 */
+    { Value a0 = nr_retain(v_position); nr_let(&v_previous, a0, "previous"); nr_release(a0); }
     { Value a0 = nr_int(1LL); nr_b_sub(&v_previous, a0); nr_release(a0); }
-    /* line 90 */
+    /* line 92 */
     if (nr_test_cmp(1, nr_path1(slots, nslots, v_random, path28, v_previous), nr_path1(slots, nslots, v_random, path29, v_position))) {
         { Value b = nr_block(&&B31, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
           if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
           ks[kp++] = &&R30; goto *L; }
 R30: ;
     }
-    /* line 91 */
+    /* line 93 */
     { Value a0 = nr_int(1LL); nr_b_add(&v_position, a0); nr_release(a0); }
     goto *ks[--kp];
 B31: ;
-    /* line 90 */
-    { Value a0 = nr_bool(0); nr_b_become(&v_sorted, a0); nr_release(a0); }
+    /* line 92 */
+    { Value a0 = nr_bool(0); nr_b_assign(&v_sorted, a0); nr_release(a0); }
     goto *ks[--kp];
 nr_exit: ;
     nr_finish();
     nr_frame_exit(my_addr);
     nr_release(v_console);
     nr_release(v_network);
+    nr_release(v_IntArray);
     nr_release(v_numbers);
     nr_release(v_original);
     nr_release(v_last);

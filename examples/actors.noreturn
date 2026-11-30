@@ -35,7 +35,7 @@ answer report
 Int define fetchTotal [ number from |
     frame send from 0
     frame receive reply
-    number become reply
+    number := reply
 ]
 let fetched 0
 fetched fetchTotal counter

@@ -1,0 +1,47 @@
+# actors.noreturn
+
+# A counter actor. Its state is the running total.
+# A nonzero message adds to it; 0 asks for the total.
+let counter Address
+frame actor counter 0 [ total amount sender |
+    frame ifElse [ answer f | answer == f.amount 0 ]
+        [ frame send sender total ]
+        [ total add amount ]
+]
+
+frame send counter 5
+frame send counter 7
+frame send counter 0
+frame receive total             # suspended until the counter replies
+
+let line Text
+line
+  append "total: "
+  append total
+frame send console line
+
+# Addresses are plain values: this block captures a copy of console.
+Int define report [ number |
+    let line Text
+    line
+      append "reported "
+      append number
+    frame send console line
+]
+let answer 42
+answer report
+
+# A method's frame can wait for a reply too. It gets its own address.
+Int define fetchTotal [ number from |
+    frame send from 0
+    frame receive reply
+    number become reply
+]
+let fetched 0
+fetched fetchTotal counter
+
+let line Text
+line
+  append "fetched "
+  append fetched
+frame send console line

@@ -4,59 +4,51 @@
 Usage:
     noreturnc.py program.noreturn [-o program.c] [--run]
 
-The language
-------------
-    receiver message arg1 arg2 ...  sends messages; each one mutates the receiver
-    receiver                        indented lines continue the chain to the
-        message arg                 same receiver
-        message arg
+See README.md for the language. In short:
 
-  * Nothing returns a value. Results are produced by mutating a receiver.
-  * Arguments are immutable: they are literals, names or [ blocks ]. A callee
-    gets a copy (copy-on-write, so copying is cheap).
-  * Messages chain implicitly. The parser knows every message's arity.
-  * `let` and `run` are messages to the current frame:
-        let name value   binds (or rebinds) a local to a copy of value
-        run block        runs a block in this frame, then continues
-  * Control flow has no syntax. `Bool select a b` makes the Bool become a or b;
-    `run` then executes the chosen block. A `run` as the last statement of a
-    block is a jump (tail call), so self-running blocks are loops.
-  * `method Type name params...` defines a method; its indented body may
-    mutate only `self` and its own locals.
+    receiver message arg arg message arg      only the receiver is mutated
+    let name value message arg                 bind a local, then send it messages
+    Array define name [ items a b | ... ]      a method is a block; 1st param is the receiver
+    frame while [ answer f | answer < f.index f.last ] [ ... ]
+        a condition is a block: its receiver is a fresh UninitializedBool,
+        f is a copy of the frame taken at each test
+    let printer Address                        a fresh address
+    frame actor printer state [ state message sender | ... ]
+    frame send printer "hello"                 queue a message (the sender goes along)
+    frame receive reply                        suspend until a message arrives
 
-Compilation
------------
-Each method becomes one C function. Blocks become labels inside it, and
-`run` is a computed goto (a GCC/Clang extension) with a small per-frame
-stack of return addresses: the frame is literally a machine whose state
-includes "where to continue".
+Compilation: each block with parameters becomes a C function (a frame).
+Blocks without parameters run on the frame that created them; they become
+labels in that function, and running one is a computed goto (GCC/Clang)
+with a small stack of return addresses.
 """
 import os
 import re
 import subprocess
 import sys
 
-TYPES = ["Nil", "Int", "Bool", "String", "Array", "Console", "Block"]
-
 # Builtin messages and their arity. Implemented in noreturn_runtime.c as nr_b_<name>.
 BUILTINS = {
     "become": 1,
     "add": 1, "sub": 1, "mul": 1, "div": 1, "mod": 1,
-    "lessThan": 1, "greaterThan": 1, "lessOrEqual": 1, "greaterOrEqual": 1, "equals": 1,
-    "not": 0, "and": 1, "or": 1, "select": 2,
-    "push": 1, "put": 2, "swap": 2, "at": 2, "lengthOf": 1,
-    "print": 1, "newline": 0,
+    "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # UninitializedBool becomes Bool
+    "not": 0, "and": 1, "or": 1,
+    "push": 1, "put": 2, "swap": 2, "filter": 1, "of": 1,  # of: Array -> Array of a type
+    "append": 1,
 }
-FRAME_MESSAGES = ("let", "run")
-# Names that construct a fresh value when used as an argument.
-CONSTANTS = {
-    "Array": "nr_new_array()",
-    "Console": "nr_new_console()",
-    "true": "nr_bool(1)",
-    "false": "nr_bool(0)",
-    "nil": "nr_nil()",
+# Messages understood by `frame`, with their arity.
+FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "actor": 3, "send": 2, "receive": 1}
+CLASSES = {
+    "Object": "NR_OBJECT", "Int": "T_INT", "Bool": "T_BOOL", "String": "T_STRING",
+    "Array": "T_ARRAY", "Text": "T_TEXT", "Address": "T_ADDRESS", "UninitializedBool": "T_UBOOL",
 }
-RESERVED = set(FRAME_MESSAGES) | set(CONSTANTS) | {"method", "self", "console"}
+# A class used as a value gives an empty instance.
+INSTANCES = {"Array": "nr_new_array()", "Text": "nr_new_text()", "Address": "nr_new_address()",
+             "UninitializedBool": "nr_ubool()"}
+LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
+# Operator messages and the C names of their builtins.
+OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
+RESERVED = {"let", "frame", "define", "length", "console"} | set(CLASSES) | set(LITERALS)
 
 
 class CompileError(Exception):
@@ -73,11 +65,9 @@ class Tok:
         self.first = first    # first token on its line
         self.indent = indent  # column of the first token on its line
 
-    def __repr__(self):
-        return f"{self.kind}:{self.val!r}@{self.line}:{self.col}"
-
 
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|\d+))*")
 
 
 def lex(src):
@@ -99,7 +89,14 @@ def lex(src):
             first = indent is None
             if first:
                 indent = col
-            if c in "[];":
+            two = line[i:i + 2]
+            if two in OPS:
+                kind, val = "op", two
+                i += 2
+            elif c in OPS:
+                kind, val = "op", c
+                i += 1
+            elif c in "[];|":
                 kind, val = c, c
                 i += 1
             elif c == '"':
@@ -122,9 +119,14 @@ def lex(src):
                 kind, val = "int", int(m.group())
                 i += len(m.group())
             elif c.isalpha() or c == "_":
-                m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", line[i:])
-                kind, val = "name", m.group()
-                i += len(m.group())
+                m = NAME_RE.match(line, i)
+                text = m.group()
+                i = m.end()
+                if "." in text:
+                    root, *segs = text.split(".")
+                    kind, val = "path", (root, [int(g) if g.isdigit() else g for g in segs])
+                else:
+                    kind, val = "name", text
             else:
                 raise CompileError(ln, f"unexpected character {c!r}")
             toks.append(Tok(kind, val, ln, col, first, indent))
@@ -135,9 +137,10 @@ def lex(src):
 # ---------------------------------------------------------------- AST
 
 class Stmt:
-    def __init__(self, target, msgs, line):
-        self.target = target  # variable name, or None for the frame
-        self.msgs = msgs      # list of Msg
+    def __init__(self, target, let, msgs, line):
+        self.target = target  # ("var", name) | ("path", root, segs) | ("frame",) | ("class", name)
+        self.let = let        # (name, Arg) or None
+        self.msgs = msgs
         self.line = line
 
 
@@ -147,13 +150,11 @@ class Msg:
 
 
 class Arg:
+    # kind: int str name path block symbol
+    #   path:  val = (root, [segment, ...]); a segment is an int or a name
+    #   block: val = (params or None, [Stmt])
     def __init__(self, kind, val, line):
-        self.kind, self.val, self.line = kind, val, line  # kind: int str name block
-
-
-class Method:
-    def __init__(self, type_, name, params, body, line):
-        self.type, self.name, self.params, self.body, self.line = type_, name, params, body, line
+        self.kind, self.val, self.line = kind, val, line
 
 
 # ---------------------------------------------------------------- parser
@@ -177,115 +178,126 @@ class Parser:
         """First pass: user method arities are needed to parse implicit chains."""
         toks = self.toks
         for k, t in enumerate(toks):
-            if t.kind == "name" and t.val == "method" and t.first and t.col == 0:
-                header = [h for h in toks[k + 1:] if h.line == t.line]
-                if len(header) < 2 or any(h.kind != "name" for h in header):
-                    raise CompileError(t.line, "expected: method Type name param...")
-                name, nparams = header[1].val, len(header) - 2
-                if name in RESERVED:
-                    raise CompileError(t.line, f"'{name}' is reserved")
-                if name in BUILTINS:
-                    raise CompileError(t.line, f"'{name}' is a builtin message")
-                if self.arity.get(name, nparams) != nparams:
-                    raise CompileError(t.line, f"method '{name}' defined with different arities")
-                self.arity[name] = nparams
+            if not (t.kind == "name" and t.val == "define"):
+                continue
+            name, bracket = toks[k + 1], toks[k + 2]
+            if name.kind != "name" or bracket.kind != "[":
+                raise CompileError(t.line, "expected: Class define name [ receiver params | ... ]")
+            params, j = [], k + 3
+            while toks[j].kind == "name":
+                params.append(toks[j].val)
+                j += 1
+            if toks[j].kind != "|" or not params:
+                raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
+            if name.val in RESERVED or name.val in FRAME_MESSAGES:
+                raise CompileError(t.line, f"'{name.val}' is reserved")
+            if name.val in BUILTINS:
+                raise CompileError(t.line, f"'{name.val}' is a builtin message")
+            n = len(params) - 1
+            if self.arity.get(name.val, n) != n:
+                raise CompileError(t.line, f"method '{name.val}' defined with different arities")
+            self.arity[name.val] = n
 
     @staticmethod
     def continues(t, base):
         """A statement continues on the same line, or on lines indented deeper than its own."""
-        return t.kind not in ("]", ";", "eof") and (not t.first or t.col > base)
+        return t.kind not in ("]", ";", "|", "eof") and (not t.first or t.col > base)
 
     def parse_program(self):
-        methods, main = [], []
+        stmts = []
         while self.peek().kind != "eof":
             t = self.peek()
             if t.kind == ";":
                 self.next()
                 continue
-            if t.kind == "name" and t.val == "method" and t.col == 0:
-                methods.append(self.parse_method())
-                continue
             if t.col != 0:
                 raise CompileError(t.line, "unexpected indentation")
-            main.append(self.parse_stmt())
-        return methods, main
+            stmts.append(self.parse_stmt())
+        return stmts
 
-    def parse_method(self):
-        kw = self.next()
-        header = []
-        while self.peek().line == kw.line and self.peek().kind != "eof":
-            header.append(self.next())
-        type_, name = header[0].val, header[1].val
-        params = [h.val for h in header[2:]]
-        if type_ not in TYPES:
-            raise CompileError(kw.line, f"unknown type '{type_}' (types: {', '.join(TYPES)})")
-        for p in params:
-            if p in RESERVED or p[0].isupper():
-                raise CompileError(kw.line, f"'{p}' cannot be a parameter name")
-        if len(set(params)) != len(params):
-            raise CompileError(kw.line, "duplicate parameter name")
-        body = []
-        while True:
-            t = self.peek()
-            if t.kind == "eof" or (t.first and t.col == 0):
-                break
-            if t.kind == ";":
-                self.next()
-                continue
-            body.append(self.parse_stmt())
-        return Method(type_, name, params, body, kw.line)
+    def local_name(self, t):
+        if t.kind != "name" or t.val in RESERVED or t.val[0].isupper():
+            raise CompileError(t.line, f"{t.val!r} cannot be a local name")
+        return t.val
 
     def parse_stmt(self):
         start = self.next()
         base = start.indent
-        if start.kind != "name":
+        let = None
+        if start.kind == "path":
+            target = ("path",) + start.val
+            if len(start.val[1]) != 1 or start.val[1][0] == "length":
+                raise CompileError(start.line, "only an array element (items.index) can be a receiver")
+        elif start.kind != "name":
             raise CompileError(start.line, f"a statement must start with a name, got {start.val!r}")
-        msgs = []
-        if start.val in FRAME_MESSAGES:
-            target = None
-            msgs.append(self.parse_frame_msg(start, base))
+        elif start.val == "let":
+            if not self.continues(self.peek(), base):
+                raise CompileError(start.line, "expected: let name value")
+            name = self.local_name(self.next())
+            let = (name, self.parse_arg(base, "let"))
+            target = ("var", name)
+        elif start.val == "frame":
+            target = ("frame",)
+        elif start.val in CLASSES:
+            target = ("class", start.val)
+        elif start.val in RESERVED and start.val != "console":
+            raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
-            if start.val in CONSTANTS or start.val == "method":
-                raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
-            target = start.val
+            target = ("var", start.val)
+
+        msgs = []
         while self.continues(self.peek(), base):
             t = self.next()
-            if t.kind != "name":
+            if t.kind not in ("name", "op"):
                 raise CompileError(t.line, f"expected a message, got {t.val!r}")
-            if target is None:
+            if target[0] == "frame":
                 if t.val not in FRAME_MESSAGES:
-                    raise CompileError(t.line, f"the frame only understands let and run, not '{t.val}'")
-                msgs.append(self.parse_frame_msg(t, base))
+                    raise CompileError(t.line, f"frame understands {', '.join(FRAME_MESSAGES)}; not '{t.val}'")
+                n = FRAME_MESSAGES[t.val]
+                args = [self.parse_arg(base, t.val) for _ in range(n)]
+                if t.val == "receive":
+                    if args[0].kind != "name":
+                        raise CompileError(t.line, "expected: frame receive name")
+                    self.local_name(Tok("name", args[0].val, t.line, 0, False, 0))
+                msgs.append(Msg(t.val, args, t.line))
+            elif target[0] == "class":
+                if t.val != "define":
+                    raise CompileError(t.line, f"a class only understands define, not '{t.val}'")
+                sym = self.next()
+                if sym.kind != "name":
+                    raise CompileError(t.line, "expected: define name [ ... ]")
+                msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
             else:
-                if t.val in FRAME_MESSAGES:
-                    raise CompileError(t.line, f"'{t.val}' is a frame message; start a new statement")
+                if t.val in FRAME_MESSAGES or t.val == "define":
+                    raise CompileError(t.line, f"'{t.val}' is not a message for values")
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
                 args = [self.parse_arg(base, t.val) for _ in range(self.arity[t.val])]
+                if t.val == "of" and (args[0].kind != "name" or args[0].val not in CLASSES):
+                    raise CompileError(t.line, f"expected: of Type ({', '.join(CLASSES)})")
                 msgs.append(Msg(t.val, args, t.line))
-        if not msgs:
+        if not msgs and not let:
             raise CompileError(start.line, f"'{start.val}' is sent no message")
-        return Stmt(target, msgs, start.line)
-
-    def parse_frame_msg(self, t, base):
-        if t.val == "let":
-            nt = self.peek()
-            if not self.continues(nt, base) or nt.kind != "name":
-                raise CompileError(t.line, "expected: let name value")
-            self.next()
-            if nt.val in RESERVED or nt.val[0].isupper():
-                raise CompileError(nt.line, f"'{nt.val}' cannot be a local name")
-            return Msg("let", [Arg("name", nt.val, nt.line), self.parse_arg(base, "let")], t.line)
-        return Msg("run", [self.parse_arg(base, "run")], t.line)
+        return Stmt(target, let, msgs, start.line)
 
     def parse_arg(self, base, msg_name):
         t = self.peek()
         if not self.continues(t, base):
             raise CompileError(self.toks[self.pos - 1].line, f"missing argument for '{msg_name}'")
         self.next()
-        if t.kind in ("int", "str", "name"):
+        if t.kind in ("int", "str", "name", "path"):
             return Arg(t.kind, t.val, t.line)
         if t.kind == "[":
+            save, params = self.pos, []
+            while self.peek().kind == "name":
+                params.append(self.next())
+            if self.peek().kind == "|":
+                self.next()
+                params = [self.local_name(p) for p in params]
+                if len(set(params)) != len(params):
+                    raise CompileError(t.line, "duplicate parameter name")
+            else:
+                self.pos, params = save, None
             stmts = []
             while True:
                 p = self.peek()
@@ -293,7 +305,7 @@ class Parser:
                     self.next()
                 elif p.kind == "]":
                     self.next()
-                    return Arg("block", stmts, t.line)
+                    return Arg("block", (params, stmts), t.line)
                 elif p.kind == "eof":
                     raise CompileError(t.line, "unclosed [")
                 else:
@@ -320,181 +332,276 @@ def c_string(s):
 
 
 def let_targets(stmts, acc):
+    """Locals of a frame: let targets in its body and in its parameterless blocks."""
     for s in stmts:
+        args = []
+        if s.let:
+            acc.append(s.let[0])
+            args.append(s.let[1])
         for m in s.msgs:
-            if m.name == "let":
+            args.extend(m.args)
+            if s.target == ("frame",) and m.name == "receive":
                 acc.append(m.args[0].val)
-            for a in m.args:
-                if a.kind == "block":
-                    let_targets(a.val, acc)
+        for a in args:
+            if a.kind == "block" and a.val[0] is None:
+                let_targets(a.val[1], acc)
     return acc
 
 
-class FunctionGen:
-    """Generates one C function: a method, or the program's main frame."""
+class Frame:
+    """One C function: the program's main frame, or a block with parameters."""
 
-    def __init__(self, compiler, params, body, is_main):
-        self.compiler = compiler
-        self.params = params
+    def __init__(self, comp, params, body, parent):
+        self.comp = comp
+        self.parent = parent
+        self.is_main = parent is None
+        self.receiver = params[0] if params else None
+        self.params = params[1:] if params else []
         self.body = body
-        self.is_main = is_main
-        self.lines = []
-        self.pending_blocks = []
-        locals_ = []
+        self.captures = []
+        self.locals = []
         for name in let_targets(body, []):
-            if name not in locals_ and name not in params:
-                locals_.append(name)
-        self.locals = locals_
-        self.vars = set(params) | set(locals_) | ({"console"} if is_main else {"self"})
+            if name not in self.locals and name not in (params or []) and name != "console":
+                self.locals.append(name)
+        self.lines = []
+        self.pending = []
+        self.fn = "nr_main" if self.is_main else comp.new_name("fn")
 
-    def emit(self, line, depth=1):
-        self.lines.append("    " * depth + line)
+    # -- names
 
-    def var_ptr(self, name, line):
-        if name == "self":
-            if self.is_main:
-                raise CompileError(line, "'self' does not exist outside a method")
-            return "self"
-        if name not in self.vars:
-            raise CompileError(line, f"unknown variable '{name}'")
-        return f"&v_{name}"
+    def owns(self, name):
+        return (name == self.receiver or name in self.params or name in self.locals
+                or name in self.captures or (self.is_main and name == "console"))
+
+    def resolve(self, name, line, soft=False):
+        """Find a variable; names from enclosing frames are captured by value."""
+        if self.owns(name):
+            return True
+        if self.parent and self.parent.resolve(name, line, soft=True):
+            self.captures.append(name)
+            return True
+        if soft:
+            return False
+        raise CompileError(line, f"unknown variable '{name}'")
+
+    def val(self, name, line):
+        self.resolve(name, line)
+        return "(*recv)" if name == self.receiver else f"v_{name}"
+
+    def ptr(self, name, line):
+        self.resolve(name, line)
+        return "recv" if name == self.receiver else f"&v_{name}"
+
+    # -- expressions (each yields a Value the caller owns)
+
+    def segs(self, segs, line):
+        """A static array describing the path steps after the root."""
+        parts = []
+        for g in segs:
+            if isinstance(g, int):
+                parts.append(f"{{1, {g}LL}}")
+            else:
+                if g != "length":
+                    self.resolve(g, line, soft=True)  # an index may live in an outer frame
+                parts.append(f"{{0, {self.comp.intern(g)}}}")
+        name = self.comp.new_name("path")
+        self.comp.globals.append(f"static const NrSeg {name}[] = {{{', '.join(parts)}}};")
+        return name
+
+    def path_expr(self, root, segs, line):
+        return f"nr_path_get(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {len(segs)})"
 
     def arg_expr(self, a):
         if a.kind == "int":
             return f"nr_int({a.val}LL)"
         if a.kind == "str":
             return f"nr_str({c_string(a.val)})"
+        if a.kind == "path":
+            return self.path_expr(a.val[0], a.val[1], a.line)
         if a.kind == "block":
-            label = self.compiler.new_label("B")
-            self.pending_blocks.append((label, a.val))
-            return f"nr_block(&&{label}, (void *)ks)"
+            params, stmts = a.val
+            if params is None:
+                label = self.comp.new_name("B")
+                self.pending.append((label, stmts))
+                return f"nr_block(&&{label}, (void *)ks)"
+            child = Frame(self.comp, params, stmts, self)
+            child.generate()
+            caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
+            return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})"
         name = a.val
-        if name in CONSTANTS:
-            return CONSTANTS[name]
-        if name == "self":
-            if self.is_main:
-                raise CompileError(a.line, "'self' does not exist outside a method")
-            return "nr_retain(*self)"
-        if name not in self.vars:
-            raise CompileError(a.line, f"unknown variable '{name}'")
-        return f"nr_retain(v_{name})"
+        if name in INSTANCES:
+            return INSTANCES[name]
+        if name in LITERALS:
+            return LITERALS[name]
+        if name in CLASSES:
+            raise CompileError(a.line, f"{name} cannot be used as a value")
+        return f"nr_retain({self.val(name, a.line)})"
 
-    def gen_stmts(self, stmts, in_block):
-        for k, s in enumerate(stmts):
-            self.gen_stmt(s, tail=in_block and k == len(stmts) - 1)
+    # -- statements
 
-    def gen_stmt(self, s, tail):
+    def emit(self, line, depth=1):
+        self.lines.append("    " * depth + line)
+
+    def gen_stmts(self, stmts):
+        for s in stmts:
+            self.gen_stmt(s)
+
+    def gen_stmt(self, s):
         self.emit(f"/* line {s.line} */")
-        for k, m in enumerate(s.msgs):
-            self.gen_msg(s, m, tail=tail and k == len(s.msgs) - 1)
-        if self.is_main:
-            self.emit("nr_flush(&v_console);")
+        if s.let:
+            name, value = s.let
+            self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_assign({self.ptr(name, s.line)}, a0); nr_release(a0); }}")
+        kind = s.target[0]
+        if kind == "frame":
+            for m in s.msgs:
+                self.gen_frame_msg(m)
+        elif kind == "class":
+            cls = CLASSES[s.target[1]]
+            for m in s.msgs:
+                ident = self.comp.intern(m.args[0].val)
+                self.emit(f"{{ Value a0 = {self.arg_expr(m.args[1])}; nr_define({cls}, {ident}, a0); nr_release(a0); }}")
+        elif kind == "var":
+            target = self.ptr(s.target[1], s.line)
+            for m in s.msgs:
+                self.gen_send(target, m)
+        else:  # path receiver: mutate a copy of the element, then write it back
+            _, root, segs = s.target
+            self.emit(f"{{ Value pe = {self.path_expr(root, segs, s.line)};")
+            for m in s.msgs:
+                self.gen_send("&pe", m)
+            self.emit(f"  nr_path_set(slots, nslots, {self.ptr(root, s.line)}, {self.segs(segs, s.line)}, pe); }}")
 
-    def gen_msg(self, s, m, tail):
-        if m.name == "let":
-            name = m.args[0].val
-            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[1])}; nr_assign(&v_{name}, a0); nr_release(a0); }}")
+    def gen_send(self, target, m):
+        if m.name == "of":
+            self.emit(f"nr_b_of({target}, {CLASSES[m.args[0].val]});")
             return
-        if m.name == "run":
-            a = self.arg_expr(m.args[0])
-            if tail:
-                # Last thing a block does: jump, keeping the caller's return address.
-                self.emit(f"{{ Value a0 = {a}; void *L = nr_block_label(a0, ks); nr_release(a0); goto *L; }}")
-            else:
-                ret = self.compiler.new_label("R")
-                self.emit(f"{{ Value a0 = {a}; void *L = nr_block_label(a0, ks); nr_release(a0);")
-                self.emit(f"  if (kp == NR_KMAX) nr_fail(\"run: blocks nested too deeply\");")
-                self.emit(f"  ks[kp++] = &&{ret}; goto *L; }}")
-                self.emit(f"{ret}: ;", 0)
-            return
-        target = self.var_ptr(s.target, s.line)
         temps = [f"a{k}" for k in range(len(m.args))]
         decls = " ".join(f"Value {t} = {self.arg_expr(a)};" for t, a in zip(temps, m.args))
-        fn = f"nr_b_{m.name}" if m.name in BUILTINS else f"m_{m.name}"
-        call = f"{fn}({', '.join([target] + temps)});"
+        if m.name in BUILTINS:
+            call = f"nr_b_{OPS.get(m.name, m.name)}({', '.join([target] + temps)});"
+        else:
+            arr = f"Value args[] = {{{', '.join(temps)}}}; " if temps else ""
+            call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {'args' if temps else 'NULL'});"
         rel = " ".join(f"nr_release({t});" for t in temps)
         self.emit(" ".join(p for p in ["{", decls, call, rel, "}"] if p))
 
-    def generate(self, signature):
-        self.emit(signature + " {", 0)
-        self.emit("void *ks[NR_KMAX]; int kp = 0; /* continuation stack used by run */")
-        self.emit("(void)ks; (void)kp;")
-        for p in self.params:
-            self.emit(f"Value v_{p} = nr_retain(p_{p});")
-        if self.is_main:
-            self.emit("Value v_console = nr_new_console();")
-        for name in self.locals:
-            self.emit(f"Value v_{name} = nr_nil();")
-        self.gen_stmts(self.body, in_block=False)
+    def gen_test(self, a):
+        return f"nr_test({self.arg_expr(a)}, slots, nslots)"
+
+    def gen_run(self, a, depth=1):
+        ret = self.comp.new_name("R")
+        self.emit(f"{{ Value b = {self.arg_expr(a)}; void *L = nr_block_label(b, ks); nr_release(b);", depth)
+        self.emit("  if (kp == NR_KMAX) nr_fail(\"frame: blocks nested too deeply\");", depth)
+        self.emit(f"  ks[kp++] = &&{ret}; goto *L; }}", depth)
+        self.emit(f"{ret}: ;", 0)
+
+    def gen_frame_msg(self, m):
+        if m.name == "run":
+            self.gen_run(m.args[0])
+        elif m.name == "send":
+            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; Value a1 = {self.arg_expr(m.args[1])};"
+                      " nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }")
+        elif m.name == "receive":
+            self.emit(f"nr_receive(&my_addr, {self.ptr(m.args[0].val, m.line)});")
+        elif m.name == "actor":
+            temps = [self.arg_expr(a) for a in m.args]
+            self.emit(f"{{ Value a0 = {temps[0]}; Value a1 = {temps[1]}; Value a2 = {temps[2]};"
+                      " nr_spawn(a0, a1, a2); nr_release(a0); nr_release(a1); nr_release(a2); }")
+        elif m.name == "if":
+            self.emit(f"if ({self.gen_test(m.args[0])}) {{")
+            self.gen_run(m.args[1], 2)
+            self.emit("}")
+        elif m.name == "ifElse":
+            self.emit(f"if ({self.gen_test(m.args[0])}) {{")
+            self.gen_run(m.args[1], 2)
+            self.emit("} else {")
+            self.gen_run(m.args[2], 2)
+            self.emit("}")
+        else:  # while
+            top, end = self.comp.new_name("W"), self.comp.new_name("WE")
+            self.emit(f"{top}: ;", 0)
+            self.emit(f"if (!{self.gen_test(m.args[0])}) goto {end};")
+            self.gen_run(m.args[1])
+            self.emit(f"goto {top};")
+            self.emit(f"{end}: ;", 0)
+
+    # -- the function
+
+    def generate(self):
+        self.gen_stmts(self.body)
         self.emit("goto nr_exit;")
-        while self.pending_blocks:
-            label, stmts = self.pending_blocks.pop(0)
+        while self.pending:
+            label, stmts = self.pending.pop(0)
             self.emit(f"{label}: ;", 0)
-            self.gen_stmts(stmts, in_block=True)
+            self.gen_stmts(stmts)
             self.emit("goto *ks[--kp];")
-        self.emit("nr_exit: ;", 0)
+
         if self.is_main:
-            self.emit("nr_flush(&v_console);")
-            self.emit("nr_release(v_console);")
-        for name in self.params + self.locals:
-            self.emit(f"nr_release(v_{name});")
-        self.emit("}", 0)
-        return self.lines
+            out = [f"static void {self.fn}(void) {{"]
+        else:
+            out = [f"static void {self.fn}(Value *recv, Value *args, Env *env) {{",
+                   "    (void)args; (void)env;"]
+        out.append("    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */")
+        out.append("    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */")
+        owned = []
+        for k, p in enumerate(self.params):
+            out.append(f"    Value v_{p} = nr_retain(args[{k}]);")
+            owned.append(p)
+        for k, c in enumerate(self.captures):
+            out.append(f"    Value v_{c} = nr_retain(env->v[{k}]);")
+            owned.append(c)
+        if self.is_main:
+            out.append("    Value v_console = nr_address(0);")
+            owned.append("console")
+        for name in self.locals:
+            out.append(f"    Value v_{name} = nr_nil();")
+            owned.append(name)
+        slots = [f"{{{self.comp.intern(n)}, &v_{n}}}" for n in owned]
+        if self.receiver:
+            slots.insert(0, f"{{{self.comp.intern(self.receiver)}, recv}}")
+        out.append(f"    NrSlot slots[] = {{{', '.join(slots) or '{-1, NULL}'}}}; int nslots = {len(slots)};")
+        out.append("    (void)slots; (void)nslots;")
+        out.extend(self.lines)
+        out.append("nr_exit: ;")
+        if self.is_main:
+            out.append("    nr_finish();")
+        out.append("    nr_frame_exit(my_addr);")
+        for name in owned:
+            out.append(f"    nr_release(v_{name});")
+        out.append("}")
+        self.comp.functions.append((self.fn, self.is_main, out))
 
 
 class Compiler:
     def __init__(self):
-        self.label_count = 0
+        self.counter = 0
+        self.names = ["length"]  # the runtime expects "length" to be name 0
+        self.globals = []
+        self.functions = []
 
-    def new_label(self, prefix):
-        self.label_count += 1
-        return f"{prefix}{self.label_count}"
+    def new_name(self, prefix):
+        self.counter += 1
+        return f"{prefix}{self.counter}"
+
+    def intern(self, name):
+        if name not in self.names:
+            self.names.append(name)
+        return self.names.index(name)
 
     def compile(self, src, runtime):
-        methods, main = Parser(lex(src)).parse_program()
-
-        by_name = {}
-        for m in methods:
-            group = by_name.setdefault(m.name, {})
-            if m.type in group:
-                raise CompileError(m.line, f"method {m.type} {m.name} defined twice")
-            group[m.type] = m
-
+        Frame(self, None, Parser(lex(src)).parse_program(), None).generate()
         out = ["/* Generated by noreturnc. Requires GCC or Clang (computed goto). */", runtime, ""]
-
-        # Prototypes for dispatchers and implementations.
-        for name, group in by_name.items():
-            arity = len(next(iter(group.values())).params)
-            ps = "".join(f", Value a{k}" for k in range(arity))
-            out.append(f"static void m_{name}(Value *self{ps});")
-            for m in group.values():
-                pps = "".join(f", Value p_{p}" for p in m.params)
-                out.append(f"static void m_{name}__{m.type}(Value *self{pps});")
+        names = ", ".join(c_string(n) for n in self.names) or '""'
+        out.append(f"static const char *const nr_name_list[] = {{{names}}};")
+        out.extend(self.globals)
+        for fn, is_main, _ in self.functions:
+            if not is_main:
+                out.append(f"static void {fn}(Value *recv, Value *args, Env *env);")
         out.append("")
-
-        # Dispatchers: pick the implementation by the receiver's current type.
-        for name, group in by_name.items():
-            arity = len(next(iter(group.values())).params)
-            ps = "".join(f", Value a{k}" for k in range(arity))
-            args = "".join(f", a{k}" for k in range(arity))
-            out.append(f"static void m_{name}(Value *self{ps}) {{")
-            out.append("    switch (self->tag) {")
-            for t in group:
-                out.append(f"    case T_{t.upper()}: m_{name}__{t}(self{args}); return;")
-            out.append(f'    default: nr_fail("%s does not understand \'{name}\'", nr_tag_names[self->tag]);')
-            out.append("    }")
-            out.append("}")
+        for _, _, lines in self.functions:
+            out.extend(lines)
             out.append("")
-
-        for m in methods:
-            pps = "".join(f", Value p_{p}" for p in m.params)
-            sig = f"static void m_{m.name}__{m.type}(Value *self{pps})"
-            out.extend(FunctionGen(self, m.params, m.body, is_main=False).generate(sig))
-            out.append("")
-
-        out.extend(FunctionGen(self, [], main, is_main=True).generate("static void nr_main(void)"))
-        out.append("")
-        out.append("int main(void) { nr_main(); return 0; }")
+        out.append("int main(void) { nr_names = nr_name_list; nr_start(); nr_main(); return 0; }")
         return "\n".join(out) + "\n"
 
 
@@ -506,7 +613,7 @@ def main(argv):
         out_path = argv[argv.index("-o") + 1]
         args.remove(out_path)
     if len(args) != 1:
-        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        print("usage: noreturnc.py program.noreturn [-o program.c] [--run]", file=sys.stderr)
         return 2
     src_path = args[0]
     out_path = out_path or os.path.splitext(src_path)[0] + ".c"
@@ -524,7 +631,7 @@ def main(argv):
         f.write(c)
     if run:
         exe = os.path.splitext(out_path)[0]
-        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-Wno-unused-label", "-o", exe, out_path], check=True)
+        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-o", exe, out_path], check=True)
         return subprocess.run([exe]).returncode
     return 0
 

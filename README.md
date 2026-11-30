@@ -1,6 +1,6 @@
 # noreturn
 
-An object-oriented language where nothing returns. Methods mutate their receiver; arguments are immutable.
+An object-oriented language where nothing returns. A message mutates its receiver; arguments are immutable copies.
 
 ## Statements
 
@@ -8,56 +8,82 @@ An object-oriented language where nothing returns. Methods mutate their receiver
 receiver message arg arg message arg
 ```
 
-Messages chain implicitly. Indented lines continue the chain:
+Messages chain. Indented lines continue the chain:
 
 ```
-console
-    print "hello"
-    newline
+numbers
+    push 1
+    push 2
 ```
 
-Arguments are literals (`42`, `"text"`, `true`), names, or blocks `[ ... ]`. Use `;` to put several statements on one line.
-
-## Locals and results
-
-`let` binds a local to a copy of a value. Since there are no return values, you compute a result by mutating a receiver:
+`let` binds a local, and the chain continues on it:
 
 ```
-let n 0
-n lengthOf xs sub 1      # n = length - 1
+let last numbers.length sub 1
 ```
+
+## Paths
+
+`items.index` is element `index` of `items`. `items.length` is its length.
+
+## Arrays
+
+An array holds values of one type. `of` fixes the type; otherwise the first element does. `of Object` allows any type:
+
+```
+let members Array
+members of Address
+```
+
+## Blocks and methods
+
+`[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate:
+
+```
+Array define quicksort [ items first last |
+    ...
+]
+
+numbers filter [ n | n lessThan limit ]
+```
+
+Blocks capture outer variables by value.
 
 ## Control flow
 
-There is none built in. A Bool `select`s a block and becomes it, then the frame `run`s it:
+`frame` is the current frame. It runs blocks on itself:
 
 ```
-let cond x
-cond lessThan 10 select [ x add 1 ] [ x sub 1 ]
-run cond
+frame if [ answer f | answer < f.index f.last ] [ ... ]
+frame ifElse condition [ ... ] [ ... ]
+frame while [ answer f | answer < f.index f.items.length ] [ ... ]
 ```
 
-A block that ends with `run` on itself is a loop.
+A condition is a block. Its receiver is a fresh `UninitializedBool`, which `<`, `>`, `<=`, `>=`, `==` or `!=` turns into a `Bool`, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`.
 
-## Methods
+## Actors
+
+An address is a plain value you can pass around. An actor is bound to one with an initial state and a handler. The handler's receiver is the actor's state:
 
 ```
-method Array sum total      # receiver type, name, parameters
-    ...                     # may mutate only self and its own locals
+let counter Address
+frame actor counter 0 [ total amount sender | total add amount ]
+
+frame send counter 5        # the sending frame's address goes along as sender
+frame receive reply         # suspends this frame until a message arrives
 ```
 
-## Builtins
+`console` is the address of an actor that prints every message it gets:
 
-| Type | Messages |
-|---|---|
-| Any | `become x` |
-| Int | `add` `sub` `mul` `div` `mod` · `lessThan` `greaterThan` `lessOrEqual` `greaterOrEqual` `equals` (Int becomes Bool) · `at array i` `lengthOf array` |
-| Bool | `not` `and` `or` `select a b` |
-| Array | `push v` `put i v` `swap i j` |
-| Console | `print v` `newline` |
+```
+let line Text
+line append "total: " append total
+frame send console line
+```
 
 ## Running
 
 ```
 python3 noreturnc.py examples/quicksort.noreturn --run
+./run_tests.sh
 ```

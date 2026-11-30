@@ -1,0 +1,36 @@
+# chat.noreturn: a chat server over plain TCP.
+#
+# Run it, then connect from a few terminals with:  nc localhost 8080
+# Every line a client types is sent to every connected client.
+
+# The room is the shared state: the addresses of everyone connected.
+# The network sends it a connection's address when a client connects,
+# each line the client types as Text, and nil when the client leaves.
+let room Address
+frame actor room Array [ members message sender |
+    frame ifElse [ answer f | answer is f.message Address ] [
+        members push message
+        frame send message "welcome to the room\n"
+    ] [
+        frame ifElse [ answer f | answer is f.message Nil ] [
+            members filter [ answer member | answer != member sender ]
+        ] [
+            let line Text
+            line
+              append sender
+              append ": "
+              append message
+              append "\n"
+            members each [ member | frame send member line ]
+        ]
+    ]
+]
+
+let listen Array
+listen
+  of Object
+  push 8080
+  push room
+frame send network listen
+
+frame send console "chat server on port 8080; connect with: nc localhost 8080"

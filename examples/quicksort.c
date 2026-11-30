@@ -9,11 +9,18 @@
  * Builtin methods take the receiver by pointer (it is the only thing
  * they may mutate) and arguments by value (they are immutable).
  */
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 /* Programs use only some builtins. */
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -353,6 +360,13 @@ static void nr_b_ge(Value *self, Value a, Value b) { nr_compare(self, a, b, ">="
 static void nr_b_eq(Value *self, Value a, Value b) { nr_compare(self, a, b, "==", 4); }
 static void nr_b_ne(Value *self, Value a, Value b) { nr_compare(self, a, b, "!=", 5); }
 
+/* answer is value Type */
+static void nr_b_is(Value *self, Value v, int tag) {
+    if (self->tag == T_BOOL) nr_fail("'is': this answer is already set");
+    nr_expect(self, T_UBOOL, "is", "receiver");
+    *self = nr_bool(tag == NR_OBJECT || (int)v.tag == tag);
+}
+
 /* ---- Int ---- */
 
 static void nr_int_op(Value *self, Value a, const char *name) {
@@ -443,6 +457,20 @@ static void nr_b_swap(Value *self, Value i, Value j) {
     d[i.as.i] = d[j.as.i];
     d[j.as.i] = t;
 }
+/* Run the block [ element | ... ] once per element, on a copy of it. */
+static void nr_b_each(Value *self, Value f) {
+    nr_expect(self, T_ARRAY, "each", "receiver");
+    nr_expect(&f, T_FUNCTION, "each", "argument");
+    if (f.as.f.nparams != 1) nr_fail("each: the block must be [ element | ... ]");
+    Value src = nr_retain(*self);
+    for (long k = 0; k < src.as.a->len; k++) {
+        Value element = nr_retain(src.as.a->data[k]);
+        f.as.f.fn(&element, NULL, f.as.f.env);
+        nr_release(element);
+    }
+    nr_release(src);
+}
+
 /* Keep the elements for which the condition block [ answer element | ... ] answers true. */
 static void nr_b_filter(Value *self, Value f) {
     nr_expect(self, T_ARRAY, "filter", "receiver");
@@ -508,18 +536,29 @@ static void nr_b_append(Value *self, Value v) {
  * [ state message sender | ... ] that runs once per message, on the
  * actor's state. A frame gets a mailbox when it first sends or receives;
  * a frame that receives is suspended while the scheduler runs actors,
- * until a message for it arrives. Address 0 is the console actor. */
+ * until a message for it arrives.
+ *
+ * Built-in mailboxes: address 0 is the console, address 1 the network,
+ * and every client connection gets an address of its own. */
+
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
 
 typedef struct NrMsg { Value body; int64_t sender; struct NrMsg *next; } NrMsg;
 typedef struct {
     NrMsg *head, *tail;
-    int dead;            /* a frame that has finished: messages to it are dropped */
-    int actor, busy;     /* busy: the handler is running, so don't start it again */
+    NrKind kind;
+    int dead;            /* finished frame or closed socket: messages to it are dropped */
+    int busy;            /* the handler is running, so don't start it again */
     Value state, handler;
+    int fd;              /* socket */
+    int64_t owner;       /* socket: who receives its lines */
+    char *buf; long blen, bcap; /* socket: a partial line */
 } NrMailbox;
 
 static NrMailbox *nr_boxes;
 static int64_t nr_nboxes, nr_capboxes;
+#define NR_CONSOLE_ADDR 0
+#define NR_NETWORK_ADDR 1
 
 static Value nr_address(int64_t id) { Value v; v.tag = T_ADDRESS; v.as.i = id; return v; }
 
@@ -531,7 +570,7 @@ static Value nr_new_address(void) {
     }
     NrMailbox *b = &nr_boxes[nr_nboxes];
     memset(b, 0, sizeof *b);
-    b->state = nr_nil(); b->handler = nr_nil();
+    b->state = nr_nil(); b->handler = nr_nil(); b->fd = -1;
     return nr_address(nr_nboxes++);
 }
 
@@ -551,6 +590,14 @@ static NrMsg *nr_dequeue(int64_t id) {
     return m;
 }
 
+static void nr_drop(NrMsg *m) { nr_release(m->body); free(m); }
+
+static void nr_kill(int64_t id) {
+    nr_boxes[id].dead = 1;
+    NrMsg *m;
+    while ((m = nr_dequeue(id))) nr_drop(m);
+}
+
 /* A frame's own address, created on first use. */
 static int64_t nr_frame_address(int64_t *addr) {
     if (*addr < 0) *addr = nr_new_address().as.i;
@@ -558,10 +605,7 @@ static int64_t nr_frame_address(int64_t *addr) {
 }
 
 static void nr_frame_exit(int64_t addr) {
-    if (addr < 0) return;
-    nr_boxes[addr].dead = 1;
-    NrMsg *m;
-    while ((m = nr_dequeue(addr))) { nr_release(m->body); free(m); }
+    if (addr >= 0) nr_kill(addr);
 }
 
 /* frame send address message */
@@ -576,46 +620,178 @@ static void nr_spawn(Value addr, Value state, Value handler) {
     if (handler.tag != T_FUNCTION || handler.as.f.nparams != 3)
         nr_fail("actor: the handler must be a block [ state message sender | ... ]");
     NrMailbox *b = &nr_boxes[addr.as.i];
-    if (b->actor || b->dead) nr_fail("actor: this address is already in use");
-    b->actor = 1;
+    if (b->kind != NR_PLAIN || b->dead) nr_fail("actor: this address is already in use");
+    b->kind = NR_ACTOR;
     b->state = nr_retain(state);
     b->handler = nr_retain(handler);
 }
 
-static void nr_console_print(Value v) {
+/* Any value as text: Text and String as they are, everything else as `append` shows it. */
+static Value nr_as_text(Value v) {
     Value t = nr_new_text();
     nr_b_append(&t, v);
+    return t;
+}
+
+static void nr_console_print(Value v) {
+    Value t = nr_as_text(v);
     nr_txt_append(&t, "\n", 1);
     fwrite(t.as.t->data, 1, (size_t)t.as.t->len, stdout);
     fflush(stdout);
     nr_release(t);
 }
 
-/* Deliver one message to an actor that is not busy. Returns 0 if there was none. */
+/* ---- the network ----
+ * Send the network [ port listener ] to listen on 127.0.0.1:port. The
+ * listener then gets: a connection's address when a client connects, each
+ * line the client sends as Text (from the connection's address), and nil
+ * when the client disconnects. Send a connection Text to write it, nil to
+ * close it. */
+
+typedef struct { int fd; int64_t listener; } NrListen;
+static NrListen *nr_listens;
+static int nr_nlistens;
+
+static void nr_net_listen(Value req) {
+    if (req.tag != T_ARRAY || req.as.a->len != 2 || req.as.a->data[0].tag != T_INT
+        || req.as.a->data[1].tag != T_ADDRESS)
+        nr_fail("network: expected [ port listener ], an Array of Object with an Int and an Address");
+    int port = (int)req.as.a->data[0].as.i;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons((uint16_t)port);
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (fd < 0 || bind(fd, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(fd, 16) < 0)
+        nr_fail("network: cannot listen on port %d", port);
+    nr_listens = realloc(nr_listens, sizeof(NrListen) * (size_t)(nr_nlistens + 1));
+    if (!nr_listens) nr_fail("out of memory");
+    nr_listens[nr_nlistens].fd = fd;
+    nr_listens[nr_nlistens].listener = req.as.a->data[1].as.i;
+    nr_nlistens++;
+}
+
+static void nr_socket_close(int64_t id) {
+    if (nr_boxes[id].fd >= 0) close(nr_boxes[id].fd);
+    nr_boxes[id].fd = -1;
+    free(nr_boxes[id].buf);
+    nr_boxes[id].buf = NULL;
+    nr_kill(id);
+}
+
+static void nr_socket_write(int64_t id, Value body) {
+    if (body.tag == T_NIL) { nr_socket_close(id); return; }
+    Value t = nr_as_text(body);
+    long off = 0;
+    while (off < t.as.t->len) {
+        ssize_t n = write(nr_boxes[id].fd, t.as.t->data + off, (size_t)(t.as.t->len - off));
+        if (n <= 0) break; /* the client is gone; its read side will report it */
+        off += n;
+    }
+    nr_release(t);
+}
+
+/* Data arrived on a connection: pass every complete line to its owner. */
+static void nr_socket_read(int64_t id) {
+    char tmp[4096];
+    ssize_t n = read(nr_boxes[id].fd, tmp, sizeof tmp);
+    if (n <= 0) {
+        nr_enqueue(nr_boxes[id].owner, nr_nil(), id);
+        nr_socket_close(id);
+        return;
+    }
+    NrMailbox *b = &nr_boxes[id];
+    if (b->blen + n > b->bcap) {
+        b->bcap = (b->blen + n) * 2;
+        b->buf = realloc(b->buf, (size_t)b->bcap);
+        if (!b->buf) nr_fail("out of memory");
+    }
+    memcpy(b->buf + b->blen, tmp, (size_t)n);
+    b->blen += n;
+    long start = 0;
+    for (long k = 0; k < b->blen; k++) {
+        if (b->buf[k] != '\n') continue;
+        long end = k;
+        if (end > start && b->buf[end - 1] == '\r') end--;
+        Value line = nr_new_text();
+        nr_txt_append(&line, b->buf + start, (size_t)(end - start));
+        nr_enqueue(b->owner, line, id);
+        nr_release(line);
+        start = k + 1;
+    }
+    memmove(b->buf, b->buf + start, (size_t)(b->blen - start));
+    b->blen -= start;
+}
+
+/* Wait until something happens on the network. Returns 0 if nothing is open. */
+static int nr_net_poll(void) {
+    int n = nr_nlistens;
+    for (int64_t id = 0; id < nr_nboxes; id++) n += nr_boxes[id].fd >= 0;
+    if (n == 0) return 0;
+    struct pollfd *fds = nr_alloc(sizeof(struct pollfd) * (size_t)n);
+    int64_t *ids = nr_alloc(sizeof(int64_t) * (size_t)n);
+    int k = 0;
+    for (int l = 0; l < nr_nlistens; l++, k++) {
+        fds[k].fd = nr_listens[l].fd; fds[k].events = POLLIN; ids[k] = -1 - l;
+    }
+    for (int64_t id = 0; id < nr_nboxes; id++)
+        if (nr_boxes[id].fd >= 0) { fds[k].fd = nr_boxes[id].fd; fds[k].events = POLLIN; ids[k++] = id; }
+    while (poll(fds, (nfds_t)n, -1) < 0)
+        if (errno != EINTR) nr_fail("network: poll failed");
+    for (k = 0; k < n; k++) {
+        if (!(fds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+        if (ids[k] < 0) {
+            NrListen l = nr_listens[-1 - ids[k]];
+            int cfd = accept(l.fd, NULL, NULL);
+            if (cfd < 0) continue;
+            int64_t id = nr_new_address().as.i;
+            nr_boxes[id].kind = NR_SOCKET;
+            nr_boxes[id].fd = cfd;
+            nr_boxes[id].owner = l.listener;
+            nr_enqueue(l.listener, nr_address(id), NR_NETWORK_ADDR);
+        } else if (nr_boxes[ids[k]].fd >= 0) {
+            nr_socket_read(ids[k]);
+        }
+    }
+    free(fds);
+    free(ids);
+    return 1;
+}
+
+/* ---- the scheduler ---- */
+
+/* Deliver one message. Returns 0 if no message could be delivered. */
 static int nr_deliver_one(void) {
     for (int64_t id = 0; id < nr_nboxes; id++) {
-        if (!nr_boxes[id].head || nr_boxes[id].busy) continue;
-        if (id == 0) {
-            NrMsg *m = nr_dequeue(0);
-            nr_console_print(m->body);
-            nr_release(m->body); free(m);
-            return 1;
-        }
-        if (!nr_boxes[id].actor) continue; /* a frame or an unbound address: it collects its own */
+        NrKind kind = nr_boxes[id].kind;
+        if (!nr_boxes[id].head || nr_boxes[id].busy || kind == NR_PLAIN) continue;
         NrMsg *m = nr_dequeue(id);
-        Value handler = nr_retain(nr_boxes[id].handler);
-        Value args[2] = {m->body, nr_address(m->sender)};
-        Value state = nr_boxes[id].state; /* moved out while the handler runs */
-        nr_boxes[id].state = nr_nil();
-        nr_boxes[id].busy = 1;
-        handler.as.f.fn(&state, args, handler.as.f.env);
-        nr_boxes[id].busy = 0;
-        nr_boxes[id].state = state;
-        nr_release(handler);
-        nr_release(m->body); free(m);
+        if (kind == NR_CONSOLE) nr_console_print(m->body);
+        else if (kind == NR_NETWORK) nr_net_listen(m->body);
+        else if (kind == NR_SOCKET) nr_socket_write(id, m->body);
+        else {
+            Value handler = nr_retain(nr_boxes[id].handler);
+            Value args[2] = {m->body, nr_address(m->sender)};
+            Value state = nr_boxes[id].state; /* moved out while the handler runs */
+            nr_boxes[id].state = nr_nil();
+            nr_boxes[id].busy = 1;
+            handler.as.f.fn(&state, args, handler.as.f.env);
+            nr_boxes[id].busy = 0;
+            nr_boxes[id].state = state;
+            nr_release(handler);
+        }
+        nr_drop(m);
         return 1;
     }
     return 0;
+}
+
+/* Deliver a message, or wait for the network. Returns 0 if nothing can ever happen. */
+static int nr_step(void) {
+    return nr_deliver_one() || nr_net_poll();
 }
 
 /* frame receive name: suspend this frame until a message arrives. */
@@ -623,30 +799,32 @@ static void nr_receive(int64_t *self_addr, Value *into) {
     int64_t me = nr_frame_address(self_addr);
     NrMsg *m;
     while (!(m = nr_dequeue(me)))
-        if (!nr_deliver_one()) nr_fail("receive: deadlock, no message can ever arrive");
+        if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
     nr_assign(into, m->body);
-    nr_release(m->body);
-    free(m);
+    nr_drop(m);
 }
 
 static void nr_flush_console(void) {
     NrMsg *m;
-    while ((m = nr_dequeue(0))) { nr_console_print(m->body); free(m); }
+    while ((m = nr_dequeue(NR_CONSOLE_ADDR))) { nr_console_print(m->body); nr_drop(m); }
 }
 
 static void nr_start(void) {
-    nr_new_address(); /* address 0: the console */
-    nr_boxes[0].actor = 1;
+    signal(SIGPIPE, SIG_IGN); /* a client that disconnects must not kill the server */
+    nr_new_address();
+    nr_boxes[NR_CONSOLE_ADDR].kind = NR_CONSOLE;
+    nr_new_address();
+    nr_boxes[NR_NETWORK_ADDR].kind = NR_NETWORK;
     nr_before_fail = nr_flush_console;
 }
 
-/* When the main frame ends, let every actor finish its work. */
+/* When the main frame ends, keep running until nothing can happen anymore. */
 static void nr_finish(void) {
-    while (nr_deliver_one()) {}
+    while (nr_step()) {}
 }
 
 
-static const char *const nr_name_list[] = {"length", "quicksort", "first", "last", "f", "answer", "index", "items", "pivot", "boundary", "beforeBoundary", "afterBoundary", "n", "limit", "random", "position", "lastRandom", "previous", "console", "numbers", "original", "small", "line", "seed", "value", "sorted", "lowest", "highest"};
+static const char *const nr_name_list[] = {"length", "quicksort", "first", "last", "f", "answer", "index", "items", "pivot", "boundary", "beforeBoundary", "afterBoundary", "n", "limit", "random", "position", "lastRandom", "previous", "console", "network", "numbers", "original", "small", "line", "seed", "value", "sorted", "lowest", "highest"};
 static const NrSeg path3[] = {{0, 2}};
 static const NrSeg path4[] = {{0, 3}};
 static const NrSeg path7[] = {{0, 3}};
@@ -886,7 +1064,8 @@ nr_exit: ;
 static void nr_main(void) {
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_console = nr_address(0);
+    Value v_console = nr_address(NR_CONSOLE_ADDR);
+    Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_numbers = nr_nil();
     Value v_original = nr_nil();
     Value v_last = nr_nil();
@@ -902,7 +1081,7 @@ static void nr_main(void) {
     Value v_previous = nr_nil();
     Value v_lowest = nr_nil();
     Value v_highest = nr_nil();
-    NrSlot slots[] = {{18, &v_console}, {19, &v_numbers}, {20, &v_original}, {3, &v_last}, {13, &v_limit}, {21, &v_small}, {22, &v_line}, {23, &v_seed}, {14, &v_random}, {24, &v_value}, {16, &v_lastRandom}, {25, &v_sorted}, {15, &v_position}, {17, &v_previous}, {26, &v_lowest}, {27, &v_highest}}; int nslots = 16;
+    NrSlot slots[] = {{18, &v_console}, {19, &v_network}, {20, &v_numbers}, {21, &v_original}, {3, &v_last}, {13, &v_limit}, {22, &v_small}, {23, &v_line}, {24, &v_seed}, {14, &v_random}, {25, &v_value}, {16, &v_lastRandom}, {26, &v_sorted}, {15, &v_position}, {17, &v_previous}, {27, &v_lowest}, {28, &v_highest}}; int nslots = 17;
     (void)slots; (void)nslots;
     /* line 9 */
     { Value a0 = nr_closure(fn1, 3, 0); nr_define(T_ARRAY, 1, a0); nr_release(a0); }
@@ -1040,6 +1219,7 @@ nr_exit: ;
     nr_finish();
     nr_frame_exit(my_addr);
     nr_release(v_console);
+    nr_release(v_network);
     nr_release(v_numbers);
     nr_release(v_original);
     nr_release(v_last);

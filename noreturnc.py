@@ -33,13 +33,14 @@ BUILTINS = {
     "add": 1, "sub": 1, "mul": 1, "div": 1, "mod": 1,
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # UninitializedBool becomes Bool
     "not": 0, "and": 1, "or": 1,
-    "push": 1, "put": 2, "swap": 2, "filter": 1, "of": 1,  # of: Array -> Array of a type
+    "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1, "of": 1,  # of: Array -> Array of a type
+    "is": 2,  # answer is value Type
     "append": 1,
 }
 # Messages understood by `frame`, with their arity.
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "actor": 3, "send": 2, "receive": 1}
 CLASSES = {
-    "Object": "NR_OBJECT", "Int": "T_INT", "Bool": "T_BOOL", "String": "T_STRING",
+    "Object": "NR_OBJECT", "Nil": "T_NIL", "Int": "T_INT", "Bool": "T_BOOL", "String": "T_STRING",
     "Array": "T_ARRAY", "Text": "T_TEXT", "Address": "T_ADDRESS", "UninitializedBool": "T_UBOOL",
 }
 # A class used as a value gives an empty instance.
@@ -48,7 +49,7 @@ INSTANCES = {"Array": "nr_new_array()", "Text": "nr_new_text()", "Address": "nr_
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Operator messages and the C names of their builtins.
 OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
-RESERVED = {"let", "frame", "define", "length", "console"} | set(CLASSES) | set(LITERALS)
+RESERVED = {"let", "frame", "define", "length", "console", "network"} | set(CLASSES) | set(LITERALS)
 
 
 class CompileError(Exception):
@@ -240,7 +241,7 @@ class Parser:
             target = ("frame",)
         elif start.val in CLASSES:
             target = ("class", start.val)
-        elif start.val in RESERVED and start.val != "console":
+        elif start.val in RESERVED and start.val not in ("console", "network"):
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
             target = ("var", start.val)
@@ -273,8 +274,9 @@ class Parser:
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
                 args = [self.parse_arg(base, t.val) for _ in range(self.arity[t.val])]
-                if t.val == "of" and (args[0].kind != "name" or args[0].val not in CLASSES):
-                    raise CompileError(t.line, f"expected: of Type ({', '.join(CLASSES)})")
+                cls = args[-1] if t.val in ("of", "is") else None
+                if cls and (cls.kind != "name" or cls.val not in CLASSES):
+                    raise CompileError(t.line, f"expected a type ({', '.join(CLASSES)})")
                 msgs.append(Msg(t.val, args, t.line))
         if not msgs and not let:
             raise CompileError(start.line, f"'{start.val}' is sent no message")
@@ -361,7 +363,7 @@ class Frame:
         self.captures = []
         self.locals = []
         for name in let_targets(body, []):
-            if name not in self.locals and name not in (params or []) and name != "console":
+            if name not in self.locals and name not in (params or []) and name not in ("console", "network"):
                 self.locals.append(name)
         self.lines = []
         self.pending = []
@@ -371,7 +373,7 @@ class Frame:
 
     def owns(self, name):
         return (name == self.receiver or name in self.params or name in self.locals
-                or name in self.captures or (self.is_main and name == "console"))
+                or name in self.captures or (self.is_main and name in ("console", "network")))
 
     def resolve(self, name, line, soft=False):
         """Find a variable; names from enclosing frames are captured by value."""
@@ -475,6 +477,9 @@ class Frame:
         if m.name == "of":
             self.emit(f"nr_b_of({target}, {CLASSES[m.args[0].val]});")
             return
+        if m.name == "is":
+            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_b_is({target}, a0, {CLASSES[m.args[1].val]}); nr_release(a0); }}")
+            return
         temps = [f"a{k}" for k in range(len(m.args))]
         decls = " ".join(f"Value {t} = {self.arg_expr(a)};" for t, a in zip(temps, m.args))
         if m.name in BUILTINS:
@@ -551,8 +556,9 @@ class Frame:
             out.append(f"    Value v_{c} = nr_retain(env->v[{k}]);")
             owned.append(c)
         if self.is_main:
-            out.append("    Value v_console = nr_address(0);")
-            owned.append("console")
+            out.append("    Value v_console = nr_address(NR_CONSOLE_ADDR);")
+            out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
+            owned += ["console", "network"]
         for name in self.locals:
             out.append(f"    Value v_{name} = nr_nil();")
             owned.append(name)

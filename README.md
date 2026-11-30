@@ -81,6 +81,8 @@ line append "total: " append total
 frame send console line
 ```
 
+`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, each line as `Text` (from the connection), and `nil` when it disconnects. Send a connection `Text` to write to it, or `nil` to close it. See `examples/chat.noreturn`.
+
 ## Running
 
 ```

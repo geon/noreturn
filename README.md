@@ -97,7 +97,7 @@ line append "total: " append total
 frame send console line
 ```
 
-`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, each line as `Text` (from the connection), and `nil` when it disconnects. Send a connection `Text` to write to it, or `nil` to close it. See `examples/chat.noreturn`.
+`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, each line as `Text` (from the connection), and `nil` when it disconnects. Send a connection `Text` to write to it, or `nil` to close it. Send a connection its own address to attach it: from then on its lines and its `nil` go to the sending frame, which can `receive` them one by one. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`.
 
 ## Running
 

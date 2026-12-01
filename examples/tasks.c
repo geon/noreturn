@@ -2893,7 +2893,12 @@ static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
     switch (nr_boxes[id].kind) {
     case NR_CONSOLE: nr_console_print(body); return;
     case NR_NETWORK: nr_net_listen(body); return;
-    case NR_SOCKET:  nr_socket_write(id, body); return;
+    case NR_SOCKET:
+        if (body.tag == T_ADDRESS && body.as.i == id)
+            nr_boxes[id].owner = nr_frame_address(self_addr); /* attach: its lines come to this frame */
+        else
+            nr_socket_write(id, body);
+        return;
     default: nr_enqueue(id, body, nr_frame_address(self_addr));
     }
 }
@@ -2992,7 +2997,8 @@ static void nr_console_print(Value v) {
  * listener then gets: a connection's address when a client connects, each
  * line the client sends as Text (from the connection's address), and nil
  * when the client disconnects. Send a connection Text to write it, nil to
- * close it. */
+ * close it, and its own address to attach it: from then on its lines and
+ * its nil go to the sending frame instead of the listener. */
 
 typedef struct { int fd; int64_t listener; } NrListen;
 static NrListen *nr_listens;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts examples/chat, connects three clients and checks the broadcasts."""
+"""Starts examples/chat, connects three clients, names them and checks the broadcasts."""
 import socket
 import subprocess
 import sys
@@ -30,23 +30,27 @@ try:
     clients = {}
     for name in ("alice", "bob", "carol"):
         sock, reader = connect()
-        expect(name, reader, "welcome to the room")
+        expect(name, reader, "your name?")
+        sock.sendall(name.encode() + b"\r\n")
+        expect(name, reader, f"welcome to the room, {name}")
         clients[name] = (sock, reader)
+
+    # Every session waits on its own client, so any of them can speak first.
+    clients["carol"][0].sendall(b"hi from the last one\n")
+    for name, (_, reader) in clients.items():
+        expect(name, reader, "carol: hi from the last one")
     clients["alice"][0].sendall(b"hello everyone\r\n")
     for name, (_, reader) in clients.items():
-        line = reader.readline().rstrip("\n")
-        if not line.endswith(": hello everyone"):
-            raise AssertionError(f"{name}: got {line!r}")
+        expect(name, reader, "alice: hello everyone")
 
     clients["bob"][0].close()
     del clients["bob"]
-    time.sleep(0.2)
-    clients["carol"][0].sendall(b"bob left\n")
     for name, (_, reader) in clients.items():
-        line = reader.readline().rstrip("\n")
-        if not line.endswith(": bob left"):
-            raise AssertionError(f"{name}: got {line!r}")
-    print("ok   examples/chat.noreturn (3 clients, broadcast, leave)")
+        expect(name, reader, "bob left")
+    clients["carol"][0].sendall(b"bye bob\n")
+    for name, (_, reader) in clients.items():
+        expect(name, reader, "carol: bye bob")
+    print("ok   examples/chat.noreturn (3 sessions, names, broadcast, leave)")
 finally:
     server.terminate()
     server.wait()

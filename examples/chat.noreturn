@@ -1,38 +1,74 @@
 # chat.noreturn: a chat server over plain TCP.
 #
 # Run it, then connect from a few terminals with:  nc localhost 8080
-# Every line a client types is sent to every connected client.
+# Each client picks a name; every line a client types is sent to everyone.
+#
+# Every client gets a session of its own: an actor whose handler runs the
+# whole conversation as straight-line code, waiting for that client's lines.
 
-# The room is the shared state: the addresses of everyone connected.
-# The network sends it a connection's address when a client connects,
-# each line the client types as Text, and nil when the client leaves.
 let AddressArray Array of Address
 let Items Array of Object        # holds values of any class
 
+# The room: the connections of everyone who has joined.
+#   an Address    joins that connection
+#   Text          is sent to everyone
+#   [ connection ] leaves
 let room Address
 room actor AddressArray [ members message sender |
     frame ifElse [ answer f | answer is f.message Address ] [
         members push message
-        frame send message "welcome to the room\n"
     ] [
-        frame ifElse [ answer f | answer is f.message Nil ] [
-            members filter [ answer member | answer != member sender ]
+        frame ifElse [ answer f | answer is f.message Text ] [
+            members each [ member | frame send member message ]
         ] [
-            let line Text
-            line
-              append sender
-              append ": "
-              append message
-              append "\n"
-            members each [ member | frame send member line ]
+            let gone Items
+            gone := message
+            let conn Address
+            conn := gone.0
+            members filter [ answer member | answer != member conn ]
         ]
+    ]
+]
+
+# The lobby listens: for each new connection it starts a session.
+let lobby Address
+lobby actor 0 [ s conn sender |
+    frame if [ answer f | answer is f.conn Address ] [
+        let session Address
+        session actor conn [ client start sender |
+            frame send client client        # attach: client's lines now come to this frame
+            frame send client "your name?\n"
+            frame receive name
+            frame if [ answer f | answer is f.name Text ] [
+                frame send room client
+                let hello Text
+                hello append "welcome to the room, " append name append "\n"
+                frame send client hello
+
+                frame receive line              # nil when the client disconnects
+                frame while [ answer f | answer is f.line Text ] [
+                    let said Text
+                    said append name append ": " append line append "\n"
+                    frame send room said
+                    frame receive line
+                ]
+
+                let left Items
+                left push client
+                frame send room left
+                let bye Text
+                bye append name append " left\n"
+                frame send room bye
+            ]
+        ]
+        frame send session 0
     ]
 ]
 
 let listen Items
 listen
   push 8080
-  push room
+  push lobby
 frame send network listen
 
 frame send console "chat server on port 8080; connect with: nc localhost 8080"

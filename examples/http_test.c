@@ -4624,26 +4624,27 @@ static void fn21(Value *recv, Value *args, Env *env) {
     Value v_sender = nr_retain(args[1]);
     Value v_request = nr_nil();
     Value v_response = nr_nil();
+    nr_guard((*recv), nrc_Address, "client");
     nr_guard(v_sender, nrc_Address, "sender");
-    /* line 45 */
-    nr_let_new(&v_request, nrc_Request_m1, "request");
-    /* line 46 */
-    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_request, 28, 1, args); nr_release(a0); }
     /* line 47 */
-    nr_let_new(&v_response, nrc_Response_m1, "response");
+    nr_let_new(&v_request, nrc_Request_m1, "request");
     /* line 48 */
-    if (v_request.as.r->f[5].as.i) {
+    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_request, 28, 1, args); nr_release(a0); }
     /* line 49 */
+    nr_let_new(&v_response, nrc_Response_m1, "response");
+    /* line 50 */
+    if (v_request.as.r->f[5].as.i) {
+    /* line 51 */
     { Value a0 = nr_retain(v_request); Value args[] = {a0}; nr_send(&v_response, 69, 1, args); nr_release(a0); }
     } else {
-    /* line 51 */
+    /* line 53 */
     { Value *pe = &v_response; pe = nr_field_ref(pe, 0);
     (*pe) = nr_int(400LL);
     }
-    /* line 52 */
+    /* line 54 */
     { Value a0 = nr_lit(&nr_lit36); Value *pe = &v_response; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     }
-    /* line 54 */
+    /* line 56 */
     { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_response, 57, 1, args); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -4660,6 +4661,7 @@ static void fn20(Value *recv, Value *args, Env *env) {
     Value v_connection = nr_retain(args[0]);
     Value v_sender = nr_retain(args[1]);
     Value v_connected = nr_bool(0);
+    Value v_client = nr_nil();
     Value v_session = nr_nil();
     nr_guard((*recv), nrc_Int, "s");
     nr_guard(v_sender, nrc_Address, "sender");
@@ -4669,10 +4671,14 @@ static void fn20(Value *recv, Value *args, Env *env) {
     /* line 42 */
     if ((v_connected.as.i)) {
     /* line 43 */
-    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
+    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_client, a0, "client"); nr_release(a0); }
     /* line 44 */
-    { Value a0 = nr_retain(v_connection); Value a1 = nr_closure(fn21, 3, 0); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 56 */
+    { Value a0 = nr_retain(v_connection); nr_b_assign(&v_client, a0); nr_release(a0); }
+    /* line 45 */
+    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
+    /* line 46 */
+    { Value a0 = nr_retain(v_client); Value a1 = nr_closure(fn21, 3, 0); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 58 */
     { Value a0 = nr_retain(v_session); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
     goto nr_exit;
@@ -4681,6 +4687,7 @@ nr_exit: ;
     nr_release(v_connection);
     nr_release(v_sender);
     nr_release(v_connected);
+    nr_release(v_client);
     nr_release(v_session);
 }
 
@@ -4700,19 +4707,19 @@ static void nr_main(void) {
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_server, a0, "server"); nr_release(a0); }
     /* line 40 */
     { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn20, 3, 0); nr_b_actor(&v_server, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 60 */
+    /* line 62 */
     nr_let_new(&v_listen, nrc_Listen, "listen");
-    /* line 61 */
+    /* line 63 */
     { Value *pe = &v_listen; pe = nr_field_ref(pe, 0);
     (*pe) = nr_int(8082LL);
     }
-    /* line 62 */
+    /* line 64 */
     { Value *pe = &v_listen; pe = nr_field_ref(pe, 1);
     (*pe) = v_server;
     }
-    /* line 63 */
+    /* line 65 */
     { Value a0 = nr_retain(v_network); Value a1 = nr_retain(v_listen); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 64 */
+    /* line 66 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_lit(&nr_lit37); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;

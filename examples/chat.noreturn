@@ -17,7 +17,9 @@ let room Address
 room actor AddressArray [ members message sender |
     let joining Bool is message Address
     ifElse joining [
-        members push message
+        let joiner Address
+        joiner := message
+        members push joiner
     ] [
         let said Bool is message String
         ifElse said [

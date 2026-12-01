@@ -3809,7 +3809,7 @@ static void nr_finish(void) {
 
 static NrClass *nrc_AddressArray;
 static NrClass *nrc_Leave;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "r", "n", "x", "b", "t", "a", "items", "index", "more", "later", "console", "network", "files", "connection", "message", "member", "gone", "answer", "sender", "joining", "said", "members", "start", "room", "name", "named", "hello", "line", "open", "left", "bye", "client", "conn", "connected", "session", "s", "AddressArray", "Leave", "lobby", "listen"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "r", "n", "x", "b", "t", "a", "items", "index", "more", "later", "console", "network", "files", "connection", "message", "member", "gone", "answer", "sender", "joining", "joiner", "said", "members", "start", "room", "name", "named", "hello", "line", "open", "left", "bye", "client", "conn", "connected", "session", "s", "AddressArray", "Leave", "lobby", "listen"};
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
@@ -4022,7 +4022,7 @@ static void fn10(Value *recv, Value *args, Env *env) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_message = nr_retain(env->v[0]);
     nr_guard((*recv), nrc_Address, "member");
-    /* line 24 */
+    /* line 26 */
     { Value a0 = nr_retain((*recv)); Value a1 = nr_retain(v_message); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -4038,7 +4038,7 @@ static void fn11(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Bool, "answer");
     nr_guard(v_member, nrc_Address, "member");
     nr_guard(v_gone, nrc_Leave, "gone");
-    /* line 28 */
+    /* line 30 */
     (*recv) = nr_bool(v_member.as.i != v_gone.as.r->f[0].as.i);
     goto nr_exit;
 nr_exit: ;
@@ -4053,6 +4053,7 @@ static void fn9(Value *recv, Value *args, Env *env) {
     Value v_message = nr_retain(args[0]);
     Value v_sender = nr_retain(args[1]);
     Value v_joining = nr_bool(0);
+    Value v_joiner = nr_nil();
     Value v_said = nr_bool(0);
     Value v_gone = nr_nil();
     nr_guard((*recv), nrc_AddressArray, "members");
@@ -4063,14 +4064,18 @@ static void fn9(Value *recv, Value *args, Env *env) {
     /* line 19 */
     if (v_joining.as.i) {
     /* line 20 */
-    { Value a0 = nr_retain(v_message); nr_b_push(recv, a0); nr_release(a0); }
-    } else {
+    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_joiner, a0, "joiner"); nr_release(a0); }
+    /* line 21 */
+    { Value a0 = nr_retain(v_message); nr_b_assign(&v_joiner, a0); nr_release(a0); }
     /* line 22 */
+    nr_push_fast(recv, v_joiner);
+    } else {
+    /* line 24 */
     v_said = nr_bool(0);
     { Value a0 = nr_retain(v_message);  nr_b_is(&v_said, a0, nrc_String); nr_release(a0); }
-    /* line 23 */
+    /* line 25 */
     if (v_said.as.i) {
-    /* line 24 */
+    /* line 26 */
     { Value blk = nr_closure(fn10, 1, 1, v_message); Env *env = blk.as.f.env; Value src = nr_retain((*recv));
       long n = nr_source_len(src, "each");
       for (long k = 0; k < n; k++) { Value el = src.as.a->data[k];
@@ -4078,11 +4083,11 @@ static void fn9(Value *recv, Value *args, Env *env) {
       }
       nr_release(src); nr_release(blk); }
     } else {
-    /* line 26 */
-    nr_let_new(&v_gone, nrc_Leave, "gone");
-    /* line 27 */
-    { Value a0 = nr_retain(v_message); nr_b_assign(&v_gone, a0); nr_release(a0); }
     /* line 28 */
+    nr_let_new(&v_gone, nrc_Leave, "gone");
+    /* line 29 */
+    { Value a0 = nr_retain(v_message); nr_b_assign(&v_gone, a0); nr_release(a0); }
+    /* line 30 */
     { Value a0 = nr_closure(fn11, 2, 1, v_gone); nr_b_filter(recv, a0); nr_release(a0); }
     }
     }
@@ -4092,6 +4097,7 @@ nr_exit: ;
     nr_release(v_message);
     nr_release(v_sender);
     nr_release(v_joining);
+    nr_release(v_joiner);
     nr_release(v_said);
     nr_release(v_gone);
 }
@@ -4112,63 +4118,63 @@ static void fn13(Value *recv, Value *args, Env *env) {
     Value v_bye = nr_nil();
     nr_guard(v_sender, nrc_Address, "sender");
     nr_guard(v_room, nrc_Address, "room");
-    /* line 40 */
-    { Value a0 = nr_retain((*recv)); Value a1 = nr_retain((*recv)); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 41 */
-    { Value a0 = nr_retain((*recv)); Value a1 = nr_lit(&nr_lit6); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 42 */
-    nr_receive(&my_addr, &v_name);
+    { Value a0 = nr_retain((*recv)); Value a1 = nr_retain((*recv)); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 43 */
+    { Value a0 = nr_retain((*recv)); Value a1 = nr_lit(&nr_lit6); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 44 */
+    nr_receive(&my_addr, &v_name);
+    /* line 45 */
     v_named = nr_bool(0);
     { Value a0 = nr_retain(v_name);  nr_b_is(&v_named, a0, nrc_String); nr_release(a0); }
-    /* line 44 */
-    if ((v_named.as.i)) {
-    /* line 45 */
-    { Value a0 = nr_retain(v_room); Value a1 = nr_retain((*recv)); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 46 */
-    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_hello, a0, "hello"); nr_release(a0); }
+    if ((v_named.as.i)) {
     /* line 47 */
+    { Value a0 = nr_retain(v_room); Value a1 = nr_retain((*recv)); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 48 */
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_hello, a0, "hello"); nr_release(a0); }
+    /* line 49 */
     { Value a0 = nr_lit(&nr_lit7); nr_b_appendString(&v_hello, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_name); nr_b_append(&v_hello, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit8); nr_b_appendString(&v_hello, a0); nr_release(a0); }
-    /* line 48 */
-    { Value a0 = nr_retain((*recv)); Value a1 = nr_retain(v_hello); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 50 */
-    nr_receive(&my_addr, &v_line);
-    /* line 51 */
-    for (;;) {
+    { Value a0 = nr_retain((*recv)); Value a1 = nr_retain(v_hello); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 52 */
+    nr_receive(&my_addr, &v_line);
+    /* line 53 */
+    for (;;) {
+    /* line 54 */
     v_open = nr_bool(0);
     { Value a0 = nr_retain(v_line);  nr_b_is(&v_open, a0, nrc_String); nr_release(a0); }
-    /* line 53 */
+    /* line 55 */
     if (!(v_open.as.i)) {
-    /* line 53 */
+    /* line 55 */
     break; /* stop */
     }
-    /* line 54 */
+    /* line 56 */
     { Value a0 = nr_new_instance(nrc_String); nr_let(&v_said, a0, "said"); nr_release(a0); }
-    /* line 55 */
+    /* line 57 */
     { Value a0 = nr_retain(v_name); nr_b_append(&v_said, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit9); nr_b_appendString(&v_said, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_line); nr_b_append(&v_said, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit8); nr_b_appendString(&v_said, a0); nr_release(a0); }
-    /* line 56 */
+    /* line 58 */
     { Value a0 = nr_retain(v_room); Value a1 = nr_retain(v_said); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 57 */
+    /* line 59 */
     nr_receive(&my_addr, &v_line);
     }
-    /* line 60 */
-    nr_let_new(&v_left, nrc_Leave, "left");
-    /* line 61 */
-    { Value a0 = nr_retain((*recv)); Value *pe = &v_left; pe = nr_field_ref(pe, 0); nr_b_assign(pe, a0); nr_release(a0); }
     /* line 62 */
-    { Value a0 = nr_retain(v_room); Value a1 = nr_retain(v_left); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    nr_let_new(&v_left, nrc_Leave, "left");
     /* line 63 */
-    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_bye, a0, "bye"); nr_release(a0); }
+    { Value a0 = nr_retain((*recv)); Value *pe = &v_left; pe = nr_field_ref(pe, 0); nr_b_assign(pe, a0); nr_release(a0); }
     /* line 64 */
+    { Value a0 = nr_retain(v_room); Value a1 = nr_retain(v_left); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 65 */
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_bye, a0, "bye"); nr_release(a0); }
+    /* line 66 */
     { Value a0 = nr_retain(v_name); nr_b_append(&v_bye, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit10); nr_b_appendString(&v_bye, a0); nr_release(a0); }
-    /* line 65 */
+    /* line 67 */
     { Value a0 = nr_retain(v_room); Value a1 = nr_retain(v_bye); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
     goto nr_exit;
@@ -4198,16 +4204,16 @@ static void fn12(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Int, "s");
     nr_guard(v_sender, nrc_Address, "sender");
     nr_guard(v_room, nrc_Address, "room");
-    /* line 36 */
+    /* line 38 */
     v_connected = nr_bool(0);
     { Value a0 = nr_retain(v_conn);  nr_b_is(&v_connected, a0, nrc_Address); nr_release(a0); }
-    /* line 37 */
-    if ((v_connected.as.i)) {
-    /* line 38 */
-    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
     /* line 39 */
+    if ((v_connected.as.i)) {
+    /* line 40 */
+    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
+    /* line 41 */
     { Value a0 = nr_retain(v_conn); Value a1 = nr_closure(fn13, 3, 1, v_room); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 68 */
+    /* line 70 */
     { Value a0 = nr_retain(v_session); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
     goto nr_exit;
@@ -4241,23 +4247,23 @@ static void nr_main(void) {
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_room, a0, "room"); nr_release(a0); }
     /* line 17 */
     { Value a0 = nr_new_instance(nrc_AddressArray); Value a1 = nr_closure(fn9, 3, 0); nr_b_actor(&v_room, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 34 */
+    /* line 36 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_lobby, a0, "lobby"); nr_release(a0); }
-    /* line 35 */
+    /* line 37 */
     { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn12, 3, 1, v_room); nr_b_actor(&v_lobby, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 72 */
+    /* line 74 */
     nr_let_new(&v_listen, nrc_Listen, "listen");
-    /* line 73 */
+    /* line 75 */
     { Value *pe = &v_listen; pe = nr_field_ref(pe, 0);
     (*pe) = nr_int(8080LL);
     }
-    /* line 74 */
+    /* line 76 */
     { Value *pe = &v_listen; pe = nr_field_ref(pe, 1);
     (*pe) = v_lobby;
     }
-    /* line 75 */
-    { Value a0 = nr_retain(v_network); Value a1 = nr_retain(v_listen); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 77 */
+    { Value a0 = nr_retain(v_network); Value a1 = nr_retain(v_listen); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 79 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_lit(&nr_lit11); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;

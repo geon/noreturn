@@ -275,6 +275,13 @@ class Checker:
         """For := and let: the exact same class (or Object, checked at runtime)."""
         return a == OBJECT or b == OBJECT or name_of(a) == name_of(b)
 
+    def unboxed(self, expected, actual, line, what):
+        """An Object goes where a class is expected only once unboxed: `let p Point`
+        then `p := v`, which checks its class at run time."""
+        if actual == OBJECT and expected != OBJECT:
+            raise CompileError(line, f"{what} is {name_of(expected)}, got an Object; unbox it first: "
+                                     f"let x {name_of(expected)} then x := the value")
+
     def expect(self, expected, actual, line, what):
         if not self.fits(expected, actual):
             raise CompileError(line, f"{what}: expected {name_of(expected)}, got {name_of(actual)}")
@@ -459,6 +466,7 @@ class Checker:
         # A parameter's class may be one of cls's parameters: here it means its binding.
         declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
         for p, want, got in zip(params[1:], declared, arg_types):
+            self.unboxed(want, got, line, f"{name}: {p}")
             if not self.fits(want, got):
                 raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")
         # The body is checked once per receiver class, with the declared classes.
@@ -604,9 +612,11 @@ class Checker:
             if name == "pop":
                 pass
             elif name == "push":
+                self.unboxed(elem, args[0], line, f"push into {t}")
                 self.expect(elem, args[0], line, f"push into {t}")
             elif name == "put":
                 self.expect("Int", args[0], line, "put index")
+                self.unboxed(elem, args[1], line, f"put into {t}")
                 self.expect(elem, args[1], line, f"put into {t}")
             elif name == "swap":
                 self.expect("Int", args[0], line, "swap")

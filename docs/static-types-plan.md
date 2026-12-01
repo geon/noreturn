@@ -115,8 +115,8 @@ Each stage ends with every example and test passing and the benchmarks run.
 
 1. **Language changes on the current compiler.** (Done: declared parameter
    classes, no substitution, exact `is`, records copied from `Record`,
-   control flow as statements, `param` and `of` for any class. Left: passing an
-   Object where a typed parameter is expected should need an explicit unbox.) Declared parameter classes
+   control flow as statements, `param` and `of` for any class, explicit
+   unboxing of Objects for typed arguments and array elements.) Declared parameter classes
    (the checker uses them instead of inferring); no substitution of copies;
    `is` tests the exact class; `param` and `of` for any class. Update the
    examples and the standard library. Still the old back end, so behaviour can

@@ -24,7 +24,9 @@ let room Address
 room actor Room [ r message sender |
     let said Bool is message String
     ifElse said [
-        r.messages push message
+        let text String
+        text := message
+        r.messages push text
         for reader r.waiting [ send reader r.messages ]
         r.waiting := Addresses
     ] [
@@ -95,8 +97,10 @@ let server Address
 server actor 0 [ s connection sender |
     let connected Bool is connection Address
     if connected [
+        let client Address
+        client := connection
         let session Address
-        session actor connection [ client start sender |
+        session actor client [ client start sender |
             let request Request
             request readFrom client
             let response Response

@@ -17,18 +17,18 @@ path push origin push a push unit
 
 let line String
 line append "path " append path      # Point's format came with the class
-frame send console line
+send console line
 
 unit translate 10 10                 # changes this file's copy only
 let line String
 line append "unit here " append unit append ", origin " append origin
-frame send console line
+send console line
 
 let b Board
 b.cells := 64
 let line String
 line append "board " append b
-frame send console line
+send console line
 
-frame send tally a                   # the actor tally.noreturn made
-frame send tally unit
+send tally a                   # the actor tally.noreturn made
+send tally unit

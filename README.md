@@ -76,9 +76,9 @@ A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A re
 
 Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
-The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked once for each class it is used on. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead. `answer is v Point` tests a value's exact class.
+The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked once for each class it is used on. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead. `isPoint is v Point` tests a value's exact class.
 
-Where the classes are proven, the compiler emits plain C: Int, Float and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
+Where the classes are proven, the compiler emits plain C: Int, Float and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `loop` and `for`.
 
 ## Numbers
 
@@ -104,7 +104,7 @@ squares map [ n | n + 1 ]                      # change every element in place
 labels collect squares [ t n | t append n ]      # one new element per source element
 total fold squares [ sum n | sum + n ]         # the receiver takes in every element
 firstBig find squares [ answer n | answer > n 40 ]   # the first element answering true
-squares each [ n | frame send console n ]        # on a copy: for sending, not changing
+squares each [ n | send console n ]        # on a copy: for sending, not changing
 ```
 
 `find`'s block is a condition, like `filter`'s. The search stops at the first match; if there is none, the receiver keeps its value, so it can start as "not found", like `-1`.
@@ -128,16 +128,17 @@ let squares Ints collect ten [ s i | s := i * i ]
 
 When the block is written in place and the classes are proven, these compile to C loops that call the block directly. See `examples/pipelines.noreturn`.
 
-A block with parameters can change only its receiver. When a loop has to change several of the frame's variables as it goes, `frame for` runs a block on the frame itself, like `while` does, once per element of a source:
+A block with parameters can change only its receiver. When a loop has to change several variables as it goes, `for` runs a body once per element of a source, and the body can change anything around it:
 
 ```
-frame for run runs [
+for run runs [
     ...
-    frame if [ answer f | answer != f.count 669 ] [ allCorrect := false ]
+    let wrong Bool != count 669
+    if wrong [ allCorrect := false ]
 ]
 ```
 
-It steps through a copy of the source, so changing the array inside doesn't change the steps. `frame stop` ends the innermost `frame for` or `frame while`; it must be written inside that loop's body (or in an `if` there), not in a block stored elsewhere. A `Range` local that is only made with `let` and only used by `frame for` costs nothing: the compiler keeps it as three C integers, and the loop is a plain C `for`.
+It steps through a copy of the source, so changing the array inside doesn't change the steps. `stop` ends the innermost `for` or `loop`. A `Range` local that is only made with `let` and only used by `for` costs nothing: the compiler keeps it as three C integers, and the loop is a plain C `for`.
 
 ## Strings
 
@@ -152,7 +153,7 @@ value trim                        # drop spaces, tabs and line ends from both en
 size parse value                  # the Int (or Float) value spells; unchanged if it isn't one
 ```
 
-A String is also a source of its bytes, as Ints, for `each`, `find`, `fold`, `collect` and `frame for`.
+A String is also a source of its bytes, as Ints, for `each`, `find`, `fold`, `collect` and `for`.
 
 ## Formatting
 
@@ -176,9 +177,11 @@ A program replaces a built-in class's format like any other. To write the number
 
 ```
 Int format [ text n |
-    frame if [ answer f | answer < f.n 0 ] [ text append "minus " ]
+    let negative Bool < n 0
+    if negative [ text append "minus " ]
     let magnitude n
-    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude * -1 ]
+    let negative Bool < magnitude 0
+    if negative [ magnitude * -1 ]
     text appendDecimal magnitude
 ]
 ```
@@ -205,16 +208,28 @@ Blocks capture outer variables by value.
 
 ## Control flow
 
-`frame` is the current frame. It runs blocks on itself:
+Control flow is statements:
 
 ```
-frame if [ answer f | answer < f.index f.last ] [ ... ]
-frame ifElse condition [ ... ] [ ... ]
-frame while [ answer f | answer < f.index f.items.length ] [ ... ]
-frame for index range [ ... frame stop ... ]
+if found [ ... ]
+ifElse ok [ ... ] [ ... ]
+unless done [ ... ]
+loop [ ... ]                  # until a stop
+stop                          # ends the innermost loop or for
+for n numbers [ ... ]         # n is set to each element in turn
 ```
 
-A condition is a block. Its receiver is an unset `Bool`, which `<`, `>`, `<=`, `>=`, `==`, `!=` or `is` sets, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`. `==` and `!=` compare what two values of the same class hold: records, arrays and texts element by element.
+A condition is any Bool: a variable, a field, `true`. A comparison is a message to a Bool, which becomes its result: `small < count 10` sets `small`. The same goes for `>`, `<=`, `>=`, `==`, `!=`, and `is`, which tests a class: `isPoint is v Point`. `==` and `!=` compare what two values of the same class hold: records, arrays and Strings element by element. A `Bool` used as a value is `false`, so a condition is usually one line before its statement:
+
+```
+loop [
+    let more Bool < index items.length
+    unless more [ stop ]
+    ...
+]
+```
+
+`[ ... ]` after a control flow statement is a body: statements of the surrounding scope, which can change its variables. It goes nowhere else. A block with parameters is a value instead, and runs as a scope of its own.
 
 ## Actors
 
@@ -224,8 +239,8 @@ An address is a plain value you can pass around. A new one is nowhere. `actor` m
 let counter Address
 counter actor 0 [ total amount sender | total + amount ]
 
-frame send counter 5        # the sending frame's address goes along as sender
-frame receive reply         # suspends this frame until a message arrives
+send counter 5              # the sending frame's address goes along as sender
+receive reply               # suspends this frame until a message arrives
 ```
 
 Every actor runs as a coroutine with its own stack, so a handler may `receive` too. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and a busy actor gets one message per turn. See `examples/tasks.noreturn`.
@@ -237,7 +252,7 @@ When a frame ends, or a connection closes, its address reaches nothing anymore: 
 ```
 let line String
 line append "total: " append total
-frame send console line
+send console line
 ```
 
 `files` is the address of the file system. Send it a path to read that file: the answer is a String with its bytes, or `nil` if it can't be read. Send it a `FileWrite`, a built-in record with a `path` and a `text`, to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
@@ -256,7 +271,7 @@ See `examples/files.noreturn`.
 let listen Listen
 listen.port := 8080
 listen.listener := lobby
-frame send network listen
+send network listen
 ```
 
 The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.

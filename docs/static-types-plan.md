@@ -77,10 +77,12 @@ class is a name.
   dynamic dispatch.
 - Actor messages are Objects, so actors can still accept several classes.
 
-### Conditions
+### Control flow
 
-A condition's `f` is an argument, so it is immutable: it becomes a read-only
-pointer to the frame's own variables. No snapshot is taken.
+Control flow is statements (`if`, `ifElse`, `unless`, `loop`, `stop`, `for`,
+`send`, `receive`), and a condition is a Bool variable set by comparisons. The
+frame as a receiver, conditions as blocks, and frame snapshots go away. Each
+statement maps to its C counterpart.
 
 ### What goes away
 
@@ -112,8 +114,9 @@ pointer to the frame's own variables. No snapshot is taken.
 Each stage ends with every example and test passing and the benchmarks run.
 
 1. **Language changes on the current compiler.** (Done: declared parameter
-   classes, no substitution, exact `is`, records copied from `Record`.
-   Open: `param` and `of` for any class, with Array's parameter named `Item`.) Declared parameter classes
+   classes, no substitution, exact `is`, records copied from `Record`,
+   control flow as statements. Open: `param` and `of` for any class, with
+   Array's parameter named `Item`.) Declared parameter classes
    (the checker uses them instead of inferring); no substitution of copies;
    `is` tests the exact class; `param` and `of` for any class. Update the
    examples and the standard library. Still the old back end, so behaviour can

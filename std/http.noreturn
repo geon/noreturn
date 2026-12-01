@@ -27,12 +27,14 @@ let Request Record
     field complete Bool   # false if the request was malformed or the client left
 
 Request define readFrom [ request connection Address |
-    frame send connection 0
-    frame receive first
-    frame if [ answer f | answer is f.first String ] [
+    send connection 0
+    receive first
+    let gotLine Bool is first String
+    if gotLine [
         let parts Strings
         parts split first " "
-        frame if [ answer f | answer == f.parts.length 3 ] [
+        let wellFormed Bool == parts.length 3
+        if wellFormed [
             request.method := parts.0
             request.path := parts.1
             request.version := parts.2
@@ -42,14 +44,18 @@ Request define readFrom [ request connection Address |
 
     # Headers, one per line, up to an empty line.
     let reading request.complete
-    frame while [ answer f | answer == f.reading true ] [
-        frame send connection 0
-        frame receive line
-        frame ifElse [ answer f | answer is f.line String ] [
-            frame ifElse [ answer f | answer == f.line.length 0 ] [ reading := false ] [
+    loop [
+        unless reading [ stop ]
+        send connection 0
+        receive line
+        let gotLine Bool is line String
+        ifElse gotLine [
+            let blank Bool == line.length 0
+            ifElse blank [ reading := false ] [
                 let colon -1
                 colon indexOf line ":"
-                frame if [ answer f | answer > f.colon 0 ] [
+                let hasColon Bool > colon 0
+                if hasColon [
                     let header Header
                     header.name slice line 0 colon
                     header.name toLowerCase
@@ -70,11 +76,13 @@ Request define readFrom [ request connection Address |
     let found Header
     found find request.headers [ answer h | answer == h.name "content-length" ]
     size parse found.value
-    frame if [ answer f | answer > f.size 0 ] [
-        frame if [ answer f | answer == f.request.complete true ] [
-            frame send connection size
-            frame receive body
-            frame ifElse [ answer f | answer is f.body String ]
+    let hasBody Bool > size 0
+    if hasBody [
+        if request.complete [
+            send connection size
+            receive body
+            let gotBody Bool is body String
+            ifElse gotBody
                 [ request.body := body ]
                 [ request.complete := false ]
         ]
@@ -131,21 +139,23 @@ Response define header [ response name String value String |
 
 Response define sendTo [ response connection Address |
     let status response.status
-    frame if [ answer f | answer == f.status 0 ] [ status := 200 ]
+    let unset Bool == status 0
+    if unset [ status := 200 ]
     let reason Reason
     reason.text append "Unknown"
     reason find reasons [ answer r | answer == r.code status ]
     let type response.type
-    frame if [ answer f | answer == f.type.length 0 ] [ type append "text/plain; charset=utf-8" ]
+    let untyped Bool == type.length 0
+    if untyped [ type append "text/plain; charset=utf-8" ]
 
     let out String
     out append "HTTP/1.1 " append status append " " append reason.text append "\r\n"
     out append "Content-Type: " append type append "\r\n"
-    frame for header response.headers [
+    for header response.headers [
         out append header.name append ": " append header.value append "\r\n"
     ]
     out append "Content-Length: " append response.body.length append "\r\n"
     out append "Connection: close\r\n\r\n" append response.body
-    frame send connection out
-    frame send connection nil
+    send connection out
+    send connection nil
 ]

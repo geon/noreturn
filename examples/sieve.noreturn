@@ -10,13 +10,13 @@ let BoolArray Array of Bool
 Int define sieve [ primeCount flags BoolArray size Int |
     let end size + 1
     let candidates Range from 2 until end
-    frame for number candidates [
+    for number candidates [
         let index number - 1
-        frame if [ answer f | answer == f.flags.index true ] [
+        if flags.index [
             primeCount + 1
             let first number + number
             let multiples Range from first until end by number
-            frame for multiple multiples [
+            for multiple multiples [
                 let index multiple - 1
                 flags.index := false
             ]
@@ -28,12 +28,13 @@ let iterations 3000
 let runs Range until iterations
 let all Range until 5000
 let allCorrect true
-frame for run runs [
+for run runs [
     let flags BoolArray
-    frame for i all [ flags push true ]
+    for i all [ flags push true ]
     let count 0
     count sieve flags 5000
-    frame if [ answer f | answer != f.count 669 ] [ allCorrect := false ]
+    let wrong Bool != count 669
+    if wrong [ allCorrect := false ]
 ]
 
 let line String
@@ -42,4 +43,4 @@ line
   append iterations
   append " runs, all found 669 primes: "
   append allCorrect
-frame send console line
+send console line

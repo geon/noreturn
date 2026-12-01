@@ -16,15 +16,18 @@ Towers define moveTopDisk [ t from Int to Int |
     let disk t.piles.from.top
     t.piles.from pop
     let below t.piles.to.length - 1
-    frame if [ answer f | answer >= f.below 0 ] [
-        frame if [ answer f | answer >= f.disk f.t.piles.to.below ] [ t.valid := false ]
+    let occupied Bool >= below 0
+    if occupied [
+        let tooBig Bool >= disk t.piles.to.below
+        if tooBig [ t.valid := false ]
     ]
     t.piles.to push disk
     t.moves + 1
 ]
 
 Towers define moveDisks [ t disks Int from Int to Int |
-    frame ifElse [ answer f | answer == f.disks 1 ] [ t moveTopDisk from to ] [
+    let single Bool == disks 1
+    ifElse single [ t moveTopDisk from to ] [
         let other 3
         other - from - to
         let fewer disks - 1
@@ -38,16 +41,17 @@ let iterations 300
 let runs Range until iterations
 let disks Range from 13 until -1 by -1      # 13 down to 0: the largest disk first
 let allCorrect true
-frame for run runs [
+for run runs [
     let t Towers
     t.valid := true
     t.piles push Pile push Pile push Pile
-    frame for disk disks [ t.piles.0 push disk ]
+    for disk disks [ t.piles.0 push disk ]
     t moveDisks 13 0 1
-    frame if [ answer f | answer != f.t.moves 8191 ] [ allCorrect := false ]
-    frame if [ answer f | answer == f.t.valid false ] [ allCorrect := false ]
+    let wrong Bool != t.moves 8191
+    if wrong [ allCorrect := false ]
+    unless t.valid [ allCorrect := false ]
 ]
 
 let line String
 line append "Towers: " append iterations append " runs, all made 8191 valid moves: " append allCorrect
-frame send console line
+send console line

@@ -19,24 +19,32 @@ Ball define bounce [ b |
     b.bounced := false
     b.x + b.xVel
     b.y + b.yVel
-    frame if [ answer f | answer > f.b.x 500 ] [
+    let pastRight Bool > b.x 500
+    if pastRight [
         b.x := 500
-        frame if [ answer f | answer > f.b.xVel 0 ] [ b.xVel * -1 ]
+        let movingRight Bool > b.xVel 0
+        if movingRight [ b.xVel * -1 ]
         b.bounced := true
     ]
-    frame if [ answer f | answer < f.b.x 0 ] [
+    let pastLeft Bool < b.x 0
+    if pastLeft [
         b.x := 0
-        frame if [ answer f | answer < f.b.xVel 0 ] [ b.xVel * -1 ]
+        let movingLeft Bool < b.xVel 0
+        if movingLeft [ b.xVel * -1 ]
         b.bounced := true
     ]
-    frame if [ answer f | answer > f.b.y 500 ] [
+    let pastBottom Bool > b.y 500
+    if pastBottom [
         b.y := 500
-        frame if [ answer f | answer > f.b.yVel 0 ] [ b.yVel * -1 ]
+        let movingDown Bool > b.yVel 0
+        if movingDown [ b.yVel * -1 ]
         b.bounced := true
     ]
-    frame if [ answer f | answer < f.b.y 0 ] [
+    let pastTop Bool < b.y 0
+    if pastTop [
         b.y := 0
-        frame if [ answer f | answer < f.b.yVel 0 ] [ b.yVel * -1 ]
+        let movingUp Bool < b.yVel 0
+        if movingUp [ b.yVel * -1 ]
         b.bounced := true
     ]
 ]
@@ -46,10 +54,10 @@ let runs Range until iterations
 let hundred Range until 100
 let fifty Range until 50
 let allCorrect true
-frame for run runs [
+for run runs [
     let seed 74755
     let balls Balls
-    frame for k hundred [
+    for k hundred [
         let ball Ball
         seed nextRandom
         ball.x := seed % 500
@@ -62,15 +70,16 @@ frame for run runs [
         balls push ball
     ]
     let bounces 0
-    frame for step fifty [
-        frame for k hundred [
+    for step fifty [
+        for k hundred [
             balls.k bounce
-            frame if [ answer f | answer == f.balls.k.bounced true ] [ bounces + 1 ]
+            if balls.k.bounced [ bounces + 1 ]
         ]
     ]
-    frame if [ answer f | answer != f.bounces 1331 ] [ allCorrect := false ]
+    let wrong Bool != bounces 1331
+    if wrong [ allCorrect := false ]
 ]
 
 let line String
 line append "Bounce: " append iterations append " runs, all bounced 1331 times: " append allCorrect
-frame send console line
+send console line

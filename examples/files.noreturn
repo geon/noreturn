@@ -11,7 +11,7 @@ let written false
 written writeFile path note
 let line String
 line append "written: " append written
-frame send console line
+send console line
 
 let contents String
 contents readFile path
@@ -19,7 +19,7 @@ let parts Strings
 parts split contents "\n"
 let line String
 line append "read " append contents.length append " bytes: " append parts
-frame send console line
+send console line
 
 # Writing again replaces the file.
 written writeFile path "short"
@@ -27,7 +27,7 @@ let again String
 again readFile path
 let line String
 line append "after replacing: " append again
-frame send console line
+send console line
 
 # A file that can't be read leaves the receiver as it was.
 let missing String
@@ -35,10 +35,10 @@ missing append "(nothing)"
 missing readFile "/tmp/no/such/directory/file.txt"
 let line String
 line append "missing file: " append missing
-frame send console line
+send console line
 
 let failed true
 failed writeFile "/tmp/no/such/directory/file.txt" "x"
 let line String
 line append "write into a missing directory: " append failed
-frame send console line
+send console line

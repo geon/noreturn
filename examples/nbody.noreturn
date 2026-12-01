@@ -30,10 +30,10 @@ Body define init [ b x Float y Float z Float vx Float vy Float vz Float mass Flo
 
 Bodies define advance [ bodies dt Float |
     let five Range until 5      # the bodies' indexes
-    frame for i five [
+    for i five [
         let next i + 1
         let others Range from next until 5
-        frame for j others [
+        for j others [
             let dx bodies.i.x
             dx - bodies.j.x
             let dy bodies.i.y
@@ -74,7 +74,7 @@ Bodies define advance [ bodies dt Float |
             bodies.j.vz + t
         ]
     ]
-    frame for i five [
+    for i five [
         let t dt
         t * bodies.i.vx
         bodies.i.x + t
@@ -92,7 +92,7 @@ let Floats Array of Float
 # The energy is summed into the receiver, e.0: a method changes only its receiver.
 Floats define energy [ e bodies Bodies |
     let five Range until 5
-    frame for i five [
+    for i five [
         let v bodies.i.vx
         v * bodies.i.vx
         let t bodies.i.vy
@@ -106,7 +106,7 @@ Floats define energy [ e bodies Bodies |
         e.0 + k
         let next i + 1
         let others Range from next until 5
-        frame for j others [
+        for j others [
             let dx bodies.i.x
             dx - bodies.j.x
             let dy bodies.i.y
@@ -149,7 +149,7 @@ let px 0.0
 let py 0.0
 let pz 0.0
 let five Range until 5
-frame for i five [
+for i five [
     let t bodies.i.vx
     t * bodies.i.mass
     px + t
@@ -169,11 +169,11 @@ bodies.0.vz := 0.0 - pz
 
 let steps 250000
 let allSteps Range until steps
-frame for step allSteps [ bodies advance 0.01 ]
+for step allSteps [ bodies advance 0.01 ]
 
 let e Floats
 e push 0.0
 e energy bodies
 let line String
 line append "NBody: " append steps append " steps, energy " append e.0
-frame send console line
+send console line

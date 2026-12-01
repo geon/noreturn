@@ -5,40 +5,42 @@
 # relay remembers who registered (message 0), then forwards everything else to them.
 let relay Address
 relay actor console [ target msg sender |
-    frame ifElse [ answer f | answer == f.msg 0 ]
+    let registering Bool == msg 0
+    ifElse registering
         [ target := sender ]
-        [ frame send target msg ]
+        [ send target msg ]
 ]
 
 # a replies to main, then waits (inside its handler) for a go-ahead that
 # only main can trigger, after main has resumed.
 let a Address
 a actor 0 [ s msg sender |
-    frame send relay 0
-    frame send sender 1
-    frame receive go
+    send relay 0
+    send sender 1
+    receive go
     let line String
     line append "a got go: " append go
-    frame send console line
+    send console line
 ]
 
-frame send a 0
-frame receive one
+send a 0
+receive one
 let line String
 line append "main resumed with " append one
-frame send console line
-frame send relay 2
+send console line
+send relay 2
 
 # 2. Fairness: an actor that keeps messaging itself doesn't starve one with a higher address.
 let spinner Address
 spinner actor 0 [ n self sender |
     let line String
     line append "spin " append n
-    frame send console line
+    send console line
     n + 1
-    frame if [ answer f | answer < f.n 5 ] [ frame send self self ]
+    let more Bool < n 5
+    if more [ send self self ]
 ]
 let late Address
-late actor 0 [ s msg sender | frame send console "late got its message" ]
-frame send spinner spinner
-frame send late 0
+late actor 0 [ s msg sender | send console "late got its message" ]
+send spinner spinner
+send late 0

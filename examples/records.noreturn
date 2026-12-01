@@ -28,14 +28,14 @@ q translate 10 10
 
 let line String
 line append "p " append p append ", q " append q
-frame send console line
+send console line
 
 let r Point3
 r.z := 7
 r translate 1 1                     # Point3 understands what Point does
 let line String
 line append "r " append r
-frame send console line
+send console line
 
 # ---- paths change what is inside, in place ----
 
@@ -49,10 +49,10 @@ ps.i.y * 2
 
 let line String
 line append "ps    " append ps
-frame send console line
+send console line
 let line String
 line append "saved " append saved
-frame send console line
+send console line
 
 let l Line
 l.label append "diagonal"
@@ -60,7 +60,7 @@ l.end.x := 5
 l.end.y := 5
 let line String
 line append "l " append l append ", end.x " append l.end.x
-frame send console line
+send console line
 
 # ---- equality compares the fields ----
 
@@ -68,12 +68,14 @@ let a Point
 a.x := 13
 a.y := 14
 let same false
-frame if [ answer f | answer == f.a f.q ] [ same := true ]
+let equal Bool == a q
+if equal [ same := true ]
 let line String
 line append "a == q: " append same
-frame send console line
+send console line
 
-frame if [ answer f | answer == f.ps.1 f.p ] [ frame send console "ps.1 == p" ]
+let equal Bool == ps.1 p
+if equal [ send console "ps.1 == p" ]
 
 # ---- records in dynamic places ----
 
@@ -82,10 +84,11 @@ let things Things
 things push p push 5
 things.0.x + 1                    # checked at runtime
 let isPoint false
-frame if [ answer f | answer is f.things.0 Point ] [ isPoint := true ]
+let isPoint Bool is things.0 Point
+if isPoint [ isPoint := true ]
 let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
-frame send console line
+send console line
 
 # an actor whose state is a record
 let Tally Record
@@ -97,7 +100,7 @@ tally actor Tally [ t amount sender |
     t.sum + amount
     let line String
     line append "tally " append t
-    frame send console line
+    send console line
 ]
-frame send tally 5
-frame send tally 7
+send tally 5
+send tally 7

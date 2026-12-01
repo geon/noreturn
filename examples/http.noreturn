@@ -22,15 +22,17 @@ let Room Record
 # to get its messages once it has more than N.
 let room Address
 room actor Room [ r message sender |
-    frame ifElse [ answer f | answer is f.message String ] [
+    let said Bool is message String
+    ifElse said [
         r.messages push message
-        frame for reader r.waiting [ frame send reader r.messages ]
+        for reader r.waiting [ send reader r.messages ]
         r.waiting := Addresses
     ] [
         let after 0
         after := message
-        frame ifElse [ answer f | answer != f.after f.r.messages.length ]
-            [ frame send sender r.messages ]
+        let behind Bool != after r.messages.length
+        ifElse behind
+            [ send sender r.messages ]
             [ r.waiting push sender ]
     ]
 ]
@@ -39,10 +41,12 @@ Response define route [ response request Request |
     let parts Strings
     parts split request.path "?"
     let path parts.0
-    frame ifElse [ answer f | answer == f.path "/" ] [
+    let root Bool == path "/"
+    ifElse root [
         let page String
         page readFile "examples/http.html"
-        frame ifElse [ answer f | answer > f.page.length 0 ] [
+        let found Bool > page.length 0
+        ifElse found [
             response.type append "text/html; charset=utf-8"
             response.body append page
         ] [
@@ -50,29 +54,36 @@ Response define route [ response request Request |
             response.body append "can't read examples/http.html: run the server from the repository root\n"
         ]
     ] [
-    frame ifElse [ answer f | answer == f.path "/say" ] [
+    let saying Bool == path "/say"
+    ifElse saying [
         let said request.body
         said trim
-        frame if [ answer f | answer > f.said.length 0 ] [ frame send room said ]
+        let nonEmpty Bool > said.length 0
+        if nonEmpty [ send room said ]
         response.status := 204
     ] [
-    frame ifElse [ answer f | answer == f.path "/messages" ] [
+    let reading Bool == path "/messages"
+    ifElse reading [
         # after=N in the query: how many messages the reader has already.
         let after 0
-        frame if [ answer f | answer == f.parts.length 2 ] [
+        let hasQuery Bool == parts.length 2
+        if hasQuery [
             let query Strings
             query split parts.1 "="
-            frame if [ answer f | answer == f.query.length 2 ] [
-                frame if [ answer f | answer == f.query.0 "after" ] [ after parse query.1 ]
+            let pair Bool == query.length 2
+            if pair [
+                let isAfter Bool == query.0 "after"
+                if isAfter [ after parse query.1 ]
             ]
         ]
-        frame send room after
-        frame receive messages
+        send room after
+        receive messages
         # A reader that has more than there are (the server restarted) starts over.
-        frame if [ answer f | answer > f.after f.messages.length ] [ after := 0 ]
+        let ahead Bool > after messages.length
+        if ahead [ after := 0 ]
         response.body append messages.length
         let newer Range from after until messages.length
-        frame for i newer [ response.body append "\n" append messages.i ]
+        for i newer [ response.body append "\n" append messages.i ]
     ] [
         response.status := 404
         response.body append "nothing at " append request.path append "\n"
@@ -82,13 +93,14 @@ Response define route [ response request Request |
 # Every connection gets a session of its own.
 let server Address
 server actor 0 [ s connection sender |
-    frame if [ answer f | answer is f.connection Address ] [
+    let connected Bool is connection Address
+    if connected [
         let session Address
         session actor connection [ client start sender |
             let request Request
             request readFrom client
             let response Response
-            frame ifElse [ answer f | answer == f.request.complete true ]
+            ifElse request.complete
                 [ response route request ]
                 [
                     response.status := 400
@@ -96,12 +108,12 @@ server actor 0 [ s connection sender |
                 ]
             response sendTo client
         ]
-        frame send session 0
+        send session 0
     ]
 ]
 
 let listen Listen
 listen.port := 8081
 listen.listener := server
-frame send network listen
-frame send console "chat on http://localhost:8081"
+send network listen
+send console "chat on http://localhost:8081"

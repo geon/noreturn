@@ -5,14 +5,14 @@
 #     n min other    n becomes the smaller of the two
 #     n max other    n becomes the larger of the two
 
-Int define abs [ n | frame if [ answer f | answer < f.n 0 ] [ n * -1 ] ]
+Int define abs [ n | let negative Bool < n 0; if negative [ n * -1 ] ]
 Int define neg [ n | n * -1 ]
-Int define min [ n other Int | frame if [ answer f | answer < f.other f.n ] [ n := other ] ]
-Int define max [ n other Int | frame if [ answer f | answer > f.other f.n ] [ n := other ] ]
+Int define min [ n other Int | let smaller Bool < other n; if smaller [ n := other ] ]
+Int define max [ n other Int | let larger Bool > other n; if larger [ n := other ] ]
 
 # A NaN compares false with everything: abs and neg keep it NaN, and min and
 # max keep the receiver when either side is NaN.
-Float define abs [ x | frame if [ answer f | answer < f.x 0.0 ] [ x * -1.0 ] ]
+Float define abs [ x | let negative Bool < x 0.0; if negative [ x * -1.0 ] ]
 Float define neg [ x | x * -1.0 ]
-Float define min [ x other Float | frame if [ answer f | answer < f.other f.x ] [ x := other ] ]
-Float define max [ x other Float | frame if [ answer f | answer > f.other f.x ] [ x := other ] ]
+Float define min [ x other Float | let smaller Bool < other x; if smaller [ x := other ] ]
+Float define max [ x other Float | let larger Bool > other x; if larger [ x := other ] ]

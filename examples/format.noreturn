@@ -29,23 +29,25 @@ l.end := p
 
 let line String
 line append "p " append p append ", r " append r
-frame send console line
+send console line
 let line String
 line append "ps " append ps append ", l " append l
-frame send console line
+send console line
 
 # Built-in classes get theirs from the prelude, and a program can replace them.
 # appendDecimal writes the digits without asking Int's format again.
 Bool format [ text b |
-    frame ifElse b [ text append "yes" ] [ text append "no" ]
+    ifElse b [ text append "yes" ] [ text append "no" ]
 ]
 Int format [ text n |
-    frame if [ answer f | answer < f.n 0 ] [ text append "minus " ]
+    let negative Bool < n 0
+    if negative [ text append "minus " ]
     let magnitude n
-    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude * -1 ]
+    let negative Bool < magnitude 0
+    if negative [ magnitude * -1 ]
     text appendDecimal magnitude
 ]
 
 let line String
 line append "-7 is " append -7 append ", p is " append p append ", true is " append true
-frame send console line
+send console line

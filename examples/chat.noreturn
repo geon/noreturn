@@ -15,11 +15,13 @@ let Leave Record field connection Address
 #   a Leave       its connection leaves
 let room Address
 room actor AddressArray [ members message sender |
-    frame ifElse [ answer f | answer is f.message Address ] [
+    let joining Bool is message Address
+    ifElse joining [
         members push message
     ] [
-        frame ifElse [ answer f | answer is f.message String ] [
-            members each [ member | frame send member message ]
+        let said Bool is message String
+        ifElse said [
+            members each [ member | send member message ]
         ] [
             let gone Leave
             gone := message
@@ -31,41 +33,45 @@ room actor AddressArray [ members message sender |
 # The lobby listens: for each new connection it starts a session.
 let lobby Address
 lobby actor 0 [ s conn sender |
-    frame if [ answer f | answer is f.conn Address ] [
+    let connected Bool is conn Address
+    if connected [
         let session Address
         session actor conn [ client start sender |
-            frame send client client        # attach: client's lines now come to this frame
-            frame send client "your name?\n"
-            frame receive name
-            frame if [ answer f | answer is f.name String ] [
-                frame send room client
+            send client client        # attach: client's lines now come to this frame
+            send client "your name?\n"
+            receive name
+            let named Bool is name String
+            if named [
+                send room client
                 let hello String
                 hello append "welcome to the room, " append name append "\n"
-                frame send client hello
+                send client hello
 
-                frame receive line              # nil when the client disconnects
-                frame while [ answer f | answer is f.line String ] [
+                receive line              # nil when the client disconnects
+                loop [
+                    let open Bool is line String
+                    unless open [ stop ]
                     let said String
                     said append name append ": " append line append "\n"
-                    frame send room said
-                    frame receive line
+                    send room said
+                    receive line
                 ]
 
                 let left Leave
                 left.connection := client
-                frame send room left
+                send room left
                 let bye String
                 bye append name append " left\n"
-                frame send room bye
+                send room bye
             ]
         ]
-        frame send session 0
+        send session 0
     ]
 ]
 
 let listen Listen
 listen.port := 8080
 listen.listener := lobby
-frame send network listen
+send network listen
 
-frame send console "chat server on port 8080; connect with: nc localhost 8080"
+send console "chat server on port 8080; connect with: nc localhost 8080"

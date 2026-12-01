@@ -9,18 +9,22 @@ import "http" Request Response
 
 # Fill in the response for a request.
 Response define route [ response request Request |
-    frame ifElse [ answer f | answer == f.request.path "/" ] [
+    let root Bool == request.path "/"
+    ifElse root [
         response.body append "hello from noreturn\n"
     ] [
-    frame ifElse [ answer f | answer == f.request.path "/echo" ] [
-        frame ifElse [ answer f | answer == f.request.method "POST" ] [
+    let echo Bool == request.path "/echo"
+    ifElse echo [
+        let posted Bool == request.method "POST"
+        ifElse posted [
             response.body append request.body
         ] [
             response.status := 405
             response.body append "POST something to echo\n"
         ]
     ] [
-    frame ifElse [ answer f | answer == f.request.path "/agent" ] [
+    let agentPage Bool == request.path "/agent"
+    ifElse agentPage [
         let agent String
         agent append "unknown"
         agent headerFrom request "User-Agent"
@@ -34,13 +38,14 @@ Response define route [ response request Request |
 # Every connection gets a session of its own.
 let server Address
 server actor 0 [ s connection sender |
-    frame if [ answer f | answer is f.connection Address ] [
+    let connected Bool is connection Address
+    if connected [
         let session Address
         session actor connection [ client start sender |
             let request Request
             request readFrom client
             let response Response
-            frame ifElse [ answer f | answer == f.request.complete true ]
+            ifElse request.complete
                 [ response route request ]
                 [
                     response.status := 400
@@ -48,12 +53,12 @@ server actor 0 [ s connection sender |
                 ]
             response sendTo client
         ]
-        frame send session 0
+        send session 0
     ]
 ]
 
 let listen Listen
 listen.port := 8082
 listen.listener := server
-frame send network listen
-frame send console "http test server on port 8082"
+send network listen
+send console "http test server on port 8082"

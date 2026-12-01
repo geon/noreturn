@@ -13,7 +13,7 @@ Int format [ text n | text appendDecimal n ]
 Float format [ text x | text appendFloat x ]       # 2.0, 0.1, 6.02e+23
 
 Bool format [ text b |
-    frame ifElse b [ text appendString "true" ] [ text appendString "false" ]
+    ifElse b [ text appendString "true" ] [ text appendString "false" ]
 ]
 
 String format [ text t | text appendString t ]
@@ -23,8 +23,11 @@ Address format [ text a | text appendAddress a ]
 Array format [ text items |
     text appendString "["
     let index 0
-    frame while [ answer f | answer < f.index f.items.length ] [
-        frame if [ answer f | answer > f.index 0 ] [ text appendString ", " ]
+    loop [
+        let more Bool < index items.length
+        unless more [ stop ]
+        let later Bool > index 0
+        if later [ text appendString ", " ]
         text append items.index
         index + 1
     ]

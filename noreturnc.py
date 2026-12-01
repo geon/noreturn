@@ -4,41 +4,36 @@
 Usage:
     noreturnc.py program.noreturn [-o program.c] [--run]
 
-See README.md for the language. In short:
+See README.md and docs/spec.md for the language. In short:
 
-    receiver message arg arg message arg      only the receiver is mutated
+    receiver message arg arg message arg      only the receiver is changed
     let name value message arg                 bind a local, then send it messages
-    let Point Object field x Int field y Int   a class of records, with typed fields
-    Array define name [ items a b | ... ]      a method is a block; 1st param is the receiver
+    let Point Record field x Int field y Int   a class of records, with typed fields
+    Point define move [ p dx Int | ... ]       a method: the receiver, then declared parameters
     Point format [ text p | text append p.x ]  how append writes a class's values
-
-    import "./lib/geometry" Point as Vec origin classes and values from another file
-    import "math"                              a library: from -I dirs, NORETURN_PATH, std/
+    let small Bool < n limit                   a comparison sets a Bool
+    if small [ ... ]                           control flow is statements, with bodies [ ... ]:
+                                               if ifElse unless loop stop for send receive
+    let printer Address
+    printer actor state [ state message sender | ... ]   now a new actor's address
+    send printer "hello"                       queue a message (the sender goes along)
+    receive reply                              wait for a message to this frame
+    console network files                      the addresses of the terminal, network and files
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse
-    import "./lib/shapes"                      ./ and ../: relative to this file
+    import "./lib/geometry" Point as Vec       ./ and ../: relative to this file
+    import "math"                              a library: from -I dirs, NORETURN_PATH, std/
 
 prelude.noreturn is compiled ahead of every program: the format blocks of
 the built-in classes.
+
+Compilation: each block with parameters becomes a C function (a frame). A body
+is compiled in place, and control flow becomes the matching C statement.
 
 Modules: every file is loaded, checked and compiled into one C file. Each
 file's top level is a C function of its own, run once, dependencies first; its
 top-level values are copied into an exports array as it ends, and an import
 copies them from there. A module's classes get program-wide names (Point_m1),
 which error messages translate back.
-    frame while [ answer f | answer < f.index f.last ] [ ... ]
-        a condition is a block: its receiver is a fresh UninitializedBool,
-        f is a copy of the frame taken at each test
-    let printer Address                        an address that is nowhere yet
-    printer actor state [ state message sender | ... ]   now a new actor's address
-    frame send printer "hello"                 queue a message (the sender goes along)
-    frame receive reply                        suspend until a message arrives
-    console network files                      the addresses of the terminal, network and file system
-    frame for i range [ ... frame stop ... ]   step through an array or a Range, on this frame
-
-Compilation: each block with parameters becomes a C function (a frame).
-Blocks without parameters run on the frame that created them; they become
-labels in that function, and running one is a computed goto (GCC/Clang)
-with a small stack of return addresses.
 """
 import os
 import re
@@ -80,10 +75,13 @@ BUILTINS = {
     "appendDecimal": 1, "appendFloat": 1, "appendString": 1, "appendAddress": 1, "appendFields": 1,
     "actor": 2,  # address actor state [ state message sender | ... ]
 }
-# Messages understood by `frame`, with their arity.
-FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receive": 1,
-                  "for": 3,   # frame for name source [ ... ]: the block runs on this frame, per element
-                  "stop": 0}  # end the innermost frame while or frame for
+# Control flow: statements, with the number of arguments each takes.
+#   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
+#   for n numbers [ ... ]   send address message   receive reply
+FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
+                  "send": 2, "receive": 1}
+# The arguments of each that are bodies: [ ... ], statements of this scope.
+BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
 STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 
@@ -91,7 +89,7 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "Record", "String", "Address", "Range", "Listen", "FileWrite",
-                   "Block", "Function", "Frame"]
+                   "Block"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Comparisons: messages to an answer, and the C names of their builtins.
 OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
@@ -103,7 +101,7 @@ C_NAMES = dict(OPS, **ARITH, **LOGIC, **{":=": "assign"})
 CLASS_MESSAGES = ("of", "field", "format")
 # The addresses every top level starts with.
 WELL_KNOWN = ("console", "network", "files")
-RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN} | set(LITERALS)
+RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN, *FRAME_MESSAGES} | set(LITERALS)
 
 
 class Loc(int):
@@ -406,8 +404,11 @@ class Parser:
                 name = self.local_name(self.next())
                 let = (name, self.parse_arg(base, "let"))
                 target = ("var", name)
+        elif start.val in FRAME_MESSAGES:
+            return self.parse_control(start, base)
         elif start.val == "frame":
-            target = ("frame",)
+            raise CompileError(start.line, "control flow is statements: write `if found [ ... ]`, "
+                                           "`send address message`, not `frame if` or `frame send`")
         elif start.val[0].isupper():
             if start.val not in self.classes:
                 raise CompileError(start.line, f"unknown class {start.val}")
@@ -472,6 +473,21 @@ class Parser:
         if not msgs and not let:
             raise CompileError(start.line, f"'{start.val}' is sent no message")
         return Stmt(target, let, msgs, start.line)
+
+    def parse_control(self, start, base):
+        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive."""
+        name = start.val
+        args = [self.parse_arg(base, name) for _ in range(FRAME_MESSAGES[name])]
+        if name in ("for", "receive") and args[0].kind != "name":
+            raise CompileError(start.line, f"expected: {name} name ...")
+        if name in ("for", "receive"):
+            self.local_name(Tok("name", args[0].val, start.line, 0, False, 0))
+        for k in BODIES.get(name, ()):
+            if args[k].kind != "block" or args[k].val[0] is not None:
+                raise CompileError(start.line, f"{name}: expected a body [ ... ]")
+        if self.continues(self.peek(), base):
+            raise CompileError(start.line, f"{name}: one statement at a time; start the next on a new line or after ;")
+        return Stmt(("frame",), None, [Msg(name, args, start.line)], start.line)
 
     def parse_arg(self, base, msg_name):
         t = self.peek()
@@ -541,6 +557,8 @@ RANGE_FIELDS = {"from": 0, "until": 1, "by": 2}
 
 # Classes whose values are a plain number inside the Value: no reference counting.
 SCALARS = ("Int", "Float", "Bool", "Address")
+# The prototypes of the scalar classes, as C: `let test Bool` is a plain assignment.
+SCALAR_PROTOTYPES = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}
 # The union member holding each scalar class's number.
 MEMBER = {"Int": "i", "Float": "d", "Bool": "i", "Address": "i"}
 
@@ -656,7 +674,6 @@ class Frame:
             if self.locals:
                 comp.globals.append(f"static Value nr_exports{module}[{len(self.locals)}];")
         self.lines = []
-        self.pending = []
         if self.is_main:
             self.fn = "nr_main"
         elif self.top:
@@ -747,6 +764,8 @@ class Frame:
             return "Int", f"nr_int({a.val}LL)"
         if a.kind == "float":
             return "Float", f"nr_float({a.val!r})"
+        if a.kind == "name" and a.val in SCALAR_PROTOTYPES:  # a scalar class used as a value
+            return a.val, SCALAR_PROTOTYPES[a.val]
         if a.kind == "name" and a.val in ("true", "false"):
             return "Bool", f"nr_bool({int(a.val == 'true')})"
         if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
@@ -814,74 +833,6 @@ class Frame:
         return None, (f"Value *pe = nr_path_ref(slots, nslots, {self.ptr(root, line)},"
                       f" {self.segs(segs, line)}, {len(segs)});")
 
-    def inline_condition(self, a):
-        """[ answer f | answer < x y ] written in place, as a C int expression.
-
-        The block would get a fresh copy of this frame as f, and a closure
-        capturing copies of the current values. Neither copy is shared or
-        mutated, so reading this frame's variables directly is equivalent.
-        Returns None when the block does anything more, and the general,
-        allocating path is used instead."""
-        if a.kind != "block" or a.val[0] is None or len(a.val[0]) != 2 or len(a.val[1]) != 1:
-            return None
-        (answer, frame), (s,) = a.val
-        if s.let or s.target != ("var", answer) or len(s.msgs) != 1:
-            return None
-        m = s.msgs[0]
-        if m.name not in OPS and m.name != "is":
-            return None
-        plain = self.plain_condition(answer, frame, m)
-        if plain:
-            return plain
-        operands = []
-        for x in (m.args if m.name in OPS else m.args[:1]):
-            if x.kind in ("int", "float", "str") or (x.kind == "name" and x.val in LITERALS):
-                operands.append(self.arg_expr(x))
-            elif x.kind == "name":
-                if x.val in (answer, frame) or x.val[0].isupper() or not self.resolve(x.val, x.line, soft=True):
-                    return None
-                operands.append(self.arg_expr(x))
-            elif x.kind == "path":
-                root, segs = x.val
-                if root == answer:
-                    return None
-                if root == frame:
-                    if isinstance(segs[0], int) or not self.resolve(segs[0], x.line, soft=True):
-                        return None
-                    root, segs = segs[0], segs[1:]
-                elif not self.resolve(root, x.line, soft=True):
-                    return None
-                operands.append(self.path_expr(root, segs, x.line) if segs else f"nr_retain({self.val(root, x.line)})")
-            else:
-                return None
-        if m.name == "is":
-            return f"nr_test_is({operands[0]}, nrc_{m.args[1].val})"
-        kind = list(OPS).index(m.name)
-        return f"nr_test_cmp({kind}, {operands[0]}, {operands[1]})"
-
-    def plain_condition(self, answer, frame, m):
-        """answer < x y with both operands proven Ints (or == on proven scalars): plain C."""
-        if m.name not in OPS:
-            return None
-        found = []
-        for x in m.args:
-            if x.kind == "path" and x.val[0] == frame:  # f.items.index reads items.index here
-                segs = x.val[1]
-                if isinstance(segs[0], int) or segs[0] in (answer, frame):
-                    return None
-                x = Arg("path", (segs[0], segs[1:]), x.line) if len(segs) > 1 else Arg("name", segs[0], x.line)
-            elif x.kind in ("name", "path") and (x.val if x.kind == "name" else x.val[0]) in (answer, frame):
-                return None
-            f = self.fast(x)
-            if not f:
-                return None
-            found.append(f)
-        (ta, ea), (tb, eb) = found
-        if ta != tb or (m.name not in ("==", "!=") and ta not in ("Int", "Float")):
-            return None
-        x = MEMBER[ta]
-        return f"{ea}.as.{x} {m.name} {eb}.as.{x}"  # only ever inside if (...) or while (...)
-
     def arg_expr(self, a):
         if a.kind == "int":
             return f"nr_int({a.val}LL)"
@@ -896,11 +847,7 @@ class Frame:
             return self.path_expr(a.val[0], a.val[1], a.line)
         if a.kind == "block":
             params, stmts = a.val
-            if params is None:
-                label = self.comp.new_name("B")
-                self.pending.append((label, stmts))
-                return f"nr_block(&&{label}, (void *)ks)"
-            return self.closure(a)[0]
+            return self.closure(a)[0]  # a body never gets here: the checker allows it only in control flow
         name = a.val
         if name in LITERALS:
             return LITERALS[name]
@@ -1081,8 +1028,7 @@ class Frame:
         else:  # a String: its bytes
             self.emit("  for (long k = 0; k < n; k++) { Value el = nr_source_at(src, k);")
         if m.name == "find":
-            self.emit(f"    Value answer = nr_ubool(); {fn}(&answer, &el, env);")
-            self.emit('    if (answer.as.i == NR_UNSET) nr_fail("find: the block did not set its answer");')
+            self.emit(f"    Value answer = nr_bool(0); {fn}(&answer, &el, env);")
             self.emit(f"    if (answer.as.i) {{ nr_assign({target}, el); break; }}")
         elif m.name == "each":
             self.emit(f"    Value e = nr_retain(el); {fn}(&e, NULL, env); nr_release(e);")
@@ -1112,6 +1058,12 @@ class Frame:
             if f and f[0] == "Float":
                 self.emit(f"{x}.as.d {m.name}= {f[1]}.as.d;")
                 return True
+        if m.name in OPS and ttype == "Bool":
+            fa, fb = (self.fast(a) for a in m.args)
+            if fa and fb and fa[0] == fb[0] and (m.name in ("==", "!=") or fa[0] in ("Int", "Float")):
+                x2 = MEMBER[fa[0]]
+                self.emit(f"{x} = nr_bool({fa[1]}.as.{x2} {m.name} {fb[1]}.as.{x2});")
+                return True
         if m.name in RANGE_FIELDS and ttype and self.comp.checker.classes.inherits(ttype, "Range"):
             f = self.fast(m.args[0])
             if f and f[0] == "Int":
@@ -1134,20 +1086,16 @@ class Frame:
                 return True
         return False
 
-    def gen_test(self, a):
-        return self.inline_condition(a) or f"nr_test({self.arg_expr(a)}, slots, nslots)"
+    def gen_body(self, a, depth=1):
+        """A body: statements of this scope, compiled in place."""
+        self.gen_stmts(a.val[1])
 
-    def gen_run(self, a, depth=1):
-        ret = self.comp.new_name("R")
-        if a.kind == "block" and a.val[0] is None:
-            # A block written in place runs only here, on this frame: compile it in place,
-            # so `frame while cond [ ... ]` becomes an ordinary C loop.
-            self.gen_stmts(a.val[1])
-            return
-        self.emit(f"{{ Value b = {self.arg_expr(a)}; void *L = nr_block_label(b, ks); nr_release(b);", depth)
-        self.emit("  if (kp == NR_KMAX) nr_fail(\"frame: blocks nested too deeply\");", depth)
-        self.emit(f"  ks[kp++] = &&{ret}; goto *L; }}", depth)
-        self.emit(f"{ret}: ;", 0)
+    def gen_cond(self, a):
+        """A condition: a Bool, as a C int expression."""
+        f = self.fast(a)
+        if f and f[0] == "Bool":
+            return f"{f[1]}.as.i"
+        return f"nr_truth({self.arg_expr(a)})"
 
     def gen_for(self, m):
         """frame for name source [ ... ]: a C loop over a copy of the source. The block
@@ -1160,7 +1108,7 @@ class Frame:
             self.emit(f"{{ int64_t x = {r}_from, step = {r}_step; long n = nr_range_len(x, {r}_until, step);")
             self.emit("  for (long k = 0; k < n; k++, x += step) {")
             self.emit(f"    {var} = nr_int(x);" if self.stype(name.val) == "Int" else f"    nr_assign(&{var}, nr_int(x));")
-            self.gen_run(body, 2)
+            self.gen_body(body, 2)
             self.emit("  } }")
             return
         stype = self.static_type(source)
@@ -1179,14 +1127,12 @@ class Frame:
             self.emit(f"    {var} = {el};")
         else:
             self.emit(f"    nr_assign(&{var}, {el});")
-        self.gen_run(body, 2)
+        self.gen_body(body, 2)
         self.emit("  }")
         self.emit("  nr_release(src); }")
 
     def gen_frame_msg(self, m):
-        if m.name == "run":
-            self.gen_run(m.args[0])
-        elif m.name == "send":
+        if m.name == "send":
             self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; Value a1 = {self.arg_expr(m.args[1])};"
                       " nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }")
         elif m.name == "receive":
@@ -1194,20 +1140,21 @@ class Frame:
         elif m.name == "for":
             self.gen_for(m)
         elif m.name == "stop":
-            self.emit("break; /* frame stop */")
-        elif m.name == "if":
-            self.emit(f"if ({self.gen_test(m.args[0])}) {{")
-            self.gen_run(m.args[1], 2)
+            self.emit("break; /* stop */")
+        elif m.name in ("if", "unless"):
+            neg = "!" if m.name == "unless" else ""
+            self.emit(f"if ({neg}({self.gen_cond(m.args[0])})) {{")
+            self.gen_body(m.args[1], 2)
             self.emit("}")
         elif m.name == "ifElse":
-            self.emit(f"if ({self.gen_test(m.args[0])}) {{")
-            self.gen_run(m.args[1], 2)
+            self.emit(f"if ({self.gen_cond(m.args[0])}) {{")
+            self.gen_body(m.args[1], 2)
             self.emit("} else {")
-            self.gen_run(m.args[2], 2)
+            self.gen_body(m.args[2], 2)
             self.emit("}")
-        else:  # while
-            self.emit(f"while ({self.gen_test(m.args[0])}) {{")
-            self.gen_run(m.args[1], 2)
+        else:  # loop
+            self.emit("for (;;) {")
+            self.gen_body(m.args[0], 2)
             self.emit("}")
 
     # -- the function
@@ -1215,18 +1162,12 @@ class Frame:
     def generate(self):
         self.gen_stmts(self.body)
         self.emit("goto nr_exit;")
-        while self.pending:
-            label, stmts = self.pending.pop(0)
-            self.emit(f"{label}: ;", 0)
-            self.gen_stmts(stmts)
-            self.emit("goto *ks[--kp];")
 
         if self.top:
             out = [f"static void {self.fn}(void) {{"]
         else:
             out = [f"static void {self.fn}(Value *recv, Value *args, Env *env) {{",
                    "    (void)args; (void)env;"]
-        out.append("    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */")
         out.append("    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */")
         owned = []
         for k, p in enumerate(self.params):
@@ -1411,7 +1352,7 @@ class Compiler:
         self.custom_formats = {c for c, block in self.checker.classes.formats if id(block) not in ours}
         for k, module in enumerate(self.modules):
             Frame(self, None, module.stmts, None, self.checker.scopes[k], module=k).generate()
-        out = ["/* Generated by noreturnc. Requires GCC or Clang (computed goto). */", runtime, ""]
+        out = ["/* Generated by noreturnc. Requires GCC or Clang. */", runtime, ""]
         for name in self.classes:
             if name not in BUILTIN_CLASSES:
                 out.append(f"static NrClass *nrc_{name};")

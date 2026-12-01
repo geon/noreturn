@@ -20,15 +20,21 @@ operations on it, the built-in messages.
 
 | Primitive      | Layout                                  | Built-in messages                          |
 |----------------|-----------------------------------------|--------------------------------------------|
-| Int            | 64-bit integer                          | `+ - * / %`, comparisons, conversions      |
-| Float          | 64-bit IEEE 754                         | `+ - * /`, comparisons, rounding, `sqrt`   |
-| Bool           | true or false                           | `! && \|\|`                                |
+| Int            | 64-bit integer                          | `+ - * / %`, conversions                   |
+| Float          | 64-bit IEEE 754                         | `+ - * /`, rounding, `sqrt`, conversions   |
+| Bool           | true or false                           | `! && \|\|`, and the comparisons below     |
 | Byte           | an Int from 0 to 255, in one byte       | read as an Int; storing checks the range   |
-| Address        | a reference to a mailbox                | `actor`; the target of `frame send`        |
+| Address        | a reference to a mailbox                | `actor`                                    |
 | Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
 | Record         | named fields, each of one class         | paths                                      |
-| Object         | a box: any value, with its class        | `is`; unboxing with `:=`                   |
-| Block          | code, and the values it captured        | run by the messages it is passed to        |
+| Object         | a box: any value, with its class        | unboxing with `:=`                         |
+| Block          | code, and copies of the values it uses  | run by the messages it is passed to        |
+
+A comparison is a message to a Bool, which becomes its result:
+
+    small < count 10            small becomes count < 10
+    same == a b                 a and b of the same class
+    isPoint is v Point          v's class is exactly Point
 
 Every value is of exactly one class, and every class is made from one primitive.
 
@@ -92,41 +98,54 @@ A method is a block defined on a class:
 - Which method runs is decided when compiling, from the receiver's class. Only
   a message to an Object is decided at run time.
 
+## Control flow
+
+Control flow is statements, not messages:
+
+    if found [ ... ]
+    ifElse ok [ ... ] [ ... ]
+    unless done [ ... ]
+    loop [ ... ]                     runs its body until a stop
+    stop                             ends the innermost loop or for
+    for n numbers [ ... ]            n is set to each element in turn
+    send address message
+    receive reply                    waits for a message to this frame
+
+A condition is a Bool variable, set by comparisons beforehand:
+
+    let more false
+    loop [
+        more < i 10
+        unless more [ stop ]
+        ...
+    ]
+
+The source of `for` is an Array, a String or a Range.
+
 ## Bodies and blocks
 
 Brackets make one of two things, told apart by parameters:
 
-- **A body**, `[ ... ]`, is code that belongs to the frame that made it, like a
-  `{ }` in C. Frame messages run it on that frame: `if`, `while`, `for`. It can
-  change the frame's variables, and it can't outlive the frame.
-- **A block**, `[ a b | ... ]`, is a value. It runs as a frame of its own, and
-  captures copies of the variables it uses from where it was made. Its first
-  parameter is its receiver.
+- **A body**, `[ ... ]`, is statements of the scope it is written in, like
+  `{ }` in C. It is the argument of a control flow statement and nothing else.
+  Its names are the variables of that scope, and a `let` in it declares one.
+- **A block**, `[ a b | ... ]`, is a value: a scope of its own, like a C
+  function. It sees its parameters, and copies of the values it uses from
+  where it was made, taken when it is made. Its first parameter is its
+  receiver.
 
 A block passed directly to a message takes its parameter classes from that
-message: `numbers map [ n | n * 2 ]`. Declared classes must agree with it. A
-condition is such a block, `[ answer f | ... ]`: its receiver is an unset Bool,
-and `f` is the frame that runs it, read-only.
+message: `numbers map [ n | n * 2 ]`. Declared classes must agree with it.
 
-## Frames
-
-A frame is a running method or block: its variables, and `frame`, the receiver
-of control flow:
-
-    frame if condition body
-    frame ifElse condition body body
-    frame while condition body
-    frame for name source body          a source is an Array, a String or a Range
-    frame stop                          ends the innermost while or for
-    frame send address message
-    frame receive name                  waits for a message to this frame
+A frame is a running method or block: its variables, and the place `receive`
+waits on.
 
 ## Object
 
 Object is the one place where a class is known only at run time.
 
 - A value stored where an Object goes is boxed, with its class.
-- `answer is v Point` tests the box's class, exactly.
+- `isPoint is v Point` tests the box's class, exactly.
 - `p := v`, with p a Point, unboxes; the class is checked at run time.
 - A message to an Object is looked up in the boxed value's class at run time.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.
@@ -138,6 +157,9 @@ An actor is a value with a block that runs once per message sent to it:
 and the sender is the Address of the frame that sent it. Every actor runs as a
 coroutine with its own stack, so its block, and anything it calls, may
 `receive` and wait. Built-in addresses: `console`, `network`, `files`.
+
+Actors run on one thread. Spreading them over a pool of threads would keep these
+semantics, since messages are copies, but adds nothing to the language.
 
 ## Modules
 
@@ -152,6 +174,10 @@ the library. A literal is a String holding its UTF-8 bytes.
 
 ## Not yet
 
+- **Control flow as messages.** The goal is control flow written as ordinary
+  message sends, without a frame object. The obstacle: a body must change the
+  variables of the scope it is written in, and under value semantics a value
+  passed to a message can't reach back into its sender's scope.
 - **Buffer as the primitive.** A fixed-size C array would be the one heap
   primitive, with Array a library Record of a Buffer and a length. That needs
   paths, iteration and inlining to work on library classes first.

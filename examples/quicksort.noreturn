@@ -35,19 +35,19 @@ let line String
 line
   append "before:   "
   append original
-frame send console line
+send console line
 
 let line String
 line
   append "after:    "
   append numbers
-frame send console line
+send console line
 
 let line String
 line
   append "below 10: "
   append small
-frame send console line
+send console line
 
 
 # ---- 2000 pseudo-random numbers ----
@@ -55,7 +55,7 @@ frame send console line
 let seed 12345
 let random IntArray
 let count Range until 2000
-frame for k count [                 # the body runs on this frame, so it can advance seed
+for k count [
     seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
     let value seed % 1000
     random push value
@@ -72,7 +72,8 @@ descent find positions [ answer position |
     answer > random.previous random.position
 ]
 let sorted true
-frame if [ answer f | answer != f.descent -1 ] [ sorted := false ]
+let unsorted Bool != descent -1
+if unsorted [ sorted := false ]
 
 let lowest random.0
 let highest random.lastRandom
@@ -83,7 +84,7 @@ line
   append random.length
   append " numbers: "
   append sorted
-frame send console line
+send console line
 
 let line String
 line
@@ -91,4 +92,4 @@ line
   append lowest
   append ", max "
   append highest
-frame send console line
+send console line

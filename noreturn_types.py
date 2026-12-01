@@ -5,9 +5,7 @@ so a local's class is fixed by its first `let`, and every message leaves its
 receiver's class as it was.
 
 Types are class names ("Int", "IntArray", ...), or one of
-    "Block"                     a block without parameters
-    ("Function", arg, scope)    a block with parameters, checked where it is used
-    ("Frame", scope)            the f of a condition block
+    ("Block", arg, scope)       a block, checked where it is used
 
 "Object" is dynamic: the compiler accepts it anywhere and the runtime checks
 it. Messages, the elements of an Array of Object and received values are Objects.
@@ -147,7 +145,7 @@ class Classes:
             return cls in self.elem
         if self.is_record(cls):
             return cls != "Record" and all(self.has_prototype(c) for _, c in self.fields[cls])
-        return cls not in (OBJECT, "Block", "Function", "Frame")
+        return cls not in (OBJECT, "Block")
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
@@ -276,17 +274,14 @@ class Checker:
                 raise CompileError(s.line, f"'{s.target[1]}' is used before its let")
         else:
             _, root, segs = s.target
-            self.check_receiver_path(root, segs, scope, s.line)
             t = self.path_type(root, segs, scope, s.line)
         for m in s.msgs:
             self.check_msg(t, m, scope)
 
     # -- expressions
 
-    def type_of(self, a, scope, in_place=False):
-        """The class of an argument. A block without parameters is checked on this
-        frame; in_place says it is written where a frame message runs it, so a
-        frame stop inside it can end an enclosing loop."""
+    def type_of(self, a, scope):
+        """The class of an argument."""
         if a.kind == "int":
             return "Int"
         if a.kind == "float":
@@ -298,13 +293,9 @@ class Checker:
         if a.kind == "block":
             params, stmts = a.val
             if params is None:
-                loops = self.loops
-                if not in_place:
-                    self.loops = 0  # it may run anywhere: no loop to stop
-                self.check_stmts(stmts, scope)  # it runs on this frame
-                self.loops = loops
-                return "Block"
-            return ("Function", a, scope)
+                raise CompileError(a.line, "a body [ ... ] goes only after if, ifElse, unless, loop or for; "
+                                           "a block value takes parameters: [ x | ... ]")
+            return ("Block", a, scope)
         name = a.val
         if name in LITERALS:
             return {"true": "Bool", "false": "Bool", "nil": "Nil"}[name]
@@ -324,12 +315,7 @@ class Checker:
             raise CompileError(line, f"'{root}' is used before its let")
         names = scope  # where an index name is looked up
         for g in segs:
-            if isinstance(t, tuple) and t[0] == "Frame":
-                if isinstance(g, int) or t[1].lookup(g) is None:
-                    raise CompileError(line, f"the frame has no '{g}'")
-                names = t[1]
-                t = names.lookup(g)
-            elif self.classes.is_array(t):
+            if self.classes.is_array(t):
                 if g == "length":
                     t = "Int"
                     continue
@@ -351,12 +337,6 @@ class Checker:
             else:
                 raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
         return t
-
-    def check_receiver_path(self, root, segs, scope, line):
-        """A path receiver changes something inside a local: never inside a frame copy."""
-        t = scope.lookup(root)
-        if isinstance(t, tuple) and t[0] == "Frame":
-            raise CompileError(line, f"{root} is a copy of the frame: read from it, change the variable itself")
 
     def check_string_msg(self, name, t, args, line):
         def text(a, what):
@@ -387,7 +367,7 @@ class Checker:
 
     def check_function(self, fn, param_types, line, what):
         """Check a block with parameters, given the classes of its parameters."""
-        if not (isinstance(fn, tuple) and fn[0] == "Function"):
+        if not (isinstance(fn, tuple) and fn[0] == "Block"):
             if fn == OBJECT:
                 return
             raise CompileError(line, f"{what}: expected a block with parameters, got {name_of(fn)}")
@@ -409,12 +389,6 @@ class Checker:
         loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
         self.check_stmts(stmts, scope)
         self.loops = loops
-
-    def check_condition(self, a, scope, line):
-        t = self.type_of(a, scope)
-        if t == "Bool" or t == OBJECT:
-            return
-        self.check_function(t, ["Bool", ("Frame", scope)], line, "condition")
 
     def check_method(self, name, cls, arg_types, line):
         block = self.classes.find_method(cls, name)
@@ -439,40 +413,36 @@ class Checker:
 
     # -- messages
 
+    def check_body(self, a, scope, loop=False):
+        """A body: statements of this scope. In a loop's body, stop ends the loop."""
+        self.loops += loop
+        self.check_stmts(a.val[1], scope)
+        self.loops -= loop
+
     def check_frame_msg(self, m, scope):
+        """Control flow statements."""
         a = m.args
-        if m.name == "if":
-            self.check_condition(a[0], scope, m.line)
-            self.expect("Block", self.type_of(a[1], scope, True), m.line, "if")
-        elif m.name == "while":
-            self.check_condition(a[0], scope, m.line)
-            self.loops += 1
-            self.expect("Block", self.type_of(a[1], scope, True), m.line, "while")
-            self.loops -= 1
-        elif m.name == "ifElse":
-            self.check_condition(a[0], scope, m.line)
-            self.expect("Block", self.type_of(a[1], scope, True), m.line, "ifElse")
-            self.expect("Block", self.type_of(a[2], scope, True), m.line, "ifElse")
-        elif m.name == "run":
-            self.expect("Block", self.type_of(a[0], scope, True), m.line, "run")
+        if m.name in ("if", "unless", "ifElse"):
+            self.expect("Bool", self.type_of(a[0], scope), m.line, f"{m.name} condition")
+            for body in a[1:]:
+                self.check_body(body, scope)
+        elif m.name == "loop":
+            self.check_body(a[0], scope, loop=True)
         elif m.name == "for":
             name = a[0].val
             elem = self.classes.source_element(self.type_of(a[1], scope))
             if elem is None:
-                raise CompileError(m.line, f"for: expected an array or a Range to step through, "
+                raise CompileError(m.line, f"for: expected an array, a Range or a String to step through, "
                                            f"got {name_of(self.type_of(a[1], scope))}")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, elem):
                 raise CompileError(m.line, f"for {name}: it holds {name_of(old)}, cannot hold {name_of(elem)}")
             if old is None or old == OBJECT:
                 scope.vars[name] = elem
-            self.loops += 1
-            self.expect("Block", self.type_of(a[2], scope, True), m.line, "for")
-            self.loops -= 1
+            self.check_body(a[2], scope, loop=True)
         elif m.name == "stop":
             if not self.loops:
-                raise CompileError(m.line, "frame stop: only inside the body of a frame while or frame for, "
-                                           "written in place")
+                raise CompileError(m.line, "stop: only inside the body of a loop or a for")
         elif m.name == "send":
             self.expect("Address", self.type_of(a[0], scope), m.line, "send")
             self.type_of(a[1], scope)
@@ -483,8 +453,8 @@ class Checker:
 
     def check_msg(self, t, m, scope):
         name, line = m.name, m.line
-        if name == "is":
-            self.expect("Bool", t, line, "is")
+        if name == "is":  # isPoint is v Point
+            self.expect("Bool", t, line, "is receiver")
             self.type_of(m.args[0], scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
@@ -513,7 +483,7 @@ class Checker:
             self.expect("Int", t, line, "fromFloat receiver")
             self.expect("Float", args[0], line, "fromFloat")
         elif name in OPS:
-            self.expect("Bool", t, line, f"{name} receiver (an answer)")
+            self.expect("Bool", t, line, f"{name} receiver")
             if name in ("==", "!="):
                 if not self.same(args[0], args[1]):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")

@@ -16,21 +16,22 @@ let Board Record
 # Place a queen in column c and every column after it, or leave the board as it was.
 Board define placeQueen [ b c Int |
     let rows Range until 8
-    frame for r rows [
+    for r rows [
         let maxIndex c + r
         let minIndex c - r + 7
-        frame if [ answer f | answer == f.b.freeRows.r true ] [
-            frame if [ answer f | answer == f.b.freeMaxs.maxIndex true ] [
-                frame if [ answer f | answer == f.b.freeMins.minIndex true ] [
+        if b.freeRows.r [
+            if b.freeMaxs.maxIndex [
+                if b.freeMins.minIndex [
                     b.queenRows.r := c
                     b.freeRows.r := false
                     b.freeMaxs.maxIndex := false
                     b.freeMins.minIndex := false
-                    frame ifElse [ answer f | answer == f.c 7 ] [ b.solved := true ] [
+                    let lastColumn Bool == c 7
+                    ifElse lastColumn [ b.solved := true ] [
                         let next c + 1
                         b placeQueen next
                     ]
-                    frame if [ answer f | answer == f.b.solved false ] [
+                    unless b.solved [
                         b.freeRows.r := true
                         b.freeMaxs.maxIndex := true
                         b.freeMins.minIndex := true
@@ -38,7 +39,7 @@ Board define placeQueen [ b c Int |
                 ]
             ]
         ]
-        frame if [ answer f | answer == f.b.solved true ] [ frame stop ]
+        if b.solved [ stop ]
     ]
 ]
 
@@ -48,22 +49,22 @@ let tries Range until 10
 let rows Range until 8
 let diagonals Range until 16
 let allCorrect true
-frame for run runs [
-    frame for try tries [
+for run runs [
+    for try tries [
         let b Board
-        frame for k rows [
+        for k rows [
             b.freeRows push true
             b.queenRows push -1
         ]
-        frame for k diagonals [
+        for k diagonals [
             b.freeMaxs push true
             b.freeMins push true
         ]
         b placeQueen 0
-        frame if [ answer f | answer == f.b.solved false ] [ allCorrect := false ]
+        unless b.solved [ allCorrect := false ]
     ]
 ]
 
 let line String
 line append "Queens: " append iterations append " runs, all solved: " append allCorrect
-frame send console line
+send console line

@@ -72,11 +72,24 @@ let Line Object
 
 A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
 
-Every class holds a prototype: `0` for `Int`, `false` for `Bool`, empty for `Text`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
+Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `Text`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
 The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead.
 
-Where the classes are proven, the compiler emits plain C: Int and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
+Where the classes are proven, the compiler emits plain C: Int, Float and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
+
+## Numbers
+
+`Int` is a 64-bit integer. `Float` is a 64-bit IEEE 754 number, written with a point or an exponent: `1.5`, `-0.25`, `6.02e23`. `add`, `sub`, `mul` and `div` work on both, and `<`, `>`, `<=`, `>=` compare both, but never one with the other. Since a value never changes its class, converting is a message to a value of the other class:
+
+```
+let f 0.0
+f fromInt n         # the Float closest to n
+let whole 0
+whole fromFloat f   # f without its fraction; an error if it doesn't fit
+```
+
+`mod` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
 
 ## Formatting
 
@@ -94,7 +107,7 @@ Line format [ text l |
 
 Copies of the class use it too, unless they have their own.
 
-Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with four primitive messages that write without dispatching: `appendDecimal` (an Int), `appendText` (a String or Text), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
+Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendText` (a String or Text), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
 
 A program replaces a built-in class's format like any other. To write the number itself, the block uses the primitive, since `append` would ask Int's format again:
 

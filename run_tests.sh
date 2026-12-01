@@ -7,7 +7,7 @@ for expected in examples/*.expected; do
     base="${expected%.expected}"
     src="$base.noreturn"
     python3 noreturnc.py "$src"
-    cc -O2 -std=gnu11 -Wall -Werror -o "$base" "$base.c"
+    cc -O2 -std=gnu11 -Wall -Werror -o "$base" "$base.c" -lm
     if "./$base" | diff -u "$base.expected" -; then
         echo "ok   $src"
     else
@@ -15,6 +15,6 @@ for expected in examples/*.expected; do
     fi
 done
 python3 noreturnc.py examples/chat.noreturn
-cc -O2 -std=gnu11 -Wall -Werror -o examples/chat examples/chat.c
+cc -O2 -std=gnu11 -Wall -Werror -o examples/chat examples/chat.c -lm
 python3 examples/chat_test.py || fail=1
 exit $fail

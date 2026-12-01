@@ -236,6 +236,8 @@ class Checker:
     def type_of(self, a, scope):
         if a.kind == "int":
             return "Int"
+        if a.kind == "float":
+            return "Float"
         if a.kind == "str":
             return "String"
         if a.kind == "path":
@@ -377,17 +379,37 @@ class Checker:
         if name == ":=":
             if not self.same(t, args[0]):
                 raise CompileError(line, f":=: this is {name_of(t)}, cannot hold {name_of(args[0])}")
-        elif name in ("add", "sub", "mul", "div", "mod"):
-            self.expect("Int", t, line, f"{name} receiver")
-            self.expect("Int", args[0], line, name)
+        elif name in ("add", "sub", "mul", "div"):
+            # Ints or Floats, never mixed: convert with fromInt and fromFloat.
+            if t == "Float":
+                self.expect("Float", args[0], line, name)
+            else:
+                self.expect("Int", t, line, f"{name} receiver (an Int or a Float)")
+                self.expect("Int", args[0], line, name)
+        elif name == "mod":
+            self.expect("Int", t, line, "mod receiver")
+            self.expect("Int", args[0], line, "mod")
+        elif name in ("sqrt", "floor", "ceil", "round", "truncate"):
+            self.expect("Float", t, line, f"{name} receiver")
+        elif name == "fromInt":
+            self.expect("Float", t, line, "fromInt receiver")
+            self.expect("Int", args[0], line, "fromInt")
+        elif name == "fromFloat":
+            self.expect("Int", t, line, "fromFloat receiver")
+            self.expect("Float", args[0], line, "fromFloat")
         elif name in OPS:
             self.expect("Bool", t, line, f"{name} receiver (an answer)")
             if name in ("==", "!="):
                 if not self.same(args[0], args[1]):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
             else:
-                self.expect("Int", args[0], line, name)
-                self.expect("Int", args[1], line, name)
+                a, b = args
+                if a == "Float" or b == "Float":
+                    self.expect("Float", a, line, name)
+                    self.expect("Float", b, line, name)
+                else:
+                    self.expect("Int", a, line, name)
+                    self.expect("Int", b, line, name)
         elif name == "not":
             self.expect("Bool", t, line, "not")
         elif name in ("and", "or"):
@@ -414,11 +436,13 @@ class Checker:
                 self.check_function(args[0], [elem], line, "each")
         elif name == "append":
             self.expect("Text", t, line, "append")
-        elif name in ("appendDecimal", "appendText", "appendAddress", "appendFields"):
+        elif name in ("appendDecimal", "appendFloat", "appendText", "appendAddress", "appendFields"):
             self.expect("Text", t, line, name)
             a = args[0]
             if name == "appendDecimal":
                 self.expect("Int", a, line, name)
+            elif name == "appendFloat":
+                self.expect("Float", a, line, name)
             elif name == "appendAddress":
                 self.expect("Address", a, line, name)
             elif name == "appendText" and not (self.fits("String", a) or self.fits("Text", a)):

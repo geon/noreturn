@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,10 +29,10 @@
 
 typedef enum {
     T_NIL, T_INT, T_BOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
-    T_RECORD, NR_NTAGS
+    T_RECORD, T_FLOAT, NR_NTAGS
 } Tag;
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address", "Record"};
+    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address", "Record", "Float"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -53,6 +54,7 @@ struct Value {
     Tag tag;
     union {
         int64_t i;
+        double d;
         const char *s;
         Arr *a;
         Rec *r;
@@ -97,7 +99,8 @@ static Txt nr_empty_text = {1, 0, 0, NULL};
 static Value nr_proto_nil = {T_NIL, {.i = 0}}, nr_proto_int = {T_INT, {.i = 0}},
     nr_proto_bool = {T_BOOL, {.i = 0}}, nr_proto_string = {T_STRING, {.s = ""}},
     nr_proto_text = {T_TEXT, {.t = &nr_empty_text}},
-    nr_proto_address = {T_ADDRESS, {.i = -1}}; /* nowhere: `actor` binds a copy to an actor */
+    nr_proto_address = {T_ADDRESS, {.i = -1}}, /* nowhere: `actor` binds a copy to an actor */
+    nr_proto_float = {T_FLOAT, {.d = 0.0}};
 
 static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0, NULL};
 #define NR_BUILTIN_CLASS(var, name, tag, proto) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL, 0, proto}
@@ -111,15 +114,16 @@ NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
 NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION, NULL);
 NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME, NULL);
 NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
+NR_BUILTIN_CLASS(nr_cls_float, "Float", T_FLOAT, &nr_proto_float);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
     *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_String = &nr_cls_string,
     *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
     *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
-    *const nrc_Address = &nr_cls_address;
+    *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float;
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
     &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_string, &nr_cls_array, &nr_cls_text,
-    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object};
+    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object, &nr_cls_float};
 
 static NrClass *nr_class_of(Value v) {
     return v.tag == T_ARRAY ? v.as.a->cls : v.tag == T_RECORD ? v.as.r->cls : nr_tag_class[v.tag];
@@ -174,6 +178,7 @@ static void *nr_alloc(size_t n) {
 
 static Value nr_nil(void) { Value v; v.tag = T_NIL; v.as.i = 0; return v; }
 static Value nr_int(int64_t i) { Value v; v.tag = T_INT; v.as.i = i; return v; }
+static Value nr_float(double d) { Value v; v.tag = T_FLOAT; v.as.d = d; return v; }
 static Value nr_bool(int b) { Value v; v.tag = T_BOOL; v.as.i = b != 0; return v; }
 /* A condition's answer: a Bool that is not set yet. */
 #define NR_UNSET (-1)
@@ -418,7 +423,7 @@ static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
     if (cls->tag != T_ARRAY || cls == nrc_Array) nr_fail("of: only a copy of Array can get an element type");
     if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
     cls->elem = elem;
-    cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address;
+    cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address || elem == nrc_Float;
     cls->prototype = nr_alloc(sizeof *cls->prototype);
     *cls->prototype = nr_new_array(cls);
 }
@@ -640,6 +645,7 @@ static int nr_equal(Value a, Value b, const char *op) {
     switch (a.tag) {
     case T_NIL: return 1;
     case T_INT: case T_BOOL: case T_ADDRESS: return a.as.i == b.as.i;
+    case T_FLOAT: return a.as.d == b.as.d; /* NaN equals nothing, itself included */
     case T_STRING: return strcmp(a.as.s, b.as.s) == 0;
     case T_TEXT:
         return a.as.t == b.as.t || (a.as.t->len == b.as.t->len
@@ -673,8 +679,13 @@ static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) 
         *self = nr_bool(kind == 4 ? eq : !eq);
         return;
     }
-    if (a.tag != T_INT || b.tag != T_INT)
+    if (a.tag != b.tag || (a.tag != T_INT && a.tag != T_FLOAT))
         nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
+    if (a.tag == T_FLOAT) {
+        double x = a.as.d, y = b.as.d;
+        *self = nr_bool(kind == 0 ? x < y : kind == 1 ? x > y : kind == 2 ? x <= y : x >= y);
+        return;
+    }
     int64_t x = a.as.i, y = b.as.i;
     int r;
     switch (kind) {
@@ -722,11 +733,28 @@ static void nr_int_op(Value *self, Value a, const char *name) {
     nr_expect(&a, T_INT, name, "argument");
 }
 
-static void nr_b_add(Value *self, Value a) { nr_int_op(self, a, "add"); self->as.i += a.as.i; }
-static void nr_b_sub(Value *self, Value a) { nr_int_op(self, a, "sub"); self->as.i -= a.as.i; }
-static void nr_b_mul(Value *self, Value a) { nr_int_op(self, a, "mul"); self->as.i *= a.as.i; }
+/* add, sub, mul and div work on Ints and on Floats, never mixed. 1 for Floats. */
+static int nr_num_op(Value *self, Value a, const char *name) {
+    if (self->tag == T_FLOAT) {
+        nr_expect(&a, T_FLOAT, name, "argument");
+        return 1;
+    }
+    nr_int_op(self, a, name);
+    return 0;
+}
+
+static void nr_b_add(Value *self, Value a) {
+    if (nr_num_op(self, a, "add")) self->as.d += a.as.d; else self->as.i += a.as.i;
+}
+static void nr_b_sub(Value *self, Value a) {
+    if (nr_num_op(self, a, "sub")) self->as.d -= a.as.d; else self->as.i -= a.as.i;
+}
+static void nr_b_mul(Value *self, Value a) {
+    if (nr_num_op(self, a, "mul")) self->as.d *= a.as.d; else self->as.i *= a.as.i;
+}
+/* Float division follows IEEE 754: by zero gives an infinity or NaN. */
 static void nr_b_div(Value *self, Value a) {
-    nr_int_op(self, a, "div");
+    if (nr_num_op(self, a, "div")) { self->as.d /= a.as.d; return; }
     if (a.as.i == 0) nr_fail("div: division by zero");
     self->as.i /= a.as.i;
 }
@@ -734,6 +762,34 @@ static void nr_b_mod(Value *self, Value a) {
     nr_int_op(self, a, "mod");
     if (a.as.i == 0) nr_fail("mod: division by zero");
     self->as.i %= a.as.i;
+}
+
+/* ---- Float ---- */
+
+static void nr_b_sqrt(Value *self) { nr_expect(self, T_FLOAT, "sqrt", "receiver"); self->as.d = sqrt(self->as.d); }
+static void nr_b_floor(Value *self) { nr_expect(self, T_FLOAT, "floor", "receiver"); self->as.d = floor(self->as.d); }
+static void nr_b_ceil(Value *self) { nr_expect(self, T_FLOAT, "ceil", "receiver"); self->as.d = ceil(self->as.d); }
+static void nr_b_round(Value *self) { nr_expect(self, T_FLOAT, "round", "receiver"); self->as.d = round(self->as.d); }
+static void nr_b_truncate(Value *self) {
+    nr_expect(self, T_FLOAT, "truncate", "receiver");
+    self->as.d = trunc(self->as.d);
+}
+
+/* `f fromInt n`: the Float closest to n. */
+static void nr_b_fromInt(Value *self, Value n) {
+    nr_expect(self, T_FLOAT, "fromInt", "receiver");
+    nr_expect(&n, T_INT, "fromInt", "argument");
+    self->as.d = (double)n.as.i;
+}
+
+/* `n fromFloat f`: f without its fraction. It must fit in an Int. */
+static void nr_b_fromFloat(Value *self, Value f) {
+    nr_expect(self, T_INT, "fromFloat", "receiver");
+    nr_expect(&f, T_FLOAT, "fromFloat", "argument");
+    double t = trunc(f.as.d);
+    if (!(t >= -9223372036854775808.0 && t < 9223372036854775808.0))
+        nr_fail("fromFloat: %g does not fit in an Int", f.as.d);
+    self->as.i = (int64_t)t;
 }
 
 /* ---- Any value ---- */
@@ -875,6 +931,24 @@ static void nr_b_appendDecimal(Value *self, Value v) {
     nr_expect(&v, T_INT, "appendDecimal", "argument");
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%lld", (long long)v.as.i);
+    nr_txt_append(self, buf, (size_t)n);
+}
+
+/* `text appendFloat x`: the shortest digits that read back as x, always
+ * with a point or an exponent, so 2.0 doesn't look like an Int. */
+static void nr_b_appendFloat(Value *self, Value v) {
+    nr_expect(self, T_TEXT, "appendFloat", "receiver");
+    nr_expect(&v, T_FLOAT, "appendFloat", "argument");
+    char buf[40];
+    double d = v.as.d;
+    if (isnan(d)) { nr_txt_append(self, "nan", 3); return; }
+    if (isinf(d)) { nr_txt_append(self, d < 0 ? "-inf" : "inf", d < 0 ? 4 : 3); return; }
+    int n = 0;
+    for (int digits = 1; digits <= 17; digits++) {
+        n = snprintf(buf, sizeof buf, "%.*g", digits, d);
+        if (strtod(buf, NULL) == d) break;
+    }
+    if (!strpbrk(buf, ".e")) { buf[n++] = '.'; buf[n++] = '0'; buf[n] = 0; }
     nr_txt_append(self, buf, (size_t)n);
 }
 

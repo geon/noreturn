@@ -38,14 +38,17 @@ sys.modules.setdefault("noreturnc", sys.modules[__name__])
 # Builtin messages and their arity. Implemented in noreturn_runtime.c as nr_b_<name>.
 BUILTINS = {
     ":=": 1,  # replace the value, keeping its class
-    "add": 1, "sub": 1, "mul": 1, "div": 1, "mod": 1,
+    "add": 1, "sub": 1, "mul": 1, "div": 1, "mod": 1,  # add sub mul div: Ints or Floats
+    "sqrt": 0, "floor": 0, "ceil": 0, "round": 0, "truncate": 0,  # Float
+    "fromInt": 1,    # float fromInt n: the Float closest to n
+    "fromFloat": 1,  # n fromFloat f: f without its fraction
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "not": 0, "and": 1, "or": 1,
     "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1,
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
-    "appendDecimal": 1, "appendText": 1, "appendAddress": 1, "appendFields": 1,
+    "appendDecimal": 1, "appendFloat": 1, "appendText": 1, "appendAddress": 1, "appendFields": 1,
     "actor": 2,  # address actor state [ state message sender | ... ]
 }
 # Messages understood by `frame`, with their arity.
@@ -53,7 +56,7 @@ FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receiv
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Bool", "String", "Array", "Text", "Address",
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "String", "Array", "Text", "Address",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Operator messages and the C names of their builtins.
@@ -128,9 +131,15 @@ def lex(src):
                 kind, val = "str", "".join(buf)
                 i = j + 1
             elif c.isdigit() or (c == "-" and i + 1 < n and line[i + 1].isdigit()):
-                m = re.match(r"-?\d+", line[i:])
-                kind, val = "int", int(m.group())
-                i += len(m.group())
+                m = re.match(r"-?\d+(\.\d+)?([eE][-+]?\d+)?", line[i:])
+                text = m.group()
+                if m.group(1) or m.group(2):
+                    kind, val = "float", float(text)
+                    if val in (float("inf"), float("-inf")):
+                        raise CompileError(ln, f"{text} is too large for a Float")
+                else:
+                    kind, val = "int", int(text)
+                i += len(text)
             elif c.isalpha() or c == "_":
                 m = NAME_RE.match(line, i)
                 text = m.group()
@@ -337,7 +346,7 @@ class Parser:
         if not self.continues(t, base):
             raise CompileError(self.toks[self.pos - 1].line, f"missing argument for '{msg_name}'")
         self.next()
-        if t.kind in ("int", "str", "name", "path"):
+        if t.kind in ("int", "float", "str", "name", "path"):
             return Arg(t.kind, t.val, t.line)
         if t.kind == "[":
             save, params = self.pos, []
@@ -385,8 +394,10 @@ def c_string(s):
     return '"' + "".join(out) + '"'
 
 
-# Classes whose values are a plain integer inside the Value: no reference counting.
-SCALARS = ("Int", "Bool", "Address")
+# Classes whose values are a plain number inside the Value: no reference counting.
+SCALARS = ("Int", "Float", "Bool", "Address")
+# The union member holding each scalar class's number.
+MEMBER = {"Int": "i", "Float": "d", "Bool": "i", "Address": "i"}
 
 
 def lvalue(ptr):
@@ -512,6 +523,8 @@ class Frame:
         The expression needs no reference counting."""
         if a.kind == "int":
             return "Int", f"nr_int({a.val}LL)"
+        if a.kind == "float":
+            return "Float", f"nr_float({a.val!r})"
         if a.kind == "name" and a.val in ("true", "false"):
             return "Bool", f"nr_bool({int(a.val == 'true')})"
         if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
@@ -598,7 +611,7 @@ class Frame:
             return plain
         operands = []
         for x in (m.args if m.name in OPS else m.args[:1]):
-            if x.kind in ("int", "str") or (x.kind == "name" and x.val in LITERALS):
+            if x.kind in ("int", "float", "str") or (x.kind == "name" and x.val in LITERALS):
                 operands.append(self.arg_expr(x))
             elif x.kind == "name":
                 if x.val in (answer, frame) or x.val[0].isupper() or not self.resolve(x.val, x.line, soft=True):
@@ -640,13 +653,16 @@ class Frame:
                 return None
             found.append(f)
         (ta, ea), (tb, eb) = found
-        if ta != tb or (m.name not in ("==", "!=") and ta != "Int"):
+        if ta != tb or (m.name not in ("==", "!=") and ta not in ("Int", "Float")):
             return None
-        return f"({ea}.as.i {m.name} {eb}.as.i)"
+        x = MEMBER[ta]
+        return f"{ea}.as.{x} {m.name} {eb}.as.{x}"  # only ever inside if (...) or while (...)
 
     def arg_expr(self, a):
         if a.kind == "int":
             return f"nr_int({a.val}LL)"
+        if a.kind == "float":
+            return f"nr_float({a.val!r})"
         if a.kind == "str":
             return f"nr_str({c_string(a.val)})"
         if a.kind == "path":
@@ -731,6 +747,8 @@ class Frame:
         """The class the checker proved for an argument, or None."""
         if a.kind == "int":
             return "Int"
+        if a.kind == "float":
+            return "Float"
         if a.kind == "str":
             return "String"
         if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
@@ -748,7 +766,7 @@ class Frame:
         t = self.static_type(m.args[0])
         if t in self.comp.custom_formats:
             return None
-        return {"Int": "appendDecimal", "String": "appendText", "Text": "appendText"}.get(t)
+        return {"Int": "appendDecimal", "Float": "appendFloat", "String": "appendText", "Text": "appendText"}.get(t)
 
     def gen_send(self, target, m, ttype=None, ref=None):
         """Send m to the Value *target. ref, if given, declares target: it runs
@@ -785,6 +803,12 @@ class Frame:
             if f and f[0] == "Int":
                 op = {"add": "+", "sub": "-", "mul": "*"}[m.name]
                 self.emit(f"{x}.as.i {op}= {f[1]}.as.i;")
+                return True
+        if ttype == "Float" and m.name in ("add", "sub", "mul", "div"):
+            f = self.fast(m.args[0])
+            if f and f[0] == "Float":
+                op = {"add": "+", "sub": "-", "mul": "*", "div": "/"}[m.name]
+                self.emit(f"{x}.as.d {op}= {f[1]}.as.d;")
                 return True
         if ttype in SCALARS and m.name == ":=":
             f = self.fast(m.args[0])
@@ -871,7 +895,7 @@ class Frame:
             out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
             owned += ["console", "network"]
         for name in self.locals:
-            init = {"Int": "nr_int(0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
+            init = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
             out.append(f"    Value v_{name} = {init};")
             owned.append(name)
         if self.scope and not self.is_main:
@@ -977,7 +1001,7 @@ def main(argv):
         f.write(c)
     if run:
         exe = os.path.splitext(out_path)[0]
-        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-o", exe, out_path], check=True)
+        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-o", exe, out_path, "-lm"], check=True)
         return subprocess.run([exe]).returncode
     return 0
 

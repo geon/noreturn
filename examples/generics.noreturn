@@ -1,0 +1,60 @@
+# generics.noreturn: classes with parameters, bound by copies with `of`.
+
+# Two values of classes left open, named by copies.
+let Pair Record
+    param First
+    param Second
+    field first First
+    field second Second
+
+Pair define set [ pair a First b Second |
+    pair.first := a
+    pair.second := b
+]
+
+Pair format [ text pair | text append "(" append pair.first append ", " append pair.second append ")" ]
+
+let Entry Pair of String Int        # First is String, Second is Int
+let Point Pair of Int Int
+
+let e Entry
+e set "apples" 3
+let p Point
+p set 4 5
+let line String
+line append "entry " append e append ", point " append p
+send console line
+
+# Parameters can be bound a few at a time, by copies of copies.
+let Named Pair of String            # Second is still open: Named is abstract
+let Score Named of Int
+let s Score
+s set "ada" 42
+let line String
+line append "score " append s
+send console line
+
+# Array's parameter is Item: a method on Array can take an element.
+Array define pushTwice [ items a Item b Item |
+    items push a push b
+]
+Array define fill [ items count Int value Item |
+    let times Range until count
+    for k times [ items push value ]
+]
+
+let Ints Array of Int
+let Strings Array of String
+let Entries Array of Entry
+
+let numbers Ints
+numbers pushTwice 1 2
+numbers fill 3 7
+let words Strings
+words pushTwice "to" "be"
+let entries Entries
+entries pushTwice e e
+
+let line String
+line append numbers append " " append words append " " append entries
+send console line

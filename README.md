@@ -74,7 +74,22 @@ let Line Record
 
 A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
 
-Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
+A class can leave classes open with `param`, and copies bind them with `of`, in order. Fields and method parameters of the class and its copies can use a parameter's name as a class:
+
+```
+let Pair Record
+    param First
+    param Second
+    field first First
+    field second Second
+Pair define set [ pair a First b Second | pair.first := a; pair.second := b ]
+
+let Entry Pair of String Int        # set takes a String and an Int
+```
+
+`Array` is declared the same way, in the prelude: `Array param Item`. So `Array of Int` binds `Item`, and a method on `Array` can take an element: `Array define pushTwice [ items a Item b Item | ... ]`. A class with a parameter still open is abstract. See `examples/generics.noreturn`.
+
+Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class, and a class with an unbound parameter. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
 The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked once for each class it is used on. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead. `isPoint is v Point` tests a value's exact class.
 

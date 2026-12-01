@@ -98,7 +98,7 @@ ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod"}
 LOGIC = {"!": "not", "&&": "and", "||": "or"}
 C_NAMES = dict(OPS, **ARITH, **LOGIC, **{":=": "assign"})
 # Messages only a class statement understands (besides define).
-CLASS_MESSAGES = ("of", "field", "format")
+CLASS_MESSAGES = ("of", "field", "format", "param")
 # The addresses every top level starts with.
 WELL_KNOWN = ("console", "network", "files")
 RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN, *FRAME_MESSAGES} | set(LITERALS)
@@ -300,7 +300,7 @@ def rename_classes(stmts, names):
 
 
 class Parser:
-    def __init__(self, toks, arity=None, imported_classes=()):
+    def __init__(self, toks, arity=None, imported_classes=(), params=()):
         self.toks = toks
         self.pos = 0
         self.arity = dict(arity or BUILTINS)  # every method's arity so far, all modules
@@ -316,6 +316,12 @@ class Parser:
                 if toks[k + 1].val in self.classes:
                     raise CompileError(t.line, f"class {toks[k + 1].val} already exists")
                 self.classes.append(toks[k + 1].val)
+        # Class parameters (`param Item`): names a field or method parameter may use
+        # as a class. Program-wide, like arities: the prelude's Item is known everywhere.
+        self.params = set(params)
+        for k, t in enumerate(toks):
+            if t.kind == "name" and t.val == "param" and toks[k + 1].kind == "name":
+                self.params.add(toks[k + 1].val)
         self.collect_method_arities()
 
     def peek(self):
@@ -372,8 +378,10 @@ class Parser:
             stmts.append(self.parse_stmt())
         return stmts
 
-    def class_arg(self, a, line):
-        if a.kind != "name" or a.val not in self.classes:
+    def class_arg(self, a, line, param=False):
+        """A class name. Where a class's own parameters can be used (fields, method
+        parameters), param allows a parameter's name too."""
+        if a.kind != "name" or (a.val not in self.classes and not (param and a.val in self.params)):
             raise CompileError(line, f"expected a class, got {a.val!r}")
         return a
 
@@ -441,8 +449,18 @@ class Parser:
                     self.local_name(Tok("name", args[0].val, t.line, 0, False, 0))
                 msgs.append(Msg(t.val, args, t.line))
             elif target[0] == "class":
-                if t.val == "of":
-                    msgs.append(Msg("of", [self.class_arg(self.parse_arg(base, "of"), t.line)], t.line))
+                if t.val == "of":  # of Int, of String Int: as many classes as follow
+                    args = [self.class_arg(self.parse_arg(base, "of"), t.line)]
+                    while (self.continues(self.peek(), base) and self.peek().kind == "name"
+                           and self.peek().val[0].isupper()):
+                        args.append(self.class_arg(self.parse_arg(base, "of"), t.line))
+                    msgs.append(Msg("of", args, t.line))
+                    continue
+                if t.val == "param":
+                    name = self.next()
+                    if not self.continues(name, base) or name.kind != "name" or not name.val[0].isupper():
+                        raise CompileError(t.line, "expected: param Name, a capitalized name")
+                    msgs.append(Msg("param", [Arg("symbol", name.val, name.line)], t.line))
                     continue
                 if t.val == "field":
                     name = self.next()
@@ -450,13 +468,15 @@ class Parser:
                         raise CompileError(t.line, "expected: field name Class")
                     self.local_name(name)
                     msgs.append(Msg("field", [Arg("symbol", name.val, name.line),
-                                              self.class_arg(self.parse_arg(base, "field"), t.line)], t.line))
+                                              self.class_arg(self.parse_arg(base, "field"), t.line, param=True)],
+                                    t.line))
                     continue
                 if t.val == "format":
                     msgs.append(Msg("format", [self.parse_arg(base, "format")], t.line))
                     continue
                 if t.val != "define":
-                    raise CompileError(t.line, f"a class only understands define, of, field and format, not '{t.val}'")
+                    raise CompileError(t.line, f"a class only understands define, of, field, param and format, "
+                                               f"not '{t.val}'")
                 sym = self.next()
                 if sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
@@ -505,7 +525,7 @@ class Parser:
                     params.append(p)
                     classes.append(None)
                 elif params and classes[-1] is None:
-                    classes[-1] = self.class_arg(Arg("name", p.val, p.line), p.line).val
+                    classes[-1] = self.class_arg(Arg("name", p.val, p.line), p.line, param=True).val
                 else:
                     break  # not a parameter list
             if self.peek().kind == "|" and params:
@@ -912,16 +932,31 @@ class Frame:
                 self.gen_frame_msg(m)
         elif kind == "class":
             cls = f"nrc_{s.target[1]}"
+            classes = self.comp.checker.classes
             for m in s.msgs:
+                if m.name == "param":
+                    continue  # parameters exist only while compiling
                 if m.name == "of":
-                    self.emit(f"nr_class_of_elements({cls}, nrc_{m.args[0].val});")
+                    name = s.target[1]
+                    item = classes.params.get("Array", [None])[0]
+                    if classes.is_array(name) and item in classes.bindings.get(name, {}):
+                        self.emit(f"nr_class_of_elements({cls}, nrc_{classes.bindings[name][item]});")
+                    if classes.is_record(name):
+                        # Fields declared with a parameter get the bound class.
+                        for k, (_, declared) in enumerate(classes.fields[name]):
+                            bound = classes.resolve(name, declared)
+                            if classes.is_param(name, declared) and bound:
+                                self.emit(f"nr_bind_field({cls}, {k}, nrc_{bound});")
                     continue
                 if m.name == "format":
                     self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_set_format({cls}, a0); nr_release(a0); }}")
                     continue
                 if m.name == "field":
                     ident = self.comp.intern(m.args[0].val)
-                    self.emit(f"nr_add_field({cls}, {ident}, nrc_{m.args[1].val});")
+                    fcls = m.args[1].val
+                    # A field of a parameter's class has no class until a copy binds it.
+                    fexpr = "NULL" if classes.is_param(s.target[1], fcls) else f"nrc_{fcls}"
+                    self.emit(f"nr_add_field({cls}, {ident}, {fexpr});")
                     continue
                 ident = self.comp.intern(m.args[0].val)
                 self.emit(f"{{ Value a0 = {self.arg_expr(m.args[1])}; nr_define({cls}, {ident}, a0); nr_release(a0); }}")
@@ -1309,9 +1344,10 @@ class Compiler:
                     imported.append(alias)
                 elif name not in dep.values:
                     raise CompileError(iline, f"{dep.label} has no top-level value {name}")
-        parser = Parser(toks, self.arity, imported)
+        parser = Parser(toks, self.arity, imported, self.param_names)
         stmts = parser.parse_program()
         self.arity = parser.arity  # method arities are program-wide
+        self.param_names = parser.params
         own = [c for c in parser.classes if c not in BUILTIN_CLASSES and c not in imported]
         for c in own:  # the main file's classes keep their names; a module's get its index
             names[c] = c if main else f"{c}_m{index}"
@@ -1341,6 +1377,7 @@ class Compiler:
         self.exports = {}   # module index -> its top-level locals, as nr_exports<index>
         self.classes = list(BUILTIN_CLASSES)
         self.arity = dict(BUILTINS)
+        self.param_names = set()
         self.entry = None
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False)
         self.load(path or "main.noreturn", [], None, src)

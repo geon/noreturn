@@ -348,8 +348,8 @@ static void nr_record_prototype(NrClass *cls) {
         NrClass *f = cls->field_classes[k];
         if (f != nrc_Int && f != nrc_Float && f != nrc_Bool && f != nrc_Address) cls->scalar_elems = 0;
     }
-    for (int k = 0; k < cls->nfields; k++)
-        if (!cls->field_classes[k]->prototype) return;
+    for (int k = 0; k < cls->nfields; k++)  /* unbound (NULL) or abstract: no prototype */
+        if (!cls->field_classes[k] || !cls->field_classes[k]->prototype) return;
     Rec *r = nr_alloc(sizeof *r + sizeof(Value) * (size_t)cls->nfields);
     r->rc = 1; r->cls = cls;
     for (int k = 0; k < cls->nfields; k++) r->f[k] = nr_retain(*cls->field_classes[k]->prototype);
@@ -359,6 +359,18 @@ static void nr_record_prototype(NrClass *cls) {
 }
 
 /* `Point field x Int`: records of the class get one more field. */
+/* `let Entry Pair of String Int`: a field declared with a class parameter gets
+ * the class its copy binds. Until then it is NULL, and the class abstract. */
+static void nr_bind_field(NrClass *cls, int slot, NrClass *fcls) {
+    if (cls->prototype) {
+        nr_release(*cls->prototype);
+        free(cls->prototype);
+        cls->prototype = NULL;
+    }
+    cls->field_classes[slot] = fcls;
+    nr_record_prototype(cls);
+}
+
 static void nr_add_field(NrClass *cls, int name, NrClass *fcls) {
     if (cls->tag != T_RECORD) nr_fail("field: only a copy of Record can get fields");
     for (int k = 0; k < cls->nfields; k++)

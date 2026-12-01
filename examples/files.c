@@ -2384,8 +2384,8 @@ static void nr_record_prototype(NrClass *cls) {
         NrClass *f = cls->field_classes[k];
         if (f != nrc_Int && f != nrc_Float && f != nrc_Bool && f != nrc_Address) cls->scalar_elems = 0;
     }
-    for (int k = 0; k < cls->nfields; k++)
-        if (!cls->field_classes[k]->prototype) return;
+    for (int k = 0; k < cls->nfields; k++)  /* unbound (NULL) or abstract: no prototype */
+        if (!cls->field_classes[k] || !cls->field_classes[k]->prototype) return;
     Rec *r = nr_alloc(sizeof *r + sizeof(Value) * (size_t)cls->nfields);
     r->rc = 1; r->cls = cls;
     for (int k = 0; k < cls->nfields; k++) r->f[k] = nr_retain(*cls->field_classes[k]->prototype);
@@ -2395,6 +2395,18 @@ static void nr_record_prototype(NrClass *cls) {
 }
 
 /* `Point field x Int`: records of the class get one more field. */
+/* `let Entry Pair of String Int`: a field declared with a class parameter gets
+ * the class its copy binds. Until then it is NULL, and the class abstract. */
+static void nr_bind_field(NrClass *cls, int slot, NrClass *fcls) {
+    if (cls->prototype) {
+        nr_release(*cls->prototype);
+        free(cls->prototype);
+        cls->prototype = NULL;
+    }
+    cls->field_classes[slot] = fcls;
+    nr_record_prototype(cls);
+}
+
 static void nr_add_field(NrClass *cls, int name, NrClass *fcls) {
     if (cls->tag != T_RECORD) nr_fail("field: only a copy of Record can get fields");
     for (int k = 0; k < cls->nfields; k++)
@@ -3834,7 +3846,7 @@ static void fn1(Value *recv, Value *args, Env *env) {
     Value v_r = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_r, nrc_Record, "r");
-    /* line 7 */
+    /* line 10 */
     { Value a0 = nr_retain(v_r); nr_b_appendFields(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3848,7 +3860,7 @@ static void fn2(Value *recv, Value *args, Env *env) {
     Value v_n = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_n, nrc_Nil, "n");
-    /* line 9 */
+    /* line 12 */
     { Value a0 = nr_lit(&nr_lit0); nr_b_appendString(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3862,7 +3874,7 @@ static void fn3(Value *recv, Value *args, Env *env) {
     Value v_n = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_n, nrc_Int, "n");
-    /* line 11 */
+    /* line 14 */
     { Value a0 = nr_retain(v_n); nr_b_appendDecimal(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3876,7 +3888,7 @@ static void fn4(Value *recv, Value *args, Env *env) {
     Value v_x = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_x, nrc_Float, "x");
-    /* line 13 */
+    /* line 16 */
     { Value a0 = nr_retain(v_x); nr_b_appendFloat(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3890,12 +3902,12 @@ static void fn5(Value *recv, Value *args, Env *env) {
     Value v_b = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_b, nrc_Bool, "b");
-    /* line 16 */
+    /* line 19 */
     if (v_b.as.i) {
-    /* line 16 */
+    /* line 19 */
     { Value a0 = nr_lit(&nr_lit1); nr_b_appendString(recv, a0); nr_release(a0); }
     } else {
-    /* line 16 */
+    /* line 19 */
     { Value a0 = nr_lit(&nr_lit2); nr_b_appendString(recv, a0); nr_release(a0); }
     }
     goto nr_exit;
@@ -3910,7 +3922,7 @@ static void fn6(Value *recv, Value *args, Env *env) {
     Value v_t = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_t, nrc_String, "t");
-    /* line 19 */
+    /* line 22 */
     { Value a0 = nr_retain(v_t); nr_b_appendString(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3924,7 +3936,7 @@ static void fn7(Value *recv, Value *args, Env *env) {
     Value v_a = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_a, nrc_Address, "a");
-    /* line 21 */
+    /* line 24 */
     { Value a0 = nr_retain(v_a); nr_b_appendAddress(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3941,34 +3953,34 @@ static void fn8(Value *recv, Value *args, Env *env) {
     Value v_later = nr_bool(0);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_items, nrc_Array, "items");
-    /* line 24 */
-    { Value a0 = nr_lit(&nr_lit3); nr_b_appendString(recv, a0); nr_release(a0); }
-    /* line 25 */
-    v_index = nr_int(0LL);
-    /* line 26 */
-    for (;;) {
     /* line 27 */
+    { Value a0 = nr_lit(&nr_lit3); nr_b_appendString(recv, a0); nr_release(a0); }
+    /* line 28 */
+    v_index = nr_int(0LL);
+    /* line 29 */
+    for (;;) {
+    /* line 30 */
     v_more = nr_bool(0);
     v_more = nr_bool(v_index.as.i < nr_int(v_items.as.a->len).as.i);
-    /* line 28 */
+    /* line 31 */
     if (!(v_more.as.i)) {
-    /* line 28 */
+    /* line 31 */
     break; /* stop */
     }
-    /* line 29 */
+    /* line 32 */
     v_later = nr_bool(0);
     v_later = nr_bool(v_index.as.i > nr_int(0LL).as.i);
-    /* line 30 */
+    /* line 33 */
     if ((v_later.as.i)) {
-    /* line 30 */
+    /* line 33 */
     { Value a0 = nr_lit(&nr_lit4); nr_b_appendString(recv, a0); nr_release(a0); }
     }
-    /* line 31 */
+    /* line 34 */
     { Value a0 = nr_retain(nr_get_fast(v_items, v_index.as.i)); nr_b_append(recv, a0); nr_release(a0); }
-    /* line 32 */
+    /* line 35 */
     v_index.as.i += nr_int(1LL).as.i;
     }
-    /* line 34 */
+    /* line 37 */
     { Value a0 = nr_lit(&nr_lit5); nr_b_appendString(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3984,21 +3996,22 @@ static void nr_module0(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
-    /* line 7 */
+    /* line 8 */
+    /* line 10 */
     { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
-    /* line 9 */
+    /* line 12 */
     { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
-    /* line 11 */
+    /* line 14 */
     { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
-    /* line 13 */
+    /* line 16 */
     { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
-    /* line 15 */
+    /* line 18 */
     { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
-    /* line 19 */
+    /* line 22 */
     { Value a0 = nr_closure(fn6, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
-    /* line 21 */
+    /* line 24 */
     { Value a0 = nr_closure(fn7, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 23 */
+    /* line 26 */
     { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;

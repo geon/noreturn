@@ -50,6 +50,8 @@ class Classes:
                        "FileWrite": [("path", "String"), ("text", "String")]}
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
+        self.params = {}    # class -> the parameters it declares, in order
+        self.bindings = {}  # class -> {parameter: class}, bound by its `of`
         for s in program:
             if s.target[0] != "class":
                 continue
@@ -70,6 +72,16 @@ class Classes:
                     if block.kind != "block" or not block.val[0] or len(block.val[0]) != 2:
                         raise CompileError(m.line, "format needs a block [ text value | ... ]")
                     self.formats.append((cls, block))
+                elif m.name == "param":
+                    name = m.args[0].val
+                    if not s.let and cls not in BUILTIN_CLASSES:
+                        raise CompileError(m.line, f"parameters are declared where the class is created: "
+                                                   f"let {cls} ... param {name}")
+                    if name in self.parent:
+                        raise CompileError(m.line, f"param {name}: {name} is already a class")
+                    if name in self.params_of(cls):
+                        raise CompileError(m.line, f"{cls} already has a parameter {name}")
+                    self.params.setdefault(cls, []).append(name)
                 elif m.name == "field":
                     name, fcls = m.args[0].val, m.args[1].val
                     if cls not in self.fields:
@@ -78,17 +90,27 @@ class Classes:
                         raise CompileError(m.line, f"fields are given where the class is created: let {cls} ... field {name} ...")
                     if fcls == cls:
                         raise CompileError(m.line, f"{cls} cannot hold a {cls}: its prototype would never end")
-                    if fcls not in self.parent:
+                    if fcls not in self.parent and not self.is_param(cls, fcls):
                         raise CompileError(m.line, f"field {name}: {fcls} is created later; create it before {cls}")
                     if any(n == name for n, _ in self.fields[cls]):
                         raise CompileError(m.line, f"{cls} already has a field '{name}'")
                     self.fields[cls].append((name, fcls))
                 elif m.name == "of":
-                    if cls == "Array" or not self.inherits(cls, "Array"):
-                        raise CompileError(m.line, "only a copy of Array can get an element class")
-                    if cls in self.elem:
-                        raise CompileError(m.line, f"{cls} already holds {self.elem[cls]}")
-                    self.elem[cls] = m.args[0].val
+                    # Bind the class's parameters, in order: the first ones still unbound.
+                    if not s.let:
+                        raise CompileError(m.line, f"of binds parameters where the class is created: "
+                                                   f"let {cls} {self.parent[cls]} of ...")
+                    open_params = self.unbound(cls)
+                    given = [a.val for a in m.args]
+                    if not open_params:
+                        raise CompileError(m.line, f"{cls} has no parameters left to bind")
+                    if len(given) > len(open_params):
+                        raise CompileError(m.line, f"{cls} has {len(open_params)} parameters left to bind "
+                                                   f"({' '.join(open_params)}), not {len(given)}")
+                    for p, c in zip(open_params, given):
+                        self.bindings.setdefault(cls, {})[p] = c
+                        if self.inherits(cls, "Array") and p == self.params.get("Array", [None])[0]:
+                            self.elem[cls] = c  # an array's elements are of Array's first parameter
                 elif m.name == "define":
                     block = m.args[1]
                     if block.kind != "block" or not block.val[0]:
@@ -101,7 +123,38 @@ class Classes:
                         if not c:
                             raise CompileError(m.line, f"{m.args[0].val}: declare the class of {p}, "
                                                        f"as in [ {params[0]} {p} Int | ... ]")
+                        if c not in self.parent and not self.is_param(cls, c):
+                            raise CompileError(m.line, f"{m.args[0].val}: {c} is not a parameter of {cls}")
                     self.methods[(cls, m.args[0].val)] = block
+
+    def params_of(self, cls):
+        """The parameters of a class: its ancestors' first, then its own."""
+        chain = []
+        while cls:
+            chain.append(cls)
+            cls = self.parent.get(cls)
+        return [p for c in reversed(chain) for p in self.params.get(c, [])]
+
+    def is_param(self, cls, name):
+        return name in self.params_of(cls)
+
+    def resolve(self, cls, name):
+        """What a class name means in cls: a parameter's binding, None for a
+        parameter still unbound, or the name itself for an ordinary class."""
+        if not self.is_param(cls, name):
+            return name
+        c = cls
+        while c:
+            if name in self.bindings.get(c, {}):
+                return self.bindings[c][name]
+            c = self.parent.get(c)
+        return None
+
+    def unbound(self, cls):
+        return [p for p in self.params_of(cls) if self.resolve(cls, p) is None]
+
+    def all_params(self):
+        return {p for ps in self.params.values() for p in ps}
 
     def inherits(self, cls, base):
         while cls:
@@ -131,10 +184,11 @@ class Classes:
         return None
 
     def field(self, t, name):
-        """(slot, class) of a record's field, or None."""
+        """(slot, class) of a record's field, or None. A field declared with a
+        parameter has its binding's class; Object while unbound."""
         for k, (n, c) in enumerate(self.fields[t]):
             if n == name:
-                return k, c
+                return k, self.resolve(t, c) or OBJECT
         return None
 
     def has_prototype(self, cls):
@@ -144,16 +198,19 @@ class Classes:
         if self.is_array(cls):
             return cls in self.elem
         if self.is_record(cls):
-            return cls != "Record" and all(self.has_prototype(c) for _, c in self.fields[cls])
+            return (cls != "Record" and not self.unbound(cls)
+                    and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
         return cls not in (OBJECT, "Block")
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
         if cls == "Array":
             return "; give a copy an element class, as in: let Items Array of Object"
+        if self.unbound(cls):
+            return f"; bind its parameters with of: let Mine {cls} of {' '.join(self.unbound(cls))}"
         if self.is_record(cls):
             for n, c in self.fields[cls]:
-                if not self.has_prototype(c):
+                if not self.has_prototype(self.resolve(cls, c)):
                     return f"; its field {n} holds {c}, which has none"
         return ""
 
@@ -233,7 +290,8 @@ class Checker:
             self.check_stmts(module.stmts, scope)
         # Methods no call reached are still checked, on the class that defines them.
         for (cls, name), block in self.classes.methods.items():
-            self.check_method(name, cls, block.param_classes[1:], block.line)
+            declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
+            self.check_method(name, cls, declared, block.line)
         # A format block runs on the String being built, with a value of its class.
         # Copies of the class share its layout, so one check covers them too.
         for cls, block in self.classes.formats:
@@ -299,6 +357,9 @@ class Checker:
         name = a.val
         if name in LITERALS:
             return {"true": "Bool", "false": "Bool", "nil": "Nil"}[name]
+        if name[0].isupper() and name not in self.classes.parent and name in self.classes.all_params():
+            raise CompileError(a.line, f"{name} is a class parameter: it can name a class in field and "
+                                       "method parameter declarations, not here")
         if name[0].isupper():  # a class used as a value: a copy of its prototype
             if name in self.classes.parent and not self.classes.has_prototype(name):
                 raise CompileError(a.line, f"{name} is abstract: it has no instance to copy"
@@ -395,7 +456,8 @@ class Checker:
         if block is None:
             raise CompileError(line, f"{cls} does not understand '{name}'")
         params, stmts = block.val
-        declared = block.param_classes[1:]
+        # A parameter's class may be one of cls's parameters: here it means its binding.
+        declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
         for p, want, got in zip(params[1:], declared, arg_types):
             if not self.fits(want, got):
                 raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")

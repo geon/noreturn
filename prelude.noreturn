@@ -4,6 +4,9 @@
 # with its own `format`, as with any class. The primitives appendDecimal,
 # appendFloat, appendString, appendAddress and appendFields write without dispatching.
 
+# Array's one parameter: the class of an array's elements.
+Array param Item
+
 Record format [ text r | text appendFields r ]     # {x: 3, y: 4}
 
 Nil format [ text n | text appendString "nil" ]

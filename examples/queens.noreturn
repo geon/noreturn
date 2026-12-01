@@ -15,8 +15,8 @@ let Board Object
 
 # Place a queen in column c and every column after it, or leave the board as it was.
 Board define placeQueen [ b c |
-    let r 0
-    frame while [ answer f | answer < f.r 8 ] [
+    let rows Range until 8
+    frame for r rows [
         let maxIndex c add r
         let minIndex c sub r add 7
         frame if [ answer f | answer == f.b.freeRows.r true ] [
@@ -38,34 +38,30 @@ Board define placeQueen [ b c |
                 ]
             ]
         ]
-        frame ifElse [ answer f | answer == f.b.solved true ] [ r := 8 ] [ r add 1 ]
+        frame if [ answer f | answer == f.b.solved true ] [ frame stop ]
     ]
 ]
 
 let iterations 2000
-let run 0
+let runs Range until iterations
+let tries Range until 10
+let rows Range until 8
+let diagonals Range until 16
 let allCorrect true
-frame while [ answer f | answer < f.run f.iterations ] [
-    let i 0
-    frame while [ answer f | answer < f.i 10 ] [
+frame for run runs [
+    frame for try tries [
         let b Board
-        let k 0
-        frame while [ answer f | answer < f.k 8 ] [
+        frame for k rows [
             b.freeRows push true
             b.queenRows push -1
-            k add 1
         ]
-        let k 0
-        frame while [ answer f | answer < f.k 16 ] [
+        frame for k diagonals [
             b.freeMaxs push true
             b.freeMins push true
-            k add 1
         ]
         b placeQueen 0
         frame if [ answer f | answer == f.b.solved false ] [ allCorrect := false ]
-        i add 1
     ]
-    run add 1
 ]
 
 let line Text

@@ -8,36 +8,32 @@ let BoolArray Array of Bool
 
 # Count the primes up to size. flags.n says whether n + 1 may still be prime.
 Int define sieve [ primeCount flags size |
-    let number 2
-    frame while [ answer f | answer <= f.number f.size ] [
+    let end size add 1
+    let candidates Range from 2 until end
+    frame for number candidates [
         let index number sub 1
         frame if [ answer f | answer == f.flags.index true ] [
             primeCount add 1
-            let multiple number add number
-            frame while [ answer f | answer <= f.multiple f.size ] [
+            let first number add number
+            let multiples Range from first until end by number
+            frame for multiple multiples [
                 let index multiple sub 1
                 flags.index := false
-                multiple add number
             ]
         ]
-        number add 1
     ]
 ]
 
 let iterations 3000
-let run 0
+let runs Range until iterations
+let all Range until 5000
 let allCorrect true
-frame while [ answer f | answer < f.run f.iterations ] [
+frame for run runs [
     let flags BoolArray
-    let filled 0
-    frame while [ answer f | answer < f.filled 5000 ] [
-        flags push true
-        filled add 1
-    ]
+    frame for i all [ flags push true ]
     let count 0
     count sieve flags 5000
     frame if [ answer f | answer != f.count 669 ] [ allCorrect := false ]
-    run add 1
 ]
 
 let line Text

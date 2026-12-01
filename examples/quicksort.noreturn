@@ -12,13 +12,12 @@ Array define quicksort [ items first last |
     frame if [ answer f | answer < f.first f.last ] [
         let pivot items.last
         let boundary first
-        let index first
-        frame while [ answer f | answer < f.index f.last ] [
+        let before Range from first until last
+        frame for index before [
             frame if [ answer f | answer < f.items.index f.pivot ] [
                 items swap boundary index
                 boundary add 1
             ]
-            index add 1
         ]
         items swap boundary last
         let beforeBoundary boundary sub 1
@@ -75,7 +74,8 @@ frame send console line
 
 let seed 12345
 let random IntArray
-frame while [ answer f | answer < f.random.length 2000 ] [
+let count Range until 2000
+frame for k count [                 # the body runs on this frame, so it can advance seed
     seed mul 1103515245 add 12345 mod 2147483648
     let value seed mod 1000
     random push value
@@ -84,14 +84,15 @@ frame while [ answer f | answer < f.random.length 2000 ] [
 let lastRandom random.length sub 1
 random quicksort 0 lastRandom
 
-# Check that no element is greater than the one after it.
-let sorted true
-let position 1
-frame while [ answer f | answer < f.position f.random.length ] [
+# Check that no element is greater than the one after it: find the first that is.
+let positions Range from 1 until random.length
+let descent -1
+descent find positions [ answer position |
     let previous position sub 1
-    frame if [ answer f | answer > f.random.previous f.random.position ] [ sorted := false ]
-    position add 1
+    answer > random.previous random.position
 ]
+let sorted true
+frame if [ answer f | answer != f.descent -1 ] [ sorted := false ]
 
 let lowest random.0
 let highest random.lastRandom

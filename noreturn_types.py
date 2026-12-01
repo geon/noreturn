@@ -46,7 +46,7 @@ class Classes:
         self.parent[OBJECT] = None
         self.elem = {}
         # record class -> [(field name, class)], inherited fields first. Range is built in.
-        self.fields = {"Range": [("from", "Int"), ("until", "Int")]}
+        self.fields = {"Range": [("from", "Int"), ("until", "Int"), ("step", "Int")]}
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
         for s in program:
@@ -170,6 +170,9 @@ class Checker:
         self.signatures = {}  # (method name, receiver class) -> (argument classes, line)
         self.checked_blocks = set()
         self.block_scopes = {}  # id of a block Arg with parameters -> every scope it was checked in
+        # How many frame while / frame for bodies, written in place, enclose the
+        # statement being checked: where frame stop may go.
+        self.loops = 0
 
     def scope_for(self, block):
         """The scope a block with parameters was checked in, if there is exactly one.
@@ -245,7 +248,10 @@ class Checker:
 
     # -- expressions
 
-    def type_of(self, a, scope):
+    def type_of(self, a, scope, in_place=False):
+        """The class of an argument. A block without parameters is checked on this
+        frame; in_place says it is written where a frame message runs it, so a
+        frame stop inside it can end an enclosing loop."""
         if a.kind == "int":
             return "Int"
         if a.kind == "float":
@@ -257,7 +263,11 @@ class Checker:
         if a.kind == "block":
             params, stmts = a.val
             if params is None:
+                loops = self.loops
+                if not in_place:
+                    self.loops = 0  # it may run anywhere: no loop to stop
                 self.check_stmts(stmts, scope)  # it runs on this frame
+                self.loops = loops
                 return "Block"
             return ("Function", a, scope)
         name = a.val
@@ -332,7 +342,9 @@ class Checker:
         scope = Scope(creator)
         scope.vars.update(zip(params, param_types))
         self.block_scopes.setdefault(id(arg), []).append(scope)
+        loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
         self.check_stmts(stmts, scope)
+        self.loops = loops
 
     def check_condition(self, a, scope, line):
         t = self.type_of(a, scope)
@@ -357,21 +369,46 @@ class Checker:
         scope = Scope(self.main)
         scope.vars.update(zip(params, [cls] + list(arg_types)))
         self.block_scopes.setdefault(id(block), []).append(scope)
+        loops, self.loops = self.loops, 0
         self.check_stmts(stmts, scope)
+        self.loops = loops
 
     # -- messages
 
     def check_frame_msg(self, m, scope):
         a = m.args
-        if m.name in ("if", "while"):
+        if m.name == "if":
             self.check_condition(a[0], scope, m.line)
-            self.expect("Block", self.type_of(a[1], scope), m.line, m.name)
+            self.expect("Block", self.type_of(a[1], scope, True), m.line, "if")
+        elif m.name == "while":
+            self.check_condition(a[0], scope, m.line)
+            self.loops += 1
+            self.expect("Block", self.type_of(a[1], scope, True), m.line, "while")
+            self.loops -= 1
         elif m.name == "ifElse":
             self.check_condition(a[0], scope, m.line)
-            self.expect("Block", self.type_of(a[1], scope), m.line, "ifElse")
-            self.expect("Block", self.type_of(a[2], scope), m.line, "ifElse")
+            self.expect("Block", self.type_of(a[1], scope, True), m.line, "ifElse")
+            self.expect("Block", self.type_of(a[2], scope, True), m.line, "ifElse")
         elif m.name == "run":
-            self.expect("Block", self.type_of(a[0], scope), m.line, "run")
+            self.expect("Block", self.type_of(a[0], scope, True), m.line, "run")
+        elif m.name == "for":
+            name = a[0].val
+            elem = self.classes.source_element(self.type_of(a[1], scope))
+            if elem is None:
+                raise CompileError(m.line, f"for: expected an array or a Range to step through, "
+                                           f"got {name_of(self.type_of(a[1], scope))}")
+            old = scope.vars.get(name)
+            if old is not None and not self.same(old, elem):
+                raise CompileError(m.line, f"for {name}: it holds {name_of(old)}, cannot hold {name_of(elem)}")
+            if old is None or old == OBJECT:
+                scope.vars[name] = elem
+            self.loops += 1
+            self.expect("Block", self.type_of(a[2], scope, True), m.line, "for")
+            self.loops -= 1
+        elif m.name == "stop":
+            if not self.loops:
+                raise CompileError(m.line, "frame stop: only inside the body of a frame while or frame for, "
+                                           "written in place")
         elif m.name == "send":
             self.expect("Address", self.type_of(a[0], scope), m.line, "send")
             self.type_of(a[1], scope)
@@ -437,6 +474,17 @@ class Checker:
             if elem is None:
                 raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
             self.check_function(args[0], [elem], line, "each")
+        elif name in ("from", "until", "by"):
+            if not (t == OBJECT or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
+                raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
+            self.expect("Int", args[0], line, name)
+        elif name == "find":
+            elem = self.classes.source_element(args[0])
+            if elem is None:
+                raise CompileError(line, f"find: expected an array or a Range to search, got {name_of(args[0])}")
+            if not self.same(t, elem):
+                raise CompileError(line, f"find: this is {name_of(t)}, cannot hold {name_of(elem)}")
+            self.check_function(args[1], ["Bool", elem], line, "find")
         elif name in ("collect", "fold"):
             elem = self.classes.source_element(args[0])
             if elem is None:

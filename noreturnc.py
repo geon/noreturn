@@ -21,6 +21,7 @@ the built-in classes.
     printer actor state [ state message sender | ... ]   now a new actor's address
     frame send printer "hello"                 queue a message (the sender goes along)
     frame receive reply                        suspend until a message arrives
+    frame for i range [ ... frame stop ... ]   step through an array or a Range, on this frame
 
 Compilation: each block with parameters becomes a C function (a frame).
 Blocks without parameters run on the frame that created them; they become
@@ -50,6 +51,10 @@ BUILTINS = {
     "map": 1,      # items map [ element | ... ]: change every element in place
     "collect": 2,  # items collect source [ item element | ... ]: one new item per element
     "fold": 2,     # total fold source [ total element | ... ]: the receiver takes in each element
+    "find": 2,     # found find source [ answer element | ... ]: the first element answering true
+    # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
+    #   let r Range from 2 until 10 by 2     2, 4, 6, 8
+    "from": 1, "until": 1, "by": 1,
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
@@ -57,7 +62,9 @@ BUILTINS = {
     "actor": 2,  # address actor state [ state message sender | ... ]
 }
 # Messages understood by `frame`, with their arity.
-FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receive": 1}
+FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receive": 1,
+                  "for": 3,   # frame for name source [ ... ]: the block runs on this frame, per element
+                  "stop": 0}  # end the innermost frame while or frame for
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
@@ -307,9 +314,9 @@ class Parser:
                     raise CompileError(t.line, f"frame understands {', '.join(FRAME_MESSAGES)}; not '{t.val}'")
                 n = FRAME_MESSAGES[t.val]
                 args = [self.parse_arg(base, t.val) for _ in range(n)]
-                if t.val == "receive":
+                if t.val in ("receive", "for"):
                     if args[0].kind != "name":
-                        raise CompileError(t.line, "expected: frame receive name")
+                        raise CompileError(t.line, f"expected: frame {t.val} name ...")
                     self.local_name(Tok("name", args[0].val, t.line, 0, False, 0))
                 msgs.append(Msg(t.val, args, t.line))
             elif target[0] == "class":
@@ -399,6 +406,9 @@ def c_string(s):
     return '"' + "".join(out) + '"'
 
 
+# Range's messages and the slots of the fields they set.
+RANGE_FIELDS = {"from": 0, "until": 1, "by": 2}
+
 # Classes whose values are a plain number inside the Value: no reference counting.
 SCALARS = ("Int", "Float", "Bool", "Address")
 # The union member holding each scalar class's number.
@@ -419,12 +429,69 @@ def let_targets(stmts, acc):
             args.append(s.let[1])
         for m in s.msgs:
             args.extend(m.args)
-            if s.target == ("frame",) and m.name == "receive":
+            if s.target == ("frame",) and m.name in ("receive", "for"):
                 acc.append(m.args[0].val)
         for a in args:
             if a.kind == "block" and a.val[0] is None:
                 let_targets(a.val[1], acc)
     return acc
+
+
+def name_uses(stmts, acc):
+    """Every mention of a variable name in statements, nested blocks included
+    (but not a block's own parameters and lets): as an argument, a path's root
+    or index, or a statement's receiver. A let's own target is not a use.
+    Returns acc: name -> count."""
+    def arg(a):
+        if a.kind == "name":
+            acc[a.val] = acc.get(a.val, 0) + 1
+        elif a.kind == "path":
+            root, segs = a.val
+            for g in [root] + [g for g in segs if isinstance(g, str)]:
+                acc[g] = acc.get(g, 0) + 1
+        elif a.kind == "block":
+            params, body = a.val
+            if params is None:
+                name_uses(body, acc)  # runs on this frame
+            else:
+                # its own frame: its parameters and lets are its own names, not ours
+                own = set(params) | set(let_targets(body, []))
+                for n, count in name_uses(body, {}).items():
+                    if n not in own:
+                        acc[n] = acc.get(n, 0) + count
+    for s in stmts:
+        if s.target[0] == "var" and not s.let:
+            acc[s.target[1]] = acc.get(s.target[1], 0) + 1
+        elif s.target[0] == "path":
+            arg(Arg("path", s.target[1:], s.line))
+        if s.let:
+            arg(s.let[1])
+        for m in s.msgs:
+            for a in m.args:
+                arg(a)
+    return acc
+
+
+def range_locals(stmts, candidates):
+    """The candidates that can live as three C integers instead of a Range record:
+    made only by `let r Range` with from, until and by, and used only as the
+    source of a frame for. Anything else that mentions them keeps the record."""
+    lets, sources = {}, {}
+    def scan(stmts):
+        for s in stmts:
+            if s.let and s.let[0] in candidates:
+                ok = (s.let[1].kind == "name" and s.let[1].val == "Range"
+                      and all(m.name in RANGE_FIELDS for m in s.msgs))
+                lets[s.let[0]] = lets.get(s.let[0], True) and ok
+            for m in s.msgs:
+                if s.target == ("frame",) and m.name == "for" and m.args[1].kind == "name":
+                    sources[m.args[1].val] = sources.get(m.args[1].val, 0) + 1
+                for a in m.args:
+                    if a.kind == "block" and a.val[0] is None:
+                        scan(a.val[1])  # runs on this frame
+    scan(stmts)
+    uses = name_uses(stmts, {})
+    return {n for n in candidates if lets.get(n) and uses.get(n, 0) == sources.get(n, 0)}
 
 
 class Frame:
@@ -443,6 +510,8 @@ class Frame:
         for name in let_targets(body, []):
             if name not in self.locals and name not in (params or []) and name not in ("console", "network"):
                 self.locals.append(name)
+        # Range locals kept as C integers r_<name>_from, _until, _step: no record at all.
+        self.ranges = range_locals(body, {n for n in self.locals if self.stype(n) == "Range"})
         self.lines = []
         self.pending = []
         self.fn = "nr_main" if self.is_main else comp.new_name("fn")
@@ -713,6 +782,14 @@ class Frame:
     def gen_stmt(self, s):
         self.emit(f"/* line {s.line} */")
         kind = s.target[0]
+        if s.let and s.let[0] in self.ranges:
+            r = f"r_{s.let[0]}"
+            self.emit(f"{r}_from = 0; {r}_until = 0; {r}_step = 1;")
+            for m in s.msgs:
+                f = self.fast(m.args[0])
+                value = f"{f[1]}.as.i" if f and f[0] == "Int" else f"nr_as_int({self.arg_expr(m.args[0])}, {c_string(m.name)})"
+                self.emit(f"{r}_{ {'from': 'from', 'until': 'until', 'by': 'step'}[m.name] } = {value};")
+            return
         if s.let and kind == "class":
             name, parent = s.let
             self.emit(f"nrc_{name} = nr_subclass({c_string(name)}, nrc_{parent.val});")
@@ -721,6 +798,10 @@ class Frame:
             f = self.fast(value)
             if f and f[0] == self.stype(name):  # proven: same scalar class
                 self.emit(f"{lvalue(self.ptr(name, s.line))} = {f[1]};")
+            elif (value.kind == "name" and value.val[0].isupper() and value.val == self.stype(name)
+                  and self.comp.checker.classes.is_record(value.val)):
+                # a new record of the local's own class: reuse its record if nobody shares it
+                self.emit(f"nr_let_new({self.ptr(name, s.line)}, nrc_{value.val}, {c_string(name)});")
             else:
                 self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_let({self.ptr(name, s.line)}, a0, {c_string(name)});"
                           " nr_release(a0); }")
@@ -823,6 +904,8 @@ class Frame:
             return False
         if m.name in ("map", "collect") and not classes.is_array(ttype):
             return False
+        if m.name == "find" and ttype != classes.source_element(stype):
+            return False
         make, child = self.closure(block)
         fn = child.fn
         x = lvalue(target)
@@ -834,12 +917,17 @@ class Frame:
             self.emit(f"  for (long k = 0; k < {x}.as.a->len; k++) {fn}(&{x}.as.a->data[k], NULL, env);")
             self.emit("  nr_release(blk); }")
             return True
+        self.emit(f"  long n = nr_source_len(src, {c_string(m.name)});")
         if classes.is_array(stype):
-            self.emit("  for (long k = 0; k < src.as.a->len; k++) { Value el = src.as.a->data[k];")
+            self.emit("  for (long k = 0; k < n; k++) { Value el = src.as.a->data[k];")
         else:
-            self.emit("  for (int64_t k = src.as.r->f[0].as.i, end = src.as.r->f[1].as.i; k < end; k++) {"
-                      " Value el = nr_int(k);")
-        if m.name == "each":
+            self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
+            self.emit("  for (long k = 0; k < n; k++, x += step) { Value el = nr_int(x);")
+        if m.name == "find":
+            self.emit(f"    Value answer = nr_ubool(); {fn}(&answer, &el, env);")
+            self.emit('    if (answer.as.i == NR_UNSET) nr_fail("find: the block did not set its answer");')
+            self.emit(f"    if (answer.as.i) {{ nr_assign({target}, el); break; }}")
+        elif m.name == "each":
             self.emit(f"    Value e = nr_retain(el); {fn}(&e, NULL, env); nr_release(e);")
         elif m.name == "fold":
             self.emit(f"    {fn}({target}, &el, env);")
@@ -854,7 +942,7 @@ class Frame:
 
     def gen_fast_send(self, target, m, ttype):
         """Plain C for messages whose classes the checker proved. Returns False otherwise."""
-        if m.name in ("each", "map", "collect", "fold") and self.gen_loop(target, m, ttype):
+        if m.name in ("each", "map", "collect", "fold", "find") and self.gen_loop(target, m, ttype):
             return True
         x = lvalue(target)
         if ttype == "Int" and m.name in ("add", "sub", "mul"):
@@ -868,6 +956,11 @@ class Frame:
             if f and f[0] == "Float":
                 op = {"add": "+", "sub": "-", "mul": "*", "div": "/"}[m.name]
                 self.emit(f"{x}.as.d {op}= {f[1]}.as.d;")
+                return True
+        if m.name in RANGE_FIELDS and ttype and self.comp.checker.classes.inherits(ttype, "Range"):
+            f = self.fast(m.args[0])
+            if f and f[0] == "Int":
+                self.emit(f"nr_rec_unique({target}); {x}.as.r->f[{RANGE_FIELDS[m.name]}] = {f[1]};")
                 return True
         if ttype in SCALARS and m.name == ":=":
             f = self.fast(m.args[0])
@@ -901,6 +994,40 @@ class Frame:
         self.emit(f"  ks[kp++] = &&{ret}; goto *L; }}", depth)
         self.emit(f"{ret}: ;", 0)
 
+    def gen_for(self, m):
+        """frame for name source [ ... ]: a C loop over a copy of the source. The block
+        runs on this frame, like a while loop's, so it can change any local."""
+        name, source, body = m.args
+        classes = self.comp.checker.classes
+        var = lvalue(self.ptr(name.val, m.line))
+        if source.kind == "name" and source.val in self.ranges:
+            r = f"r_{source.val}"
+            self.emit(f"{{ int64_t x = {r}_from, step = {r}_step; long n = nr_range_len(x, {r}_until, step);")
+            self.emit("  for (long k = 0; k < n; k++, x += step) {")
+            self.emit(f"    {var} = nr_int(x);" if self.stype(name.val) == "Int" else f"    nr_assign(&{var}, nr_int(x));")
+            self.gen_run(body, 2)
+            self.emit("  } }")
+            return
+        stype = self.static_type(source)
+        elem = classes.source_element(stype) if stype else None
+        self.emit(f"{{ Value src = {self.arg_expr(source)}; long n = nr_source_len(src, \"for\");")
+        step = ""
+        if stype and classes.is_array(stype):
+            el = "src.as.a->data[k]"
+        elif stype and elem == "Int":  # a Range: count in C
+            self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
+            el, step = "nr_int(x)", ", x += step"
+        else:
+            el = "nr_source_at(src, k)"
+        self.emit(f"  for (long k = 0; k < n; k++{step}) {{")
+        if elem in SCALARS and self.stype(name.val) == elem:
+            self.emit(f"    {var} = {el};")
+        else:
+            self.emit(f"    nr_assign(&{var}, {el});")
+        self.gen_run(body, 2)
+        self.emit("  }")
+        self.emit("  nr_release(src); }")
+
     def gen_frame_msg(self, m):
         if m.name == "run":
             self.gen_run(m.args[0])
@@ -909,6 +1036,10 @@ class Frame:
                       " nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }")
         elif m.name == "receive":
             self.emit(f"nr_receive(&my_addr, {self.ptr(m.args[0].val, m.line)});")
+        elif m.name == "for":
+            self.gen_for(m)
+        elif m.name == "stop":
+            self.emit("break; /* frame stop */")
         elif m.name == "if":
             self.emit(f"if ({self.gen_test(m.args[0])}) {{")
             self.gen_run(m.args[1], 2)
@@ -954,6 +1085,9 @@ class Frame:
             out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
             owned += ["console", "network"]
         for name in self.locals:
+            if name in self.ranges:
+                out.append(f"    int64_t r_{name}_from = 0, r_{name}_until = 0, r_{name}_step = 1;")
+                continue
             init = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
             out.append(f"    Value v_{name} = {init};")
             owned.append(name)
@@ -983,7 +1117,7 @@ class Frame:
 class Compiler:
     def __init__(self):
         self.counter = 0
-        self.names = ["length", "from", "until"]  # the runtime expects these first: NR_ID_*
+        self.names = ["length", "from", "until", "step"]  # the runtime expects these first: NR_ID_*
         self.globals = []
         self.functions = []
 

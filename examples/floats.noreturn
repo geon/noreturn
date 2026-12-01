@@ -35,12 +35,11 @@ frame send console line
 
 # Newton's method for the square root of 2, compared with sqrt.
 let guess 1.0
-let step 0
-frame while [ answer f | answer < f.step 6 ] [
+let six Range until 6
+guess fold six [ g step |
     let q 2.0
-    q div guess
-    guess add q mul 0.5         # (guess + 2 / guess) / 2
-    step add 1
+    q div g
+    g add q mul 0.5             # (guess + 2 / guess) / 2
 ]
 let exact 2.0
 exact sqrt
@@ -58,13 +57,9 @@ let Floats Array of Float
 let samples Floats
 samples push 0.25 push 1.75 push -3.0 push 6.02e23
 let sum 0.0
+sum fold samples [ s x | s add x ]
 let largest -1.0e308
-let i 0
-frame while [ answer f | answer < f.i f.samples.length ] [
-    sum add samples.i
-    frame if [ answer f | answer > f.samples.i f.largest ] [ largest := samples.i ]
-    i add 1
-]
+largest fold samples [ m x | frame if [ answer f | answer > f.x f.m ] [ m := x ] ]
 let line Text
 line append "samples " append samples append ", sum " append sum append ", largest " append largest
 frame send console line

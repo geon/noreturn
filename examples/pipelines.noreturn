@@ -1,10 +1,11 @@
-# pipelines.noreturn: map, collect and fold, instead of counting loops.
+# pipelines.noreturn: map, collect, fold and find, instead of counting loops.
 #
 # The receiver is the destination, the source is an argument, and the block
 # works on one element:
 #     items map [ element | ... ]              change every element in place
 #     items collect source [ item element | ... ]   one new item per element
 #     total fold source [ total element | ... ]     take in every element
+#     found find source [ answer element | ... ]    the first element answering true
 # A source is an array or a Range.
 
 let Ints Array of Int
@@ -65,7 +66,24 @@ let line Text
 line append "diagonal " append diagonal append ", ys " append ys
 frame send console line
 
-# Ranges start anywhere; an empty one steps through nothing.
+# find: the first element the condition answers true for. The receiver
+# keeps its value if there is none, so it can start as "not found".
+let firstBig -1
+firstBig find squares [ answer s | answer > s 40 ]
+let missing -1
+missing find squares [ answer s | answer > s 1000 ]
+let line Text
+line append "first square over 40: " append firstBig append ", over 1000: " append missing
+frame send console line
+
+# Ranges start anywhere and step by anything; an empty one steps through nothing.
+let odds Range from 1 until 10 by 2
+let countdown Range from 3 until 0 by -1
+let oddList Ints collect odds [ n i | n := i ]
+let downList Ints collect countdown [ n i | n := i ]
+let line Text
+line append "odds " append oddList append ", countdown " append downList
+frame send console line
 let teens Range from 13 until 20
 let count 0
 count fold teens [ c i | c add 1 ]

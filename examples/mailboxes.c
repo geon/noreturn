@@ -2076,6 +2076,7 @@ static const char *const *nr_names;
 #define NR_ID_LENGTH 0
 #define NR_ID_FROM 1   /* Range's fields: the compiler interns these next */
 #define NR_ID_UNTIL 2
+#define NR_ID_STEP 3
 
 typedef struct Value Value;
 typedef struct Env Env;
@@ -2409,6 +2410,12 @@ static NrClass *nr_subclass(const char *name, NrClass *parent) {
 /* A record class's prototype: each field holds its class's prototype. If one
  * of them has none, neither has the record: the class is abstract. */
 static void nr_record_prototype(NrClass *cls) {
+    /* For a record class, scalar_elems says every field is a plain number. */
+    cls->scalar_elems = 1;
+    for (int k = 0; k < cls->nfields; k++) {
+        NrClass *f = cls->field_classes[k];
+        if (f != nrc_Int && f != nrc_Float && f != nrc_Bool && f != nrc_Address) cls->scalar_elems = 0;
+    }
     for (int k = 0; k < cls->nfields; k++)
         if (!cls->field_classes[k]->prototype) return;
     Rec *r = nr_alloc(sizeof *r + sizeof(Value) * (size_t)cls->nfields);
@@ -2848,6 +2855,25 @@ static void nr_let(Value *dst, Value a, const char *name) {
     nr_assign(dst, a);
 }
 
+/* `let p Point`, where the compiler proved p holds Points: if p already has a
+ * record of its own (nobody shares it), reset its fields from the prototype
+ * in place instead of copying the prototype and cloning it on the first
+ * change. In a loop, this makes a record per pass without allocating. */
+static void nr_let_new(Value *dst, NrClass *cls, const char *name) {
+    if (dst->tag == T_RECORD && dst->as.r->cls == cls && dst->as.r->rc == 1 && cls->prototype) {
+        Rec *r = dst->as.r, *p = cls->prototype->as.r;
+        if (cls->scalar_elems) {  /* only Ints, Floats, Bools, Addresses: nothing to count */
+            memcpy(r->f, p->f, sizeof(Value) * (size_t)cls->nfields);
+            return;
+        }
+        for (int k = 0; k < cls->nfields; k++) nr_assign(&r->f[k], p->f[k]);
+        return;
+    }
+    Value v = nr_new_instance(cls);
+    nr_let(dst, v, name);
+    nr_release(v);
+}
+
 /* ---- Bool ---- */
 
 static void nr_b_not(Value *self) { nr_expect(self, T_BOOL, "not", "receiver"); self->as.i = !self->as.i; }
@@ -2911,24 +2937,52 @@ static void nr_b_swap(Value *self, Value i, Value j) {
     d[j.as.i] = t;
 }
 /* ---- sources: what each, collect and fold step through ----
- * An array's elements, or a Range's Ints: from up to, but not including, until.
- * Range is a record class made at start-up; the prelude gives it its messages. */
+ * An array's elements, or a Range's Ints: from, from + step, ... up to, but not
+ * including, until. A negative step counts down. Range is a record class made at
+ * start-up, with step 1; the prelude gives it its messages. */
 
 static NrClass *nrc_Range;
 
-static long nr_source_len(Value src, const char *name) {
-    if (src.tag == T_ARRAY) return src.as.a->len;
+/* How many Ints a Range has, from its three fields. */
+static inline long nr_range_len(int64_t from, int64_t until, int64_t step) {
+    if (step == 1) return until > from ? (long)(until - from) : 0;
+    if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
+    if (step < 0) return from > until ? (long)((from - until - step - 1) / -step) : 0;
+    nr_fail("for: a Range's step cannot be 0");
+    return 0;
+}
+
+/* An Int argument the compiler couldn't prove: check it, and take its number. */
+static int64_t nr_as_int(Value v, const char *name) {
+    nr_expect(&v, T_INT, name, "argument");
+    return v.as.i;
+}
+
+static long nr_source_len_slow(Value src, const char *name) {
     if (src.tag == T_RECORD && nr_inherits(src.as.r->cls, nrc_Range)) {
-        int64_t n = src.as.r->f[1].as.i - src.as.r->f[0].as.i;
-        return n > 0 ? (long)n : 0;
+        int64_t from = src.as.r->f[0].as.i, until = src.as.r->f[1].as.i, step = src.as.r->f[2].as.i;
+        if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
+        if (step < 0) return from > until ? (long)((from - until - step - 1) / -step) : 0;
+        nr_fail("%s: a Range's step cannot be 0", name);
     }
     nr_fail("%s: expected an array or a Range to step through, got %s", name, nr_type_name(src));
     return 0;
 }
 
+/* How many elements a source has. Inlined: arrays and Ranges that count by 1
+ * take a single test. */
+static inline long nr_source_len(Value src, const char *name) {
+    if (src.tag == T_ARRAY) return src.as.a->len;
+    if (src.tag == T_RECORD && src.as.r->cls == nrc_Range && src.as.r->f[2].as.i == 1) {
+        int64_t n = src.as.r->f[1].as.i - src.as.r->f[0].as.i;
+        return n > 0 ? (long)n : 0;
+    }
+    return nr_source_len_slow(src, name);
+}
+
 /* Element k of a source. Borrowed: the source keeps it. */
 static inline Value nr_source_at(Value src, long k) {
-    return src.tag == T_ARRAY ? src.as.a->data[k] : nr_int(src.as.r->f[0].as.i + k);
+    return src.tag == T_ARRAY ? src.as.a->data[k] : nr_int(src.as.r->f[0].as.i + k * src.as.r->f[2].as.i);
 }
 
 static void nr_expect_block(Value f, int nparams, const char *name, const char *shape) {
@@ -2973,6 +3027,32 @@ static void nr_b_collect(Value *self, Value src, Value f) {
         f.as.f.fn(&item, &element, f.as.f.env);
         nr_b_push(self, item);
         nr_release(item);
+    }
+}
+
+/* `range from 2`, `range until 10`, `range by 2`: set a Range's fields. */
+static void nr_range_set(Value *self, Value n, int slot, const char *name) {
+    if (self->tag != T_RECORD || !nr_inherits(self->as.r->cls, nrc_Range))
+        nr_fail("%s: the receiver must be a Range, got %s", name, nr_type_name(*self));
+    nr_expect(&n, T_INT, name, "argument");
+    nr_rec_unique(self);
+    self->as.r->f[slot] = n;
+}
+static void nr_b_from(Value *self, Value n) { nr_range_set(self, n, 0, "from"); }
+static void nr_b_until(Value *self, Value n) { nr_range_set(self, n, 1, "until"); }
+static void nr_b_by(Value *self, Value n) { nr_range_set(self, n, 2, "by"); }
+
+/* `found find source [ answer element | ... ]`: the receiver becomes the first
+ * element the condition block answers true for, and the search stops there.
+ * If there is none, the receiver stays as it was. */
+static void nr_b_find(Value *self, Value src, Value f) {
+    nr_expect_block(f, 2, "find", "[ answer element | ... ]");
+    long n = nr_source_len(src, "find");
+    for (long k = 0; k < n; k++) {
+        Value answer = nr_ubool(), element = nr_source_at(src, k);
+        f.as.f.fn(&answer, &element, f.as.f.env);
+        if (answer.tag != T_BOOL || answer.as.i == NR_UNSET) nr_fail("find: the block did not set its answer");
+        if (answer.as.i) { nr_b_assign(self, element); return; }
     }
 }
 
@@ -3553,6 +3633,8 @@ static void nr_start(void) {
     nrc_Range = nr_subclass("Range", nrc_Object);
     nr_add_field(nrc_Range, NR_ID_FROM, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
+    nr_add_field(nrc_Range, NR_ID_STEP, nrc_Int);
+    nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
 }
@@ -3563,7 +3645,7 @@ static void nr_finish(void) {
 }
 
 
-static const char *const nr_name_list[] = {"length", "from", "until", "o", "text", "n", "x", "b", "s", "t", "a", "r", "items", "index", "msg", "sender", "saved", "register", "keeper", "ask", "console", "reply", "amount", "total", "tick", "counter", "network", "k", "probe", "line"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "msg", "sender", "saved", "register", "keeper", "ask", "console", "reply", "amount", "total", "tick", "counter", "network", "k", "probe", "line"};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -3573,14 +3655,12 @@ static void fn8(Value *recv, Value *args, Env *env);
 static void fn9(Value *recv, Value *args, Env *env);
 static void fn10(Value *recv, Value *args, Env *env);
 static void fn11(Value *recv, Value *args, Env *env);
-static void fn12(Value *recv, Value *args, Env *env);
-static void fn13(Value *recv, Value *args, Env *env);
-static void fn16(Value *recv, Value *args, Env *env);
+static void fn14(Value *recv, Value *args, Env *env);
+static void fn17(Value *recv, Value *args, Env *env);
+static void fn18(Value *recv, Value *args, Env *env);
 static void fn19(Value *recv, Value *args, Env *env);
 static void fn20(Value *recv, Value *args, Env *env);
-static void fn21(Value *recv, Value *args, Env *env);
 static void fn22(Value *recv, Value *args, Env *env);
-static void fn24(Value *recv, Value *args, Env *env);
 
 static void fn1(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
@@ -3648,7 +3728,7 @@ static void fn5(Value *recv, Value *args, Env *env) {
     Value v_b = nr_retain(args[0]);
     nr_guard((*recv), nrc_Text, "text");
     nr_guard(v_b, nrc_Bool, "b");
-    NrSlot slots[] = {{4, recv}, {7, &v_b}}; int nslots = 2;
+    NrSlot slots[] = {{5, recv}, {8, &v_b}}; int nslots = 2;
     /* line 16 */
     if (nr_test(nr_retain(v_b), slots, nslots)) {
     /* line 16 */
@@ -3712,55 +3792,27 @@ static void fn11(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_n = nr_retain(args[0]);
-    nr_guard((*recv), nrc_Range, "r");
-    /* line 28 */
-    { Value a0 = nr_retain(v_n); Value *pe = recv; pe = nr_field_ref(pe, 0); nr_b_assign(pe, a0); nr_release(a0); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_n);
-}
-
-static void fn12(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_n = nr_retain(args[0]);
-    nr_guard((*recv), nrc_Range, "r");
-    /* line 29 */
-    { Value a0 = nr_retain(v_n); Value *pe = recv; pe = nr_field_ref(pe, 1); nr_b_assign(pe, a0); nr_release(a0); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_n);
-}
-
-static void fn13(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_items = nr_retain(args[0]);
     Value v_index = nr_int(0);
     nr_guard((*recv), nrc_Text, "text");
     nr_guard(v_items, nrc_Array, "items");
-    /* line 32 */
+    /* line 26 */
     { Value a0 = nr_str("["); nr_b_appendText(recv, a0); nr_release(a0); }
-    /* line 33 */
+    /* line 27 */
     v_index = nr_int(0LL);
-    /* line 34 */
+    /* line 28 */
     while (v_index.as.i < nr_int(v_items.as.a->len).as.i) {
-    /* line 35 */
+    /* line 29 */
     if (v_index.as.i > nr_int(0LL).as.i) {
-    /* line 35 */
+    /* line 29 */
     { Value a0 = nr_str(", "); nr_b_appendText(recv, a0); nr_release(a0); }
     }
-    /* line 36 */
+    /* line 30 */
     { Value a0 = nr_retain(nr_get_fast(v_items, v_index.as.i)); nr_b_append(recv, a0); nr_release(a0); }
-    /* line 37 */
+    /* line 31 */
     v_index.as.i += nr_int(1LL).as.i;
     }
-    /* line 39 */
+    /* line 33 */
     { Value a0 = nr_str("]"); nr_b_appendText(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -3769,7 +3821,7 @@ nr_exit: ;
     nr_release(v_index);
 }
 
-static void fn16(Value *recv, Value *args, Env *env) {
+static void fn14(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -3794,7 +3846,7 @@ nr_exit: ;
     nr_release(v_sender);
 }
 
-static void fn19(Value *recv, Value *args, Env *env) {
+static void fn17(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -3809,7 +3861,7 @@ nr_exit: ;
     nr_release(v_keeper);
 }
 
-static void fn20(Value *recv, Value *args, Env *env) {
+static void fn18(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -3833,7 +3885,7 @@ nr_exit: ;
     nr_release(v_reply);
 }
 
-static void fn21(Value *recv, Value *args, Env *env) {
+static void fn19(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -3850,7 +3902,7 @@ nr_exit: ;
     nr_release(v_sender);
 }
 
-static void fn22(Value *recv, Value *args, Env *env) {
+static void fn20(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -3865,7 +3917,7 @@ nr_exit: ;
     nr_release(v_counter);
 }
 
-static void fn24(Value *recv, Value *args, Env *env) {
+static void fn22(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -3888,6 +3940,7 @@ static void nr_main(void) {
     Value v_keeper = nr_nil();
     Value v_n = nr_int(0);
     Value v_counter = nr_nil();
+    int64_t r_frames_from = 0, r_frames_until = 0, r_frames_step = 1;
     Value v_k = nr_int(0);
     Value v_probe = nr_nil();
     Value v_line = nr_nil();
@@ -3907,20 +3960,16 @@ static void nr_main(void) {
     { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
     /* line 23 */
     { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 28 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_define(nrc_Range, 1, a0); nr_release(a0); }
-    /* line 29 */
-    { Value a0 = nr_closure(fn12, 2, 0); nr_define(nrc_Range, 2, a0); nr_release(a0); }
-    /* line 31 */
-    { Value a0 = nr_closure(fn13, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    /* line 25 */
+    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
     /* line 6 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_keeper, a0, "keeper"); nr_release(a0); }
     /* line 7 */
-    { Value a0 = nr_retain(v_console); Value a1 = nr_closure(fn16, 3, 0); nr_b_actor(&v_keeper, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_console); Value a1 = nr_closure(fn14, 3, 0); nr_b_actor(&v_keeper, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 16 */
-    { Value a0 = nr_closure(fn19, 1, 1, v_keeper); nr_define(nrc_Int, 17, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn17, 1, 1, v_keeper); nr_define(nrc_Int, 17, a0); nr_release(a0); }
     /* line 18 */
-    { Value a0 = nr_closure(fn20, 1, 2, v_keeper, v_console); nr_define(nrc_Int, 19, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn18, 1, 2, v_keeper, v_console); nr_define(nrc_Int, 19, a0); nr_release(a0); }
     /* line 24 */
     v_n = nr_int(0LL);
     /* line 25 */
@@ -3930,28 +3979,29 @@ static void nr_main(void) {
     /* line 29 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_counter, a0, "counter"); nr_release(a0); }
     /* line 30 */
-    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn21, 3, 0); nr_b_actor(&v_counter, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn19, 3, 0); nr_b_actor(&v_counter, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 31 */
-    { Value a0 = nr_closure(fn22, 1, 1, v_counter); nr_define(nrc_Int, 24, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn20, 1, 1, v_counter); nr_define(nrc_Int, 24, a0); nr_release(a0); }
     /* line 32 */
-    v_k = nr_int(0LL);
+    r_frames_from = 0; r_frames_until = 0; r_frames_step = 1;
+    r_frames_until = nr_int(100000LL).as.i;
     /* line 33 */
-    while (v_k.as.i < nr_int(100000LL).as.i) {
-    /* line 34 */
+    { int64_t x = r_frames_from, step = r_frames_step; long n = nr_range_len(x, r_frames_until, step);
+      for (long k = 0; k < n; k++, x += step) {
+        v_k = nr_int(x);
+    /* line 33 */
     { nr_send(&v_k, 24, 0, NULL); }
-    /* line 35 */
-    v_k.as.i += nr_int(1LL).as.i;
-    }
-    /* line 37 */
+      } }
+    /* line 34 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_probe, a0, "probe"); nr_release(a0); }
-    /* line 38 */
-    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn24, 3, 0); nr_b_actor(&v_probe, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 39 */
+    /* line 35 */
+    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn22, 3, 0); nr_b_actor(&v_probe, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 36 */
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
-    /* line 40 */
+    /* line 37 */
     { Value a0 = nr_str("after 100000 frames, a new actor is "); nr_b_appendText(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_probe); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 41 */
+    /* line 38 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;

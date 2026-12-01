@@ -4,6 +4,8 @@ sum 285, largest 81
 labels [#0, #1, #4, #9, #16, #25, #36, #49, #64, #81]
 #0, #1, #4, #9, #16, #25, #36, #49, #64, #81
 diagonal [{x: 0, y: 100}, {x: 1, y: 102}, {x: 2, y: 104}, {x: 3, y: 106}], ys [100, 102, 104, 106]
+first square over 40: 49, over 1000: -1
+odds [1, 3, 5, 7, 9], countdown [3, 2, 1]
 teens 7, empty range gives []
 count 1
 count 2

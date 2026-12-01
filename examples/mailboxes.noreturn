@@ -29,11 +29,8 @@ n ask                           # must print "fresh" only
 let counter Address
 counter actor 0 [ total amount sender | total add amount ]
 Int define tick [ n | frame send counter 1 ]
-let k 0
-frame while [ answer f | answer < f.k 100000 ] [
-    k tick
-    k add 1
-]
+let frames Range until 100000
+frame for k frames [ k tick ]
 let probe Address
 probe actor 0 [ s msg sender | ]
 let line Text

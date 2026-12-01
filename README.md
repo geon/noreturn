@@ -101,8 +101,11 @@ To work through an array, the receiver is the destination, the source is an argu
 squares map [ n | n add 1 ]                      # change every element in place
 labels collect squares [ t n | t append n ]      # one new element per source element
 total fold squares [ sum n | sum add n ]         # the receiver takes in every element
+firstBig find squares [ answer n | answer > n 40 ]   # the first element answering true
 squares each [ n | frame send console n ]        # on a copy: for sending, not changing
 ```
+
+`find`'s block is a condition, like `filter`'s. The search stops at the first match; if there is none, the receiver keeps its value, so it can start as "not found", like `-1`.
 
 `collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Texts out. Messages chain on the receiver, so a pipeline reads left to right:
 
@@ -112,15 +115,27 @@ let names Texts
     filter [ keep t | keep != t.length 0 ]
 ```
 
-A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`. Most counting loops become one:
+A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`, `by` at a time. A negative step counts down:
 
 ```
-let ten Range until 10            # 0 to 9
-let teens Range from 13 until 20
+let ten Range until 10                    # 0 to 9
+let odds Range from 1 until 10 by 2       # 1, 3, 5, 7, 9
+let disks Range from 13 until -1 by -1    # 13 down to 0
 let squares Ints collect ten [ s i | s := i mul i ]
 ```
 
 When the block is written in place and the classes are proven, these compile to C loops that call the block directly. See `examples/pipelines.noreturn`.
+
+A block with parameters can change only its receiver. When a loop has to change several of the frame's variables as it goes, `frame for` runs a block on the frame itself, like `while` does, once per element of a source:
+
+```
+frame for run runs [
+    ...
+    frame if [ answer f | answer != f.count 669 ] [ allCorrect := false ]
+]
+```
+
+It steps through a copy of the source, so changing the array inside doesn't change the steps. `frame stop` ends the innermost `frame for` or `frame while`; it must be written inside that loop's body (or in an `if` there), not in a block stored elsewhere. A `Range` local that is only made with `let` and only used by `frame for` costs nothing: the compiler keeps it as three C integers, and the loop is a plain C `for`.
 
 ## Formatting
 
@@ -177,6 +192,7 @@ Blocks capture outer variables by value.
 frame if [ answer f | answer < f.index f.last ] [ ... ]
 frame ifElse condition [ ... ] [ ... ]
 frame while [ answer f | answer < f.index f.items.length ] [ ... ]
+frame for index range [ ... frame stop ... ]
 ```
 
 A condition is a block. Its receiver is an unset `Bool`, which `<`, `>`, `<=`, `>=`, `==`, `!=` or `is` sets, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`. `==` and `!=` compare what two values of the same class hold: records, arrays and texts element by element.

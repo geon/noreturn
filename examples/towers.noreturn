@@ -35,21 +35,17 @@ Towers define moveDisks [ t disks from to |
 ]
 
 let iterations 300
-let run 0
+let runs Range until iterations
+let disks Range from 13 until -1 by -1      # 13 down to 0: the largest disk first
 let allCorrect true
-frame while [ answer f | answer < f.run f.iterations ] [
+frame for run runs [
     let t Towers
     t.valid := true
     t.piles push Pile push Pile push Pile
-    let disk 13
-    frame while [ answer f | answer >= f.disk 0 ] [
-        t.piles.0 push disk
-        disk sub 1
-    ]
+    frame for disk disks [ t.piles.0 push disk ]
     t moveDisks 13 0 1
     frame if [ answer f | answer != f.t.moves 8191 ] [ allCorrect := false ]
     frame if [ answer f | answer == f.t.valid false ] [ allCorrect := false ]
-    run add 1
 ]
 
 let line Text

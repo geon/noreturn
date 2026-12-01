@@ -1,0 +1,32 @@
+# prelude.noreturn: compiled ahead of every program.
+#
+# How append writes the built-in classes. A program replaces any of these
+# with its own `format`, as with any class. The primitives appendDecimal,
+# appendText, appendAddress and appendFields write without dispatching.
+
+Object format [ text o | text appendFields o ]     # records: {x: 3, y: 4}
+
+Nil format [ text n | text appendText "nil" ]
+
+Int format [ text n | text appendDecimal n ]
+
+Bool format [ text b |
+    frame ifElse b [ text appendText "true" ] [ text appendText "false" ]
+]
+
+String format [ text s | text appendText s ]
+
+Text format [ text t | text appendText t ]
+
+Address format [ text a | text appendAddress a ]
+
+Array format [ text items |
+    text appendText "["
+    let index 0
+    frame while [ answer f | answer < f.index f.items.length ] [
+        frame if [ answer f | answer > f.index 0 ] [ text appendText ", " ]
+        text append items.index
+        index add 1
+    ]
+    text appendText "]"
+]

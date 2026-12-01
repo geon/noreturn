@@ -78,6 +78,39 @@ The compiler checks classes before the program runs. A method is checked once pe
 
 Where the classes are proven, the compiler emits plain C: Int and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
 
+## Formatting
+
+`append` writes a value into a `Text`. A class says how its values are written with `format`, a block whose receiver is the `Text` being built:
+
+```
+Point format [ text p |
+    text append "(" append p.x append ", " append p.y append ")"
+]
+
+Line format [ text l |
+    text append l.start append " -> " append l.end    # each end by Point's format
+]
+```
+
+Copies of the class use it too, unless they have their own.
+
+Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with four primitive messages that write without dispatching: `appendDecimal` (an Int), `appendText` (a String or Text), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
+
+A program replaces a built-in class's format like any other. To write the number itself, the block uses the primitive, since `append` would ask Int's format again:
+
+```
+Int format [ text n |
+    frame if [ answer f | answer < f.n 0 ] [ text append "minus " ]
+    let magnitude n
+    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude mul -1 ]
+    text appendDecimal magnitude
+]
+```
+
+Where a class still has the prelude's format, the compiler calls its primitive directly: `line append count` costs no dispatch.
+
+See `examples/format.noreturn`.
+
 ## Blocks and methods
 
 `[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate:

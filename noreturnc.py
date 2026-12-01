@@ -10,6 +10,10 @@ See README.md for the language. In short:
     let name value message arg                 bind a local, then send it messages
     let Point Object field x Int field y Int   a class of records, with typed fields
     Array define name [ items a b | ... ]      a method is a block; 1st param is the receiver
+    Point format [ text p | text append p.x ]  how append writes a class's values
+
+prelude.noreturn is compiled ahead of every program: the format blocks of
+the built-in classes.
     frame while [ answer f | answer < f.index f.last ] [ ... ]
         a condition is a block: its receiver is a fresh UninitializedBool,
         f is a copy of the frame taken at each test
@@ -39,7 +43,9 @@ BUILTINS = {
     "not": 0, "and": 1, "or": 1,
     "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1,
     "is": 2,  # answer is value Class
-    "append": 1,
+    "append": 1,  # text append value: by the value's class's format block
+    # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
+    "appendDecimal": 1, "appendText": 1, "appendAddress": 1, "appendFields": 1,
     "actor": 2,  # address actor state [ state message sender | ... ]
 }
 # Messages understood by `frame`, with their arity.
@@ -53,6 +59,8 @@ LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Operator messages and the C names of their builtins.
 OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
 C_NAMES = dict(OPS, **{":=": "assign"})
+# Messages only a class statement understands (besides define).
+CLASS_MESSAGES = ("of", "field", "format")
 RESERVED = {"let", "frame", "define", "length", "console", "network"} | set(LITERALS)
 
 
@@ -204,7 +212,7 @@ class Parser:
                 j += 1
             if toks[j].kind != "|" or not params:
                 raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
-            if name.val in RESERVED or name.val in FRAME_MESSAGES or name.val in ("of", "field"):
+            if name.val in RESERVED or name.val in FRAME_MESSAGES or name.val in CLASS_MESSAGES:
                 raise CompileError(t.line, f"'{name.val}' is reserved")
             if name.val in BUILTINS:
                 raise CompileError(t.line, f"'{name.val}' is a builtin message")
@@ -302,14 +310,17 @@ class Parser:
                     msgs.append(Msg("field", [Arg("symbol", name.val, name.line),
                                               self.class_arg(self.parse_arg(base, "field"), t.line)], t.line))
                     continue
+                if t.val == "format":
+                    msgs.append(Msg("format", [self.parse_arg(base, "format")], t.line))
+                    continue
                 if t.val != "define":
-                    raise CompileError(t.line, f"a class only understands define, of and field, not '{t.val}'")
+                    raise CompileError(t.line, f"a class only understands define, of, field and format, not '{t.val}'")
                 sym = self.next()
                 if sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
                 msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
             else:
-                if t.val in FRAME_MESSAGES or t.val in ("define", "of", "field"):
+                if t.val in FRAME_MESSAGES or t.val == "define" or t.val in CLASS_MESSAGES:
                     raise CompileError(t.line, f"'{t.val}' is not a message for values")
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
@@ -694,6 +705,9 @@ class Frame:
                 if m.name == "of":
                     self.emit(f"nr_class_of_elements({cls}, nrc_{m.args[0].val});")
                     continue
+                if m.name == "format":
+                    self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_set_format({cls}, a0); nr_release(a0); }}")
+                    continue
                 if m.name == "field":
                     ident = self.comp.intern(m.args[0].val)
                     self.emit(f"nr_add_field({cls}, {ident}, nrc_{m.args[1].val});")
@@ -712,6 +726,29 @@ class Frame:
             ttype, ref = self.static_ref(root, segs, s.line)
             for m in s.msgs:
                 self.gen_send("pe", m, ttype, ref)
+
+    def static_type(self, a):
+        """The class the checker proved for an argument, or None."""
+        if a.kind == "int":
+            return "Int"
+        if a.kind == "str":
+            return "String"
+        if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
+            return self.stype(a.val) if self.resolve(a.val, a.line, soft=True) else None
+        if a.kind == "path":
+            p = self.static_path(a.val[0], a.val[1], a.line)
+            return p[0] if p and p[0] != "Object" else None
+        return None
+
+    def append_primitive(self, m, ttype):
+        """`text append x`, where x's class still has the prelude's format: the
+        primitive that format block calls, without the dispatch."""
+        if m.name != "append" or ttype != "Text":
+            return None
+        t = self.static_type(m.args[0])
+        if t in self.comp.custom_formats:
+            return None
+        return {"Int": "appendDecimal", "String": "appendText", "Text": "appendText"}.get(t)
 
     def gen_send(self, target, m, ttype=None, ref=None):
         """Send m to the Value *target. ref, if given, declares target: it runs
@@ -732,7 +769,8 @@ class Frame:
         temps = [f"a{k}" for k in range(len(m.args))]
         decls = " ".join(f"Value {t} = {self.arg_expr(a)};" for t, a in zip(temps, m.args))
         if m.name in BUILTINS:
-            call = f"nr_b_{C_NAMES.get(m.name, m.name)}({', '.join([target] + temps)});"
+            cname = self.append_primitive(m, ttype) or C_NAMES.get(m.name, m.name)
+            call = f"nr_b_{cname}({', '.join([target] + temps)});"
         else:
             arr = f"Value args[] = {{{', '.join(temps)}}}; " if temps else ""
             call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {'args' if temps else 'NULL'});"
@@ -875,12 +913,19 @@ class Compiler:
             self.names.append(name)
         return self.names.index(name)
 
-    def compile(self, src, runtime):
+    def compile(self, src, runtime, prelude=""):
+        try:
+            prelude_stmts = Parser(lex(prelude)).parse_program()
+        except CompileError as e:
+            raise CompileError("?", f"in prelude.noreturn: {e}")
         parser = Parser(lex(src))
-        program = parser.parse_program()
+        program = prelude_stmts + parser.parse_program()
         self.classes = parser.classes
         import noreturn_types
         self.checker = noreturn_types.check(program)
+        # Classes whose format block the program replaced: append dispatches for them.
+        ours = {id(m.args[0]) for s in prelude_stmts for m in s.msgs if m.name == "format"}
+        self.custom_formats = {c for c, block in self.checker.classes.formats if id(block) not in ours}
         Frame(self, None, program, None, self.checker.main).generate()
         out = ["/* Generated by noreturnc. Requires GCC or Clang (computed goto). */", runtime, ""]
         for name in self.classes:
@@ -919,10 +964,12 @@ def main(argv):
     with open(os.path.join(here, "minicoro.h")) as f:
         runtime = ("#define MINICORO_IMPL\n"
                    + f.read() + "\n" + runtime)
+    with open(os.path.join(here, "prelude.noreturn")) as f:
+        prelude = f.read()
     with open(src_path) as f:
         src = f.read()
     try:
-        c = Compiler().compile(src, runtime)
+        c = Compiler().compile(src, runtime, prelude)
     except CompileError as e:
         print(f"{src_path}: {e}", file=sys.stderr)
         return 1

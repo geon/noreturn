@@ -88,6 +88,7 @@ struct NrClass {
     int nfields;      /* records: inherited fields first */
     int *field_names; /* interned name ids */
     NrClass **field_classes;
+    Value format;     /* [ text value | ... ]: how append writes the class's values; nil to use the parent's */
 };
 
 /* The built-in prototypes. The empty Text keeps one reference forever, so
@@ -390,6 +391,13 @@ static void nr_add_field(NrClass *cls, int name, NrClass *fcls) {
     cls->field_classes[n - 1] = fcls;
     cls->nfields = n;
     nr_record_prototype(cls);
+}
+
+/* `Point format [ text p | ... ]`: how append writes Points, and copies of Point. */
+static void nr_set_format(NrClass *cls, Value fn) {
+    if (fn.tag != T_FUNCTION || fn.as.f.nparams != 2)
+        nr_fail("format: %s needs a block [ text value | ... ]", cls->name);
+    nr_assign(&cls->format, fn);
 }
 
 /* The slot of a field, by name. */
@@ -839,43 +847,63 @@ static void nr_txt_append(Value *self, const char *s, size_t n) {
     t->len += (long)n;
 }
 
+/* `text append value`: the value's class says how, with its format block,
+ * the nearest one on the class or its parents. The prelude gives every
+ * built-in class one, written with the primitives below. */
 static void nr_b_append(Value *self, Value v) {
     nr_expect(self, T_TEXT, "append", "receiver");
+    NrClass *c = nr_class_of(v);
+    while (c && c->format.tag != T_FUNCTION) c = c->parent;
+    if (!c) nr_fail("append: %s has no format", nr_type_name(v));
+    Value fn = nr_retain(c->format), arg = nr_retain(v);
+    fn.as.f.fn(self, &arg, fn.as.f.env);
+    nr_release(arg);
+    nr_release(fn);
+    if (self->tag != T_TEXT) nr_fail("format: %s's block left its receiver %s", c->name, nr_type_name(*self));
+}
+
+/* ---- formatting primitives: they write, and never dispatch ---- */
+
+/* `text appendDecimal n` */
+static void nr_b_appendDecimal(Value *self, Value v) {
+    nr_expect(self, T_TEXT, "appendDecimal", "receiver");
+    nr_expect(&v, T_INT, "appendDecimal", "argument");
+    char buf[24];
+    int n = snprintf(buf, sizeof buf, "%lld", (long long)v.as.i);
+    nr_txt_append(self, buf, (size_t)n);
+}
+
+/* `text appendText s`: the characters of a String or a Text. */
+static void nr_b_appendText(Value *self, Value v) {
+    nr_expect(self, T_TEXT, "appendText", "receiver");
+    if (v.tag == T_STRING) nr_txt_append(self, v.as.s, strlen(v.as.s));
+    else if (v.tag == T_TEXT) nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len);
+    else nr_fail("appendText: expected String or Text, got %s", nr_type_name(v));
+}
+
+/* `text appendAddress a`: "nowhere", or "address 3". */
+static void nr_b_appendAddress(Value *self, Value v) {
+    nr_expect(self, T_TEXT, "appendAddress", "receiver");
+    nr_expect(&v, T_ADDRESS, "appendAddress", "argument");
     char buf[32];
-    switch (v.tag) {
-    case T_INT:
-        snprintf(buf, sizeof buf, "%lld", (long long)v.as.i);
-        nr_txt_append(self, buf, strlen(buf));
-        break;
-    case T_BOOL: nr_txt_append(self, v.as.i ? "true" : "false", v.as.i ? 4 : 5); break;
-    case T_STRING: nr_txt_append(self, v.as.s, strlen(v.as.s)); break;
-    case T_TEXT: nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len); break;
-    case T_ARRAY:
-        nr_txt_append(self, "[", 1);
-        for (long k = 0; k < v.as.a->len; k++) {
-            if (k) nr_txt_append(self, ", ", 2);
-            nr_b_append(self, v.as.a->data[k]);
-        }
-        nr_txt_append(self, "]", 1);
-        break;
-    case T_RECORD:
-        nr_txt_append(self, "{", 1);
-        for (int k = 0; k < v.as.r->cls->nfields; k++) {
-            const char *name = nr_names[v.as.r->cls->field_names[k]];
-            if (k) nr_txt_append(self, ", ", 2);
-            nr_txt_append(self, name, strlen(name));
-            nr_txt_append(self, ": ", 2);
-            nr_b_append(self, v.as.r->f[k]);
-        }
-        nr_txt_append(self, "}", 1);
-        break;
-    case T_ADDRESS:
-        if (v.as.i < 0) snprintf(buf, sizeof buf, "nowhere");
-        else snprintf(buf, sizeof buf, "address %lld", (long long)v.as.i);
-        nr_txt_append(self, buf, strlen(buf));
-        break;
-    default: nr_fail("append: cannot append %s", nr_tag_names[v.tag]);
+    int n = v.as.i < 0 ? snprintf(buf, sizeof buf, "nowhere")
+                       : snprintf(buf, sizeof buf, "address %lld", (long long)v.as.i);
+    nr_txt_append(self, buf, (size_t)n);
+}
+
+/* `text appendFields r`: {x: 3, y: 4}, each field by its own format. */
+static void nr_b_appendFields(Value *self, Value v) {
+    nr_expect(self, T_TEXT, "appendFields", "receiver");
+    if (v.tag != T_RECORD) nr_fail("appendFields: expected a record, got %s", nr_type_name(v));
+    nr_txt_append(self, "{", 1);
+    for (int k = 0; k < v.as.r->cls->nfields; k++) {
+        const char *name = nr_names[v.as.r->cls->field_names[k]];
+        if (k) nr_txt_append(self, ", ", 2);
+        nr_txt_append(self, name, strlen(name));
+        nr_txt_append(self, ": ", 2);
+        nr_b_append(self, v.as.r->f[k]);
     }
+    nr_txt_append(self, "}", 1);
 }
 
 /* ---- mailboxes ----

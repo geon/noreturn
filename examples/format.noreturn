@@ -1,0 +1,51 @@
+# format.noreturn: a class says how append writes its values.
+
+let Point Object
+    field x Int
+    field y Int
+let Point3 Point field z Int        # no format of its own: Point's
+let Points Array of Point
+let Line Object
+    field start Point
+    field end Point
+
+Point format [ text p |
+    text append "(" append p.x append ", " append p.y append ")"
+]
+
+Line format [ text l |
+    text append l.start append " -> " append l.end    # each end by Point's format
+]
+
+let p Point
+p.x := 3
+p.y := 4
+let r Point3
+r.z := 9
+let ps Points
+ps push p push p
+let l Line
+l.end := p
+
+let line Text
+line append "p " append p append ", r " append r
+frame send console line
+let line Text
+line append "ps " append ps append ", l " append l
+frame send console line
+
+# Built-in classes get theirs from the prelude, and a program can replace them.
+# appendDecimal writes the digits without asking Int's format again.
+Bool format [ text b |
+    frame ifElse b [ text append "yes" ] [ text append "no" ]
+]
+Int format [ text n |
+    frame if [ answer f | answer < f.n 0 ] [ text append "minus " ]
+    let magnitude n
+    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude mul -1 ]
+    text appendDecimal magnitude
+]
+
+let line Text
+line append "-7 is " append -7 append ", p is " append p append ", true is " append true
+frame send console line

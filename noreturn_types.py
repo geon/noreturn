@@ -47,6 +47,7 @@ class Classes:
         self.elem = {}
         self.fields = {}   # record class -> [(field name, class)], inherited fields first
         self.methods = {}  # (class, method name) -> the block Arg
+        self.formats = []  # (class, block Arg): how append writes the class's values
         for s in program:
             if s.target[0] != "class":
                 continue
@@ -62,7 +63,12 @@ class Classes:
                 if parent in self.elem:
                     self.elem[cls] = self.elem[parent]
             for m in s.msgs:
-                if m.name == "field":
+                if m.name == "format":
+                    block = m.args[0]
+                    if block.kind != "block" or not block.val[0] or len(block.val[0]) != 2:
+                        raise CompileError(m.line, "format needs a block [ text value | ... ]")
+                    self.formats.append((cls, block))
+                elif m.name == "field":
                     name, fcls = m.args[0].val, m.args[1].val
                     if cls not in self.fields:
                         raise CompileError(m.line, f"only a copy of Object can get fields, not {cls}")
@@ -186,6 +192,13 @@ class Checker:
             if not any(n == name and self.classes.inherits(c, cls) for n, c in self.signatures):
                 nparams = len(block.val[0]) - 1
                 self.check_method(name, cls, [OBJECT] * nparams, block.line)
+        # A format block runs on the Text being built, with a value of its class.
+        # Copies of the class share its layout, so one check covers them too.
+        for cls, block in self.classes.formats:
+            scope = Scope(self.main)
+            scope.vars.update(zip(block.val[0], ["Text", cls]))
+            self.block_scopes.setdefault(id(block), []).append(scope)
+            self.check_stmts(block.val[1], scope)
 
     def check_stmts(self, stmts, scope):
         for s in stmts:
@@ -401,6 +414,17 @@ class Checker:
                 self.check_function(args[0], [elem], line, "each")
         elif name == "append":
             self.expect("Text", t, line, "append")
+        elif name in ("appendDecimal", "appendText", "appendAddress", "appendFields"):
+            self.expect("Text", t, line, name)
+            a = args[0]
+            if name == "appendDecimal":
+                self.expect("Int", a, line, name)
+            elif name == "appendAddress":
+                self.expect("Address", a, line, name)
+            elif name == "appendText" and not (self.fits("String", a) or self.fits("Text", a)):
+                raise CompileError(line, f"appendText: expected String or Text, got {name_of(a)}")
+            elif name == "appendFields" and a != OBJECT and not self.classes.is_record(a):
+                raise CompileError(line, f"appendFields: expected a record, got {name_of(a)}")
         else:
             if not isinstance(t, str):
                 raise CompileError(line, f"{name_of(t)} does not understand '{name}'")

@@ -1286,7 +1286,7 @@ static void nr_b_parse(Value *self, Value text) {
  * and every client connection gets an address of its own. Messages to them
  * are handled at once, when they are sent. */
 
-typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET, NR_FILES } NrKind;
 /* What a connection does with what it reads: keep it until asked, send every
  * line to its owner as it arrives, or answer one request at a time. */
 enum { NR_HOLD, NR_PUSH, NR_PULL };
@@ -1324,6 +1324,7 @@ static int64_t nr_nboxes, nr_capboxes;
 static int64_t *nr_free_slots, nr_nfree, nr_capfree;
 #define NR_CONSOLE_ADDR 0
 #define NR_NETWORK_ADDR 1
+#define NR_FILES_ADDR 2
 
 static Value nr_address(int64_t id) { Value v; v.tag = T_ADDRESS; v.as.i = id; return v; }
 
@@ -1434,6 +1435,7 @@ static void nr_console_print(Value v);
 static void nr_net_listen(Value req);
 static void nr_socket_write(int64_t id, Value body);
 static void nr_socket_deliver(int64_t id);
+static Value nr_files_request(Value body);
 
 /* frame send address message */
 static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
@@ -1445,6 +1447,15 @@ static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
     switch (b->kind) {
     case NR_CONSOLE: nr_console_print(body); return;
     case NR_NETWORK: nr_net_listen(body); return;
+    case NR_FILES: {
+        /* Answered at once, to the sending frame. Make its address before the
+         * reply: making it may move the mailboxes. */
+        int64_t me = nr_frame_address(self_addr);
+        Value reply = nr_files_request(body);
+        nr_enqueue(me, reply, NR_FILES_ADDR);
+        nr_release(reply);
+        return;
+    }
     case NR_SOCKET:
         if ((body.tag == T_ADDRESS && body.as.i == id) || body.tag == T_INT) {
             /* Attach (its own address): every line comes to this frame. Ask (an Int):
@@ -1553,6 +1564,61 @@ static void nr_console_print(Value v) {
     fwrite(t.as.t->data, 1, (size_t)t.as.t->len, stdout);
     fflush(stdout);
     nr_release(t);
+}
+
+/* ---- files ----
+ * Send files a path (a Text or a String) to read that file: the answer is a
+ * Text with its bytes, or nil if it can't be read. Send it [ path text ] to
+ * write text to the file, replacing it: the answer is true if it was written.
+ * Relative paths start from the working directory. */
+
+static char *nr_path_of(Value v) {
+    const char *data;
+    long n;
+    if (!nr_text_bytes(v, &data, &n)) return NULL;
+    char *path = nr_alloc((size_t)n + 1);
+    memcpy(path, data, (size_t)n);
+    path[n] = 0;
+    return path;
+}
+
+static Value nr_file_read(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return nr_nil();
+    Value t = nr_new_text();
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_txt_append(&t, buf, n);
+    int failed = ferror(f);
+    fclose(f);
+    if (failed) { nr_release(t); return nr_nil(); }
+    return t;
+}
+
+static Value nr_file_write(const char *path, Value text) {
+    const char *data;
+    long n;
+    if (!nr_text_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a Text to write, got %s", nr_type_name(text));
+    FILE *f = fopen(path, "wb");
+    if (!f) return nr_bool(0);
+    int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
+    ok = (fclose(f) == 0) && ok;
+    return nr_bool(ok);
+}
+
+static Value nr_files_request(Value body) {
+    if (body.tag == T_ARRAY && body.as.a->len == 2) {
+        char *path = nr_path_of(body.as.a->data[0]);
+        if (!path) nr_fail("files: [ path text ] needs a path, got %s", nr_type_name(body.as.a->data[0]));
+        Value reply = nr_file_write(path, body.as.a->data[1]);
+        free(path);
+        return reply;
+    }
+    char *path = nr_path_of(body);
+    if (!path) nr_fail("files: expected a path to read, or [ path text ] to write, got %s", nr_type_name(body));
+    Value reply = nr_file_read(path);
+    free(path);
+    return reply;
 }
 
 /* ---- the network ----
@@ -1771,6 +1837,8 @@ static void nr_start(void) {
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
+    nr_new_address();
+    NR_BOX(NR_FILES_ADDR)->kind = NR_FILES;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */

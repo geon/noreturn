@@ -3322,7 +3322,7 @@ static void nr_b_parse(Value *self, Value text) {
  * and every client connection gets an address of its own. Messages to them
  * are handled at once, when they are sent. */
 
-typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET, NR_FILES } NrKind;
 /* What a connection does with what it reads: keep it until asked, send every
  * line to its owner as it arrives, or answer one request at a time. */
 enum { NR_HOLD, NR_PUSH, NR_PULL };
@@ -3360,6 +3360,7 @@ static int64_t nr_nboxes, nr_capboxes;
 static int64_t *nr_free_slots, nr_nfree, nr_capfree;
 #define NR_CONSOLE_ADDR 0
 #define NR_NETWORK_ADDR 1
+#define NR_FILES_ADDR 2
 
 static Value nr_address(int64_t id) { Value v; v.tag = T_ADDRESS; v.as.i = id; return v; }
 
@@ -3470,6 +3471,7 @@ static void nr_console_print(Value v);
 static void nr_net_listen(Value req);
 static void nr_socket_write(int64_t id, Value body);
 static void nr_socket_deliver(int64_t id);
+static Value nr_files_request(Value body);
 
 /* frame send address message */
 static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
@@ -3481,6 +3483,15 @@ static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
     switch (b->kind) {
     case NR_CONSOLE: nr_console_print(body); return;
     case NR_NETWORK: nr_net_listen(body); return;
+    case NR_FILES: {
+        /* Answered at once, to the sending frame. Make its address before the
+         * reply: making it may move the mailboxes. */
+        int64_t me = nr_frame_address(self_addr);
+        Value reply = nr_files_request(body);
+        nr_enqueue(me, reply, NR_FILES_ADDR);
+        nr_release(reply);
+        return;
+    }
     case NR_SOCKET:
         if ((body.tag == T_ADDRESS && body.as.i == id) || body.tag == T_INT) {
             /* Attach (its own address): every line comes to this frame. Ask (an Int):
@@ -3589,6 +3600,61 @@ static void nr_console_print(Value v) {
     fwrite(t.as.t->data, 1, (size_t)t.as.t->len, stdout);
     fflush(stdout);
     nr_release(t);
+}
+
+/* ---- files ----
+ * Send files a path (a Text or a String) to read that file: the answer is a
+ * Text with its bytes, or nil if it can't be read. Send it [ path text ] to
+ * write text to the file, replacing it: the answer is true if it was written.
+ * Relative paths start from the working directory. */
+
+static char *nr_path_of(Value v) {
+    const char *data;
+    long n;
+    if (!nr_text_bytes(v, &data, &n)) return NULL;
+    char *path = nr_alloc((size_t)n + 1);
+    memcpy(path, data, (size_t)n);
+    path[n] = 0;
+    return path;
+}
+
+static Value nr_file_read(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return nr_nil();
+    Value t = nr_new_text();
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_txt_append(&t, buf, n);
+    int failed = ferror(f);
+    fclose(f);
+    if (failed) { nr_release(t); return nr_nil(); }
+    return t;
+}
+
+static Value nr_file_write(const char *path, Value text) {
+    const char *data;
+    long n;
+    if (!nr_text_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a Text to write, got %s", nr_type_name(text));
+    FILE *f = fopen(path, "wb");
+    if (!f) return nr_bool(0);
+    int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
+    ok = (fclose(f) == 0) && ok;
+    return nr_bool(ok);
+}
+
+static Value nr_files_request(Value body) {
+    if (body.tag == T_ARRAY && body.as.a->len == 2) {
+        char *path = nr_path_of(body.as.a->data[0]);
+        if (!path) nr_fail("files: [ path text ] needs a path, got %s", nr_type_name(body.as.a->data[0]));
+        Value reply = nr_file_write(path, body.as.a->data[1]);
+        free(path);
+        return reply;
+    }
+    char *path = nr_path_of(body);
+    if (!path) nr_fail("files: expected a path to read, or [ path text ] to write, got %s", nr_type_name(body));
+    Value reply = nr_file_read(path);
+    free(path);
+    return reply;
 }
 
 /* ---- the network ----
@@ -3807,6 +3873,8 @@ static void nr_start(void) {
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
+    nr_new_address();
+    NR_BOX(NR_FILES_ADDR)->kind = NR_FILES;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -3819,11 +3887,11 @@ static NrClass *nrc_Point_m1;
 static NrClass *nrc_Points_m1;
 static NrClass *nrc_Board_m1;
 static NrClass *nrc_Board;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "y", "translate", "dx", "dy", "p", "width", "Point_m1", "Points_m1", "origin", "unit", "Board_m1", "sender", "line", "total", "tally", "cells", "Board", "path"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "files", "y", "translate", "dx", "dy", "p", "width", "Point_m1", "Points_m1", "origin", "unit", "Board_m1", "sender", "line", "total", "tally", "cells", "Board", "path"};
 static Value nr_exports1[5];
 static Value nr_exports2[1];
 static const NrSeg path17[] = {{0, 7}};
-static const NrSeg path18[] = {{0, 16}};
+static const NrSeg path18[] = {{0, 17}};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -4001,6 +4069,7 @@ static void nr_module0(void) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
+    Value v_files = nr_address(NR_FILES_ADDR);
     /* line 7 */
     { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
     /* line 9 */
@@ -4024,6 +4093,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_console);
     nr_release(v_network);
+    nr_release(v_files);
 }
 
 static void fn14(Value *recv, Value *args, Env *env) {
@@ -4074,6 +4144,7 @@ static void nr_module1(void) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
+    Value v_files = nr_address(NR_FILES_ADDR);
     Value v_Point_m1 = nr_nil();
     Value v_Points_m1 = nr_nil();
     Value v_origin = nr_nil();
@@ -4082,12 +4153,12 @@ static void nr_module1(void) {
     /* line 3 */
     nrc_Point_m1 = nr_subclass("Point", nrc_Object);
     nr_add_field(nrc_Point_m1, 7, nrc_Int);
-    nr_add_field(nrc_Point_m1, 16, nrc_Int);
+    nr_add_field(nrc_Point_m1, 17, nrc_Int);
     /* line 6 */
     nrc_Points_m1 = nr_subclass("Points", nrc_Array);
     nr_class_of_elements(nrc_Points_m1, nrc_Point_m1);
     /* line 8 */
-    { Value a0 = nr_closure(fn14, 3, 0); nr_define(nrc_Point_m1, 17, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn14, 3, 0); nr_define(nrc_Point_m1, 18, a0); nr_release(a0); }
     /* line 14 */
     { Value a0 = nr_closure(fn15, 2, 0); nr_set_format(nrc_Point_m1, a0); nr_release(a0); }
     /* line 16 */
@@ -4104,7 +4175,7 @@ static void nr_module1(void) {
     }
     /* line 22 */
     nrc_Board_m1 = nr_subclass("Board", nrc_Object);
-    nr_add_field(nrc_Board_m1, 21, nrc_Int);
+    nr_add_field(nrc_Board_m1, 22, nrc_Int);
     goto nr_exit;
 nr_exit: ;
     nr_assign(&nr_exports1[0], v_Point_m1);
@@ -4115,6 +4186,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_console);
     nr_release(v_network);
+    nr_release(v_files);
     nr_release(v_Point_m1);
     nr_release(v_Points_m1);
     nr_release(v_origin);
@@ -4133,7 +4205,7 @@ static void fn16(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Int, "total");
     nr_guard(v_sender, nrc_Address, "sender");
     nr_guard(v_console, nrc_Address, "console");
-    NrSlot slots[] = {{29, recv}, {20, &v_p}, {27, &v_sender}, {14, &v_console}, {28, &v_line}}; int nslots = 5;
+    NrSlot slots[] = {{30, recv}, {21, &v_p}, {28, &v_sender}, {14, &v_console}, {29, &v_line}}; int nslots = 5;
     /* line 8 */
     { Value a0 = nr_path1(slots, nslots, v_p, path17, nr_nil()); nr_b_add(recv, a0); nr_release(a0); }
     { Value a0 = nr_path1(slots, nslots, v_p, path18, nr_nil()); nr_b_add(recv, a0); nr_release(a0); }
@@ -4160,6 +4232,7 @@ static void nr_module2(void) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
+    Value v_files = nr_address(NR_FILES_ADDR);
     Value v_tally = nr_nil();
     /* line 4 */
     /* line 6 */
@@ -4172,6 +4245,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_console);
     nr_release(v_network);
+    nr_release(v_files);
     nr_release(v_tally);
 }
 
@@ -4180,6 +4254,7 @@ static void nr_main(void) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
+    Value v_files = nr_address(NR_FILES_ADDR);
     Value v_origin = nr_nil();
     Value v_unit = nr_nil();
     Value v_tally = nr_nil();
@@ -4198,11 +4273,11 @@ static void nr_main(void) {
     nr_assign(&v_tally, nr_exports2[0]);
     /* line 11 */
     nrc_Board = nr_subclass("Board", nrc_Object);
-    nr_add_field(nrc_Board, 31, nrc_Int);
+    nr_add_field(nrc_Board, 32, nrc_Int);
     /* line 13 */
     nr_let_new(&v_a, nrc_Point_m1, "a");
     /* line 14 */
-    { Value a0 = nr_int(3LL); Value a1 = nr_int(4LL); Value args[] = {a0, a1}; nr_send(&v_a, 17, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(3LL); Value a1 = nr_int(4LL); Value args[] = {a0, a1}; nr_send(&v_a, 18, 2, args); nr_release(a0); nr_release(a1); }
     /* line 15 */
     { Value a0 = nr_new_instance(nrc_Points_m1); nr_let(&v_path, a0, "path"); nr_release(a0); }
     /* line 16 */
@@ -4217,7 +4292,7 @@ static void nr_main(void) {
     /* line 20 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 22 */
-    { Value a0 = nr_int(10LL); Value a1 = nr_int(10LL); Value args[] = {a0, a1}; nr_send(&v_unit, 17, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(10LL); Value a1 = nr_int(10LL); Value args[] = {a0, a1}; nr_send(&v_unit, 18, 2, args); nr_release(a0); nr_release(a1); }
     /* line 23 */
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
     /* line 24 */
@@ -4250,6 +4325,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_console);
     nr_release(v_network);
+    nr_release(v_files);
     nr_release(v_origin);
     nr_release(v_unit);
     nr_release(v_tally);

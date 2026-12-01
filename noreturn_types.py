@@ -172,7 +172,7 @@ class Checker:
         self.scopes = []
         for _ in modules:
             scope = Scope()
-            scope.vars.update(console="Address", network="Address")
+            scope.vars.update(console="Address", network="Address", files="Address")
             self.scopes.append(scope)
         self.main = self.scopes[-1]
         # A method or format block sees the top level of the module that defines it.

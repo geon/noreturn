@@ -1,0 +1,46 @@
+# files.noreturn: reading and writing files with the files library.
+
+import "files"
+
+let Texts Array of Text
+let path "/tmp/noreturn-files-example.txt"
+
+let note Text
+note append "first line\n" append "second line\n"
+let written false
+written writeFile path note
+let line Text
+line append "written: " append written
+frame send console line
+
+let contents Text
+contents readFile path
+let parts Texts
+parts split contents "\n"
+let line Text
+line append "read " append contents.length append " bytes: " append parts
+frame send console line
+
+# Writing again replaces the file.
+let short Text
+short append "short"
+written writeFile path short
+let again Text
+again readFile path
+let line Text
+line append "after replacing: " append again
+frame send console line
+
+# A file that can't be read leaves the receiver as it was.
+let missing Text
+missing append "(nothing)"
+missing readFile "/tmp/no/such/directory/file.txt"
+let line Text
+line append "missing file: " append missing
+frame send console line
+
+let failed true
+failed writeFile "/tmp/no/such/directory/file.txt" note
+let line Text
+line append "write into a missing directory: " append failed
+frame send console line

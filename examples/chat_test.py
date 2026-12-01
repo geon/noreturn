@@ -8,6 +8,15 @@ import time
 SERVER = sys.argv[1] if len(sys.argv) > 1 else "examples/chat"
 
 
+def port_free(port):
+    """Something else listening there would answer the tests instead of our server."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return True
+    raise SystemExit(f"port {port} is in use: stop whatever is listening there and run the tests again")
+
+
 def connect():
     for _ in range(50):
         try:
@@ -25,6 +34,7 @@ def expect(name, reader, wanted):
         raise AssertionError(f"{name}: expected {wanted!r}, got {got!r}")
 
 
+port_free(8080)
 server = subprocess.Popen([SERVER], stdout=subprocess.DEVNULL)
 try:
     clients = {}

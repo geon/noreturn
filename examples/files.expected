@@ -1,0 +1,5 @@
+written: true
+read 23 bytes: [first line, second line, ]
+after replacing: short
+missing file: (nothing)
+write into a missing directory: false

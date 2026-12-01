@@ -1,0 +1,20 @@
+# files.noreturn: reading and writing whole files.
+#
+#     contents readFile "notes.txt"          the file's bytes; unchanged if it can't be read
+#     written writeFile "notes.txt" text     true if the file was written, replacing it
+
+let Items Array of Object
+
+Text define readFile [ contents path |
+    frame send files path
+    frame receive reply
+    frame if [ answer f | answer is f.reply Text ] [ contents := reply ]
+]
+
+Bool define writeFile [ written path text |
+    let request Items
+    request push path push text
+    frame send files request
+    frame receive reply
+    written := reply
+]

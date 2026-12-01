@@ -12,6 +12,15 @@ CHAT_SERVER = sys.argv[2] if len(sys.argv) > 2 else "examples/http"
 PORT = 8082
 
 
+def port_free(port):
+    """Something else listening there would answer the tests instead of our server."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return True
+    raise SystemExit(f"port {port} is in use: stop whatever is listening there and run the tests again")
+
+
 def connect():
     for _ in range(50):
         try:
@@ -47,6 +56,7 @@ def check(name, got, wanted):
     print(f"     {name}")
 
 
+port_free(PORT)
 server = subprocess.Popen([TEST_SERVER], stdout=subprocess.DEVNULL)
 try:
     status, headers, body = request(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -101,6 +111,7 @@ def messages_after(n):
 
 
 PORT = 8081
+port_free(PORT)
 server = subprocess.Popen([CHAT_SERVER], stdout=subprocess.DEVNULL)
 try:
     status, headers, body = request(b"GET / HTTP/1.1\r\n\r\n")

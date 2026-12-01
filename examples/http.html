@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>noreturn chat</title>
+<style>
+  body { font: 16px sans-serif; max-width: 40em; margin: 2em auto }
+  #log { border: 1px solid #ccc; padding: .5em; height: 20em; overflow: auto }
+</style>
+<div id=log></div>
+<form id=say><input id=text autocomplete=off autofocus> <button>Send</button></form>
+<script>
+const name = prompt('Your name?') || 'anonymous';
+let count = 0;
+
+// Ask for the messages after the ones we have. The server answers as soon as
+// there are any, so there is always one request waiting for news.
+async function read() {
+  for (;;) {
+    try {
+      const lines = (await (await fetch('/messages?after=' + count)).text()).split('\n');
+      count = Number(lines[0]);
+      for (const line of lines.slice(1)) {
+        const div = document.createElement('div');
+        div.textContent = line;  // as text, never as HTML
+        log.append(div);
+      }
+      log.scrollTop = log.scrollHeight;
+    } catch (e) {
+      await new Promise(done => setTimeout(done, 1000));
+    }
+  }
+}
+
+say.onsubmit = event => {
+  event.preventDefault();
+  if (text.value) fetch('/say', { method: 'POST', body: name + ': ' + text.value });
+  text.value = '';
+};
+
+read();
+</script>

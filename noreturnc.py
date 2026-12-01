@@ -32,6 +32,7 @@ which error messages translate back.
     printer actor state [ state message sender | ... ]   now a new actor's address
     frame send printer "hello"                 queue a message (the sender goes along)
     frame receive reply                        suspend until a message arrives
+    console network files                      the addresses of the terminal, network and file system
     frame for i range [ ... frame stop ... ]   step through an array or a Range, on this frame
 
 Compilation: each block with parameters becomes a C function (a frame).
@@ -100,7 +101,9 @@ LOGIC = {"!": "not", "&&": "and", "||": "or"}
 C_NAMES = dict(OPS, **ARITH, **LOGIC, **{":=": "assign"})
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format")
-RESERVED = {"let", "frame", "define", "length", "console", "network", "import", "as"} | set(LITERALS)
+# The addresses every top level starts with.
+WELL_KNOWN = ("console", "network", "files")
+RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN} | set(LITERALS)
 
 
 class Loc(int):
@@ -406,7 +409,7 @@ class Parser:
             target = ("class", start.val)
         elif start.val == "import":
             raise CompileError(start.line, "import goes at the top level, at the start of a line")
-        elif start.val in RESERVED and start.val not in ("console", "network"):
+        elif start.val in RESERVED and start.val not in WELL_KNOWN:
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
             target = ("var", start.val)
@@ -626,7 +629,7 @@ class Frame:
         self.captures = []
         self.locals = []
         for name in let_targets(body, []):
-            if name not in self.locals and name not in (params or []) and name not in ("console", "network"):
+            if name not in self.locals and name not in (params or []) and name not in WELL_KNOWN:
                 self.locals.append(name)
         # Range locals kept as C integers r_<name>_from, _until, _step: no record at all.
         self.ranges = set()
@@ -650,7 +653,7 @@ class Frame:
 
     def owns(self, name):
         return (name == self.receiver or name in self.params or name in self.locals
-                or name in self.captures or (self.top and name in ("console", "network")))
+                or name in self.captures or (self.top and name in WELL_KNOWN))
 
     def resolve(self, name, line, soft=False):
         """Find a variable; names from enclosing frames are captured by value."""
@@ -1220,7 +1223,8 @@ class Frame:
         if self.top:
             out.append("    Value v_console = nr_address(NR_CONSOLE_ADDR);")
             out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
-            owned += ["console", "network"]
+            out.append("    Value v_files = nr_address(NR_FILES_ADDR);")
+            owned += list(WELL_KNOWN)
         for name in self.locals:
             if name in self.ranges:
                 out.append(f"    int64_t r_{name}_from = 0, r_{name}_until = 0, r_{name}_step = 1;")

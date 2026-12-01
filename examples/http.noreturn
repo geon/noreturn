@@ -1,6 +1,7 @@
 # http.noreturn: the chat room, as a web page.
 #
-# Run it and open http://localhost:8081 in a few browser windows.
+# Run it from the repository root and open http://localhost:8081 in a few
+# browser windows. The page is examples/http.html, read for every request.
 #
 #     GET  /                    the page
 #     POST /say                 the body is a new message
@@ -8,6 +9,7 @@
 #                               are any: the first line is how many there are now
 
 import "http" Request Response
+import "files"
 
 let Items Array of Object
 let Texts Array of Text
@@ -34,49 +36,20 @@ room actor Room [ r message sender |
     ]
 ]
 
-# The page reads the room with one request at a time, each waiting for news.
-# Messages are added as text, never as HTML.
-let page Text
-page
-    append "<!doctype html><meta charset=utf-8><title>noreturn chat</title>\n"
-    append "<style>body { font: 16px sans-serif; max-width: 40em; margin: 2em auto }\n"
-    append "#log { border: 1px solid #ccc; padding: .5em; height: 20em; overflow: auto }</style>\n"
-    append "<div id=log></div>\n"
-    append "<form id=say><input id=text autocomplete=off autofocus> <button>Send</button></form>\n"
-    append "<script>\n"
-    append "const name = prompt('Your name?') || 'anonymous';\n"
-    append "let count = 0;\n"
-    append "async function read() {\n"
-    append "  for (;;) {\n"
-    append "    try {\n"
-    append "      const lines = (await (await fetch('/messages?after=' + count)).text()).split('\\n');\n"
-    append "      count = Number(lines[0]);\n"
-    append "      for (const line of lines.slice(1)) {\n"
-    append "        const div = document.createElement('div');\n"
-    append "        div.textContent = line;\n"
-    append "        log.append(div);\n"
-    append "      }\n"
-    append "      log.scrollTop = log.scrollHeight;\n"
-    append "    } catch (e) {\n"
-    append "      await new Promise(done => setTimeout(done, 1000));\n"
-    append "    }\n"
-    append "  }\n"
-    append "}\n"
-    append "say.onsubmit = event => {\n"
-    append "  event.preventDefault();\n"
-    append "  if (text.value) fetch('/say', { method: 'POST', body: name + ': ' + text.value });\n"
-    append "  text.value = '';\n"
-    append "};\n"
-    append "read();\n"
-    append "</script>\n"
-
 Response define route [ response request |
     let parts Texts
     parts split request.path "?"
     let path parts.0
     frame ifElse [ answer f | answer == f.path "/" ] [
-        response.type append "text/html; charset=utf-8"
-        response.body append page
+        let page Text
+        page readFile "examples/http.html"
+        frame ifElse [ answer f | answer > f.page.length 0 ] [
+            response.type append "text/html; charset=utf-8"
+            response.body append page
+        ] [
+            response.status := 500
+            response.body append "can't read examples/http.html: run the server from the repository root\n"
+        ]
     ] [
     frame ifElse [ answer f | answer == f.path "/say" ] [
         let said request.body

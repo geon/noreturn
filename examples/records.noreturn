@@ -14,15 +14,15 @@ let Line Object
     field label Text
 
 Point define translate [ p dx dy |
-    p.x add dx
-    p.y add dy
+    p.x + dx
+    p.y + dy
 ]
 
 # ---- a record is a value ----
 
 let p Point                         # a copy of the prototype: x 0, y 0
 p.x := 3
-p.y add 4
+p.y + 4
 let q p                             # a copy
 q translate 10 10
 
@@ -42,10 +42,10 @@ frame send console line
 let ps Points
 ps push p push q
 let saved ps                        # shares ps until one of them changes
-ps.0.x add 100
+ps.0.x + 100
 ps.1 translate -10 -10
 let i 1
-ps.i.y mul 2
+ps.i.y * 2
 
 let line Text
 line append "ps    " append ps
@@ -80,7 +80,7 @@ frame if [ answer f | answer == f.ps.1 f.p ] [ frame send console "ps.1 == p" ]
 let Things Array of Object
 let things Things
 things push p push 5
-things.0.x add 1                    # checked at runtime
+things.0.x + 1                    # checked at runtime
 let isPoint false
 frame if [ answer f | answer is f.things.0 Point ] [ isPoint := true ]
 let line Text
@@ -93,8 +93,8 @@ let Tally Object
     field sum Int
 let tally Address
 tally actor Tally [ t amount sender |
-    t.count add 1
-    t.sum add amount
+    t.count + 1
+    t.sum + amount
     let line Text
     line append "tally " append t
     frame send console line

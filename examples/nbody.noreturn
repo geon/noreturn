@@ -18,72 +18,72 @@ let Bodies Array of Body
 
 Body define init [ b x y z vx vy vz mass |
     let solarMass 4.0
-    solarMass mul 3.141592653589793 mul 3.141592653589793
+    solarMass * 3.141592653589793 * 3.141592653589793
     b.x := x
     b.y := y
     b.z := z
-    b.vx := vx mul 365.24
-    b.vy := vy mul 365.24
-    b.vz := vz mul 365.24
-    b.mass := mass mul solarMass
+    b.vx := vx * 365.24
+    b.vy := vy * 365.24
+    b.vz := vz * 365.24
+    b.mass := mass * solarMass
 ]
 
 Bodies define advance [ bodies dt |
     let five Range until 5      # the bodies' indexes
     frame for i five [
-        let next i add 1
+        let next i + 1
         let others Range from next until 5
         frame for j others [
             let dx bodies.i.x
-            dx sub bodies.j.x
+            dx - bodies.j.x
             let dy bodies.i.y
-            dy sub bodies.j.y
+            dy - bodies.j.y
             let dz bodies.i.z
-            dz sub bodies.j.z
+            dz - bodies.j.z
             let dSquared dx
-            dSquared mul dx
+            dSquared * dx
             let t dy
-            t mul dy
-            dSquared add t
+            t * dy
+            dSquared + t
             let t dz
-            t mul dz
-            dSquared add t
+            t * dz
+            dSquared + t
             let distance dSquared
             distance sqrt
             let mag dSquared
-            mag mul distance
+            mag * distance
             let step dt
-            step div mag
+            step / mag
             let t dx
-            t mul bodies.j.mass mul step
-            bodies.i.vx sub t
+            t * bodies.j.mass * step
+            bodies.i.vx - t
             let t dy
-            t mul bodies.j.mass mul step
-            bodies.i.vy sub t
+            t * bodies.j.mass * step
+            bodies.i.vy - t
             let t dz
-            t mul bodies.j.mass mul step
-            bodies.i.vz sub t
+            t * bodies.j.mass * step
+            bodies.i.vz - t
             let t dx
-            t mul bodies.i.mass mul step
-            bodies.j.vx add t
+            t * bodies.i.mass * step
+            bodies.j.vx + t
             let t dy
-            t mul bodies.i.mass mul step
-            bodies.j.vy add t
+            t * bodies.i.mass * step
+            bodies.j.vy + t
             let t dz
-            t mul bodies.i.mass mul step
-            bodies.j.vz add t
+            t * bodies.i.mass * step
+            bodies.j.vz + t
         ]
     ]
     frame for i five [
         let t dt
-        t mul bodies.i.vx
-        bodies.i.x add t
+        t * bodies.i.vx
+        bodies.i.x + t
         let t dt
-        t mul bodies.i.vy
-        bodies.i.y add t
+        t * bodies.i.vy
+        bodies.i.y + t
         let t dt
-        t mul bodies.i.vz
-        bodies.i.z add t
+        t * bodies.i.vz
+        bodies.i.z + t
     ]
 ]
 
@@ -94,37 +94,37 @@ Floats define energy [ e bodies |
     let five Range until 5
     frame for i five [
         let v bodies.i.vx
-        v mul bodies.i.vx
+        v * bodies.i.vx
         let t bodies.i.vy
-        t mul bodies.i.vy
-        v add t
+        t * bodies.i.vy
+        v + t
         let t bodies.i.vz
-        t mul bodies.i.vz
-        v add t
+        t * bodies.i.vz
+        v + t
         let k 0.5
-        k mul bodies.i.mass mul v
-        e.0 add k
-        let next i add 1
+        k * bodies.i.mass * v
+        e.0 + k
+        let next i + 1
         let others Range from next until 5
         frame for j others [
             let dx bodies.i.x
-            dx sub bodies.j.x
+            dx - bodies.j.x
             let dy bodies.i.y
-            dy sub bodies.j.y
+            dy - bodies.j.y
             let dz bodies.i.z
-            dz sub bodies.j.z
+            dz - bodies.j.z
             let distance dx
-            distance mul dx
+            distance * dx
             let t dy
-            t mul dy
-            distance add t
+            t * dy
+            distance + t
             let t dz
-            t mul dz
-            distance add t
+            t * dz
+            distance + t
             distance sqrt
             let p bodies.i.mass
-            p mul bodies.j.mass div distance
-            e.0 sub p
+            p * bodies.j.mass / distance
+            e.0 - p
         ]
     ]
 ]
@@ -144,28 +144,28 @@ bodies push b
 
 # Offset the Sun's momentum, so the system as a whole stays put.
 let solarMass 4.0
-solarMass mul 3.141592653589793 mul 3.141592653589793
+solarMass * 3.141592653589793 * 3.141592653589793
 let px 0.0
 let py 0.0
 let pz 0.0
 let five Range until 5
 frame for i five [
     let t bodies.i.vx
-    t mul bodies.i.mass
-    px add t
+    t * bodies.i.mass
+    px + t
     let t bodies.i.vy
-    t mul bodies.i.mass
-    py add t
+    t * bodies.i.mass
+    py + t
     let t bodies.i.vz
-    t mul bodies.i.mass
-    pz add t
+    t * bodies.i.mass
+    pz + t
 ]
-px div solarMass
-py div solarMass
-pz div solarMass
-bodies.0.vx := 0.0 sub px
-bodies.0.vy := 0.0 sub py
-bodies.0.vz := 0.0 sub pz
+px / solarMass
+py / solarMass
+pz / solarMass
+bodies.0.vx := 0.0 - px
+bodies.0.vy := 0.0 - py
+bodies.0.vz := 0.0 - pz
 
 let steps 250000
 let allSteps Range until steps

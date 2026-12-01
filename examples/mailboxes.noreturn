@@ -27,7 +27,7 @@ n ask                           # must print "fresh" only
 
 # 100000 frames that each get a mailbox: their slots are reused, so the table stays small.
 let counter Address
-counter actor 0 [ total amount sender | total add amount ]
+counter actor 0 [ total amount sender | total + amount ]
 Int define tick [ n | frame send counter 1 ]
 let frames Range until 100000
 frame for k frames [ k tick ]

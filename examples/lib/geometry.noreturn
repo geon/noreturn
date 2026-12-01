@@ -6,8 +6,8 @@ let Point Object
 let Points Array of Point
 
 Point define translate [ p dx dy |
-    p.x add dx
-    p.y add dy
+    p.x + dx
+    p.y + dy
 ]
 
 # Formats and methods belong to the class, so they apply wherever Points go.

@@ -10,13 +10,13 @@ Array define quicksort [ items first last |
         frame for index before [
             frame if [ answer f | answer < f.items.index f.pivot ] [
                 items swap boundary index
-                boundary add 1
+                boundary + 1
             ]
         ]
         # Put the pivot between the two parts, then sort each part.
         items swap boundary last
-        let beforeBoundary boundary sub 1
-        let afterBoundary boundary add 1
+        let beforeBoundary boundary - 1
+        let afterBoundary boundary + 1
         items
             quicksort first beforeBoundary
             quicksort afterBoundary last

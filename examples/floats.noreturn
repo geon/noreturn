@@ -1,9 +1,9 @@
 # floats.noreturn: Float, a 64-bit IEEE 754 number.
 
 let x 1.5
-x mul 4.0 sub 0.5               # 5.5
+x * 4.0 - 0.5               # 5.5
 let half 1.0
-half div 2.0
+half / 2.0
 
 let line Text
 line append "x " append x append ", half " append half append ", tenth " append 0.1
@@ -13,7 +13,7 @@ frame send console line
 let n 7
 let f 0.0
 f fromInt n
-f div 2.0                       # 3.5
+f / 2.0                       # 3.5
 let whole 0
 whole fromFloat f               # 3: the fraction goes
 let line Text
@@ -38,8 +38,8 @@ let guess 1.0
 let six Range until 6
 guess fold six [ g step |
     let q 2.0
-    q div g
-    g add q mul 0.5             # (guess + 2 / guess) / 2
+    q / g
+    g + q * 0.5             # (guess + 2 / guess) / 2
 ]
 let exact 2.0
 exact sqrt
@@ -47,7 +47,7 @@ let line Text
 line append "newton " append guess append ", sqrt " append exact
 frame send console line
 let gap exact
-gap sub guess                   # one unit in the last place: rounding in the last step
+gap - guess                   # one unit in the last place: rounding in the last step
 let line Text
 line append "gap " append gap
 frame send console line
@@ -57,7 +57,7 @@ let Floats Array of Float
 let samples Floats
 samples push 0.25 push 1.75 push -3.0 push 6.02e23
 let sum 0.0
-sum fold samples [ s x | s add x ]
+sum fold samples [ s x | s + x ]
 let largest -1.0e308
 largest fold samples [ m x | frame if [ answer f | answer > f.x f.m ] [ m := x ] ]
 let line Text
@@ -68,27 +68,27 @@ let Vector Object
     field x Float
     field y Float
 Vector define scale [ v k |
-    v.x mul k
-    v.y mul k
+    v.x * k
+    v.y * k
 ]
 let v Vector
 v.x := 3.0
 v.y := 4.0
 v scale 0.5
 let norm v.x
-norm mul v.x
+norm * v.x
 let yy v.y
-yy mul v.y
-norm add yy sqrt
+yy * v.y
+norm + yy sqrt
 let line Text
 line append "v " append v append ", length " append norm
 frame send console line
 
 # IEEE 754: dividing by zero gives an infinity, and NaN equals nothing.
 let inf 1.0
-inf div 0.0
+inf / 0.0
 let nan inf
-nan sub inf
+nan - inf
 let line Text
 line append "1 / 0 = " append inf append ", inf - inf = " append nan
 frame send console line

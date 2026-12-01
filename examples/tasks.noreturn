@@ -35,7 +35,7 @@ spinner actor 0 [ n self sender |
     let line Text
     line append "spin " append n
     frame send console line
-    n add 1
+    n + 1
     frame if [ answer f | answer < f.n 5 ] [ frame send self self ]
 ]
 let late Address

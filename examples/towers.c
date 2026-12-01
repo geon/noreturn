@@ -2791,23 +2791,23 @@ static int nr_num_op(Value *self, Value a, const char *name) {
 }
 
 static void nr_b_add(Value *self, Value a) {
-    if (nr_num_op(self, a, "add")) self->as.d += a.as.d; else self->as.i += a.as.i;
+    if (nr_num_op(self, a, "+")) self->as.d += a.as.d; else self->as.i += a.as.i;
 }
 static void nr_b_sub(Value *self, Value a) {
-    if (nr_num_op(self, a, "sub")) self->as.d -= a.as.d; else self->as.i -= a.as.i;
+    if (nr_num_op(self, a, "-")) self->as.d -= a.as.d; else self->as.i -= a.as.i;
 }
 static void nr_b_mul(Value *self, Value a) {
-    if (nr_num_op(self, a, "mul")) self->as.d *= a.as.d; else self->as.i *= a.as.i;
+    if (nr_num_op(self, a, "*")) self->as.d *= a.as.d; else self->as.i *= a.as.i;
 }
 /* Float division follows IEEE 754: by zero gives an infinity or NaN. */
 static void nr_b_div(Value *self, Value a) {
-    if (nr_num_op(self, a, "div")) { self->as.d /= a.as.d; return; }
-    if (a.as.i == 0) nr_fail("div: division by zero");
+    if (nr_num_op(self, a, "/")) { self->as.d /= a.as.d; return; }
+    if (a.as.i == 0) nr_fail("/: division by zero");
     self->as.i /= a.as.i;
 }
 static void nr_b_mod(Value *self, Value a) {
-    nr_int_op(self, a, "mod");
-    if (a.as.i == 0) nr_fail("mod: division by zero");
+    nr_int_op(self, a, "%");
+    if (a.as.i == 0) nr_fail("%%: division by zero");
     self->as.i %= a.as.i;
 }
 
@@ -2876,13 +2876,13 @@ static void nr_let_new(Value *dst, NrClass *cls, const char *name) {
 
 /* ---- Bool ---- */
 
-static void nr_b_not(Value *self) { nr_expect(self, T_BOOL, "not", "receiver"); self->as.i = !self->as.i; }
+static void nr_b_not(Value *self) { nr_expect(self, T_BOOL, "!", "receiver"); self->as.i = !self->as.i; }
 static void nr_b_and(Value *self, Value a) {
-    nr_expect(self, T_BOOL, "and", "receiver"); nr_expect(&a, T_BOOL, "and", "argument");
+    nr_expect(self, T_BOOL, "&&", "receiver"); nr_expect(&a, T_BOOL, "&&", "argument");
     self->as.i = self->as.i && a.as.i;
 }
 static void nr_b_or(Value *self, Value a) {
-    nr_expect(self, T_BOOL, "or", "receiver"); nr_expect(&a, T_BOOL, "or", "argument");
+    nr_expect(self, T_BOOL, "||", "receiver"); nr_expect(&a, T_BOOL, "||", "argument");
     self->as.i = self->as.i || a.as.i;
 }
 

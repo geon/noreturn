@@ -17,8 +17,8 @@ let Board Object
 Board define placeQueen [ b c |
     let rows Range until 8
     frame for r rows [
-        let maxIndex c add r
-        let minIndex c sub r add 7
+        let maxIndex c + r
+        let minIndex c - r + 7
         frame if [ answer f | answer == f.b.freeRows.r true ] [
             frame if [ answer f | answer == f.b.freeMaxs.maxIndex true ] [
                 frame if [ answer f | answer == f.b.freeMins.minIndex true ] [
@@ -27,7 +27,7 @@ Board define placeQueen [ b c |
                     b.freeMaxs.maxIndex := false
                     b.freeMins.minIndex := false
                     frame ifElse [ answer f | answer == f.c 7 ] [ b.solved := true ] [
-                        let next c add 1
+                        let next c + 1
                         b placeQueen next
                     ]
                     frame if [ answer f | answer == f.b.solved false ] [

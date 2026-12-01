@@ -19,8 +19,10 @@ numbers
 `let` binds a local, and the chain continues on it:
 
 ```
-let last numbers.length sub 1
+let last numbers.length - 1
 ```
+
+Arithmetic and logic are messages named after their C operators: `+`, `-`, `*`, `/`, `%`, and `!`, `&&`, `||`. A chain sends them one after another, so it reads strictly left to right, with no precedence: `x + 1 * 2` adds 1, then doubles. `-` followed directly by a digit is a negative number, so subtracting needs the space: `x - 1`.
 
 ## Paths
 
@@ -29,7 +31,7 @@ let last numbers.length sub 1
 A path can be a receiver. The message changes what is inside the local, and nothing else:
 
 ```
-ps.0.x add 1        # x of the first Point in ps
+ps.0.x + 1        # x of the first Point in ps
 ps.i translate 1 2
 ```
 
@@ -80,7 +82,7 @@ Where the classes are proven, the compiler emits plain C: Int, Float and Bool ar
 
 ## Numbers
 
-`Int` is a 64-bit integer. `Float` is a 64-bit IEEE 754 number, written with a point or an exponent: `1.5`, `-0.25`, `6.02e23`. `add`, `sub`, `mul` and `div` work on both, and `<`, `>`, `<=`, `>=` compare both, but never one with the other. Since a value never changes its class, converting is a message to a value of the other class:
+`Int` is a 64-bit integer. `Float` is a 64-bit IEEE 754 number, written with a point or an exponent: `1.5`, `-0.25`, `6.02e23`. `+`, `-`, `*` and `/` work on both, and `<`, `>`, `<=`, `>=` compare both, but never one with the other. Since a value never changes its class, converting is a message to a value of the other class:
 
 ```
 let f 0.0
@@ -89,7 +91,7 @@ let whole 0
 whole fromFloat f   # f without its fraction; an error if it doesn't fit
 ```
 
-`mod` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
+`%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
 
 ## Arrays and ranges
 
@@ -98,9 +100,9 @@ An array understands `push`, `pop` (drop the last element), `put`, `swap` and `f
 To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:
 
 ```
-squares map [ n | n add 1 ]                      # change every element in place
+squares map [ n | n + 1 ]                      # change every element in place
 labels collect squares [ t n | t append n ]      # one new element per source element
-total fold squares [ sum n | sum add n ]         # the receiver takes in every element
+total fold squares [ sum n | sum + n ]         # the receiver takes in every element
 firstBig find squares [ answer n | answer > n 40 ]   # the first element answering true
 squares each [ n | frame send console n ]        # on a copy: for sending, not changing
 ```
@@ -121,7 +123,7 @@ A source is an array or a `Range`: the Ints from `from` up to, but not including
 let ten Range until 10                    # 0 to 9
 let odds Range from 1 until 10 by 2       # 1, 3, 5, 7, 9
 let disks Range from 13 until -1 by -1    # 13 down to 0
-let squares Ints collect ten [ s i | s := i mul i ]
+let squares Ints collect ten [ s i | s := i * i ]
 ```
 
 When the block is written in place and the classes are proven, these compile to C loops that call the block directly. See `examples/pipelines.noreturn`.
@@ -161,7 +163,7 @@ A program replaces a built-in class's format like any other. To write the number
 Int format [ text n |
     frame if [ answer f | answer < f.n 0 ] [ text append "minus " ]
     let magnitude n
-    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude mul -1 ]
+    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude * -1 ]
     text appendDecimal magnitude
 ]
 ```
@@ -203,7 +205,7 @@ An address is a plain value you can pass around. A new one is nowhere. `actor` m
 
 ```
 let counter Address
-counter actor 0 [ total amount sender | total add amount ]
+counter actor 0 [ total amount sender | total + amount ]
 
 frame send counter 5        # the sending frame's address goes along as sender
 frame receive reply         # suspends this frame until a message arrives

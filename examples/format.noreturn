@@ -42,7 +42,7 @@ Bool format [ text b |
 Int format [ text n |
     frame if [ answer f | answer < f.n 0 ] [ text append "minus " ]
     let magnitude n
-    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude mul -1 ]
+    frame if [ answer f | answer < f.magnitude 0 ] [ magnitude * -1 ]
     text appendDecimal magnitude
 ]
 

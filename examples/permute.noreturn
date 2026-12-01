@@ -10,9 +10,9 @@ let Permuter Object
     field v Ints
 
 Permuter define permute [ p n |
-    p.count add 1
+    p.count + 1
     frame if [ answer f | answer != f.n 0 ] [
-        let n1 n sub 1
+        let n1 n - 1
         p permute n1
         # A while, not a Range: the bounds change with every call, and a Range
         # made per call would cost an allocation in the hot path.
@@ -21,7 +21,7 @@ Permuter define permute [ p n |
             p.v swap n1 i
             p permute n1
             p.v swap n1 i
-            i sub 1
+            i - 1
         ]
     ]
 ]

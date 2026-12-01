@@ -24,7 +24,7 @@ numbers
   push 1
 
 let original numbers            # a copy; sorting numbers leaves it unchanged
-let last numbers.length sub 1
+let last numbers.length - 1
 numbers quicksort 0 last
 
 let limit 10
@@ -56,19 +56,19 @@ let seed 12345
 let random IntArray
 let count Range until 2000
 frame for k count [                 # the body runs on this frame, so it can advance seed
-    seed mul 1103515245 add 12345 mod 2147483648
-    let value seed mod 1000
+    seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
+    let value seed % 1000
     random push value
 ]
 
-let lastRandom random.length sub 1
+let lastRandom random.length - 1
 random quicksort 0 lastRandom
 
 # Check that no element is greater than the one after it: find the first that is.
 let positions Range from 1 until random.length
 let descent -1
 descent find positions [ answer position |
-    let previous position sub 1
+    let previous position - 1
     answer > random.previous random.position
 ]
 let sorted true

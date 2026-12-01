@@ -28,7 +28,7 @@ Array format [ text items |
     frame while [ answer f | answer < f.index f.items.length ] [
         frame if [ answer f | answer > f.index 0 ] [ text appendText ", " ]
         text append items.index
-        index add 1
+        index + 1
     ]
     text appendText "]"
 ]

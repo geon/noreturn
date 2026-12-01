@@ -13,30 +13,30 @@ let Ball Object
 let Balls Array of Ball
 
 # The benchmark's random numbers: the next one replaces the seed.
-Int define nextRandom [ seed | seed mul 1309 add 13849 mod 65536 ]
+Int define nextRandom [ seed | seed * 1309 + 13849 % 65536 ]
 
 Ball define bounce [ b |
     b.bounced := false
-    b.x add b.xVel
-    b.y add b.yVel
+    b.x + b.xVel
+    b.y + b.yVel
     frame if [ answer f | answer > f.b.x 500 ] [
         b.x := 500
-        frame if [ answer f | answer > f.b.xVel 0 ] [ b.xVel mul -1 ]
+        frame if [ answer f | answer > f.b.xVel 0 ] [ b.xVel * -1 ]
         b.bounced := true
     ]
     frame if [ answer f | answer < f.b.x 0 ] [
         b.x := 0
-        frame if [ answer f | answer < f.b.xVel 0 ] [ b.xVel mul -1 ]
+        frame if [ answer f | answer < f.b.xVel 0 ] [ b.xVel * -1 ]
         b.bounced := true
     ]
     frame if [ answer f | answer > f.b.y 500 ] [
         b.y := 500
-        frame if [ answer f | answer > f.b.yVel 0 ] [ b.yVel mul -1 ]
+        frame if [ answer f | answer > f.b.yVel 0 ] [ b.yVel * -1 ]
         b.bounced := true
     ]
     frame if [ answer f | answer < f.b.y 0 ] [
         b.y := 0
-        frame if [ answer f | answer < f.b.yVel 0 ] [ b.yVel mul -1 ]
+        frame if [ answer f | answer < f.b.yVel 0 ] [ b.yVel * -1 ]
         b.bounced := true
     ]
 ]
@@ -52,20 +52,20 @@ frame for run runs [
     frame for k hundred [
         let ball Ball
         seed nextRandom
-        ball.x := seed mod 500
+        ball.x := seed % 500
         seed nextRandom
-        ball.y := seed mod 500
+        ball.y := seed % 500
         seed nextRandom
-        ball.xVel := seed mod 300 sub 150
+        ball.xVel := seed % 300 - 150
         seed nextRandom
-        ball.yVel := seed mod 300 sub 150
+        ball.yVel := seed % 300 - 150
         balls push ball
     ]
     let bounces 0
     frame for step fifty [
         frame for k hundred [
             balls.k bounce
-            frame if [ answer f | answer == f.balls.k.bounced true ] [ bounces add 1 ]
+            frame if [ answer f | answer == f.balls.k.bounced true ] [ bounces + 1 ]
         ]
     ]
     frame if [ answer f | answer != f.bounces 1331 ] [ allCorrect := false ]

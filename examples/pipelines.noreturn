@@ -16,7 +16,7 @@ let Point Object
 let Points Array of Point
 
 let ten Range until 10                      # 0 to 9
-let squares Ints collect ten [ s i | s := i mul i ]
+let squares Ints collect ten [ s i | s := i * i ]
 let line Text
 line append "squares " append squares
 frame send console line
@@ -26,14 +26,14 @@ let limit 50
 let small Ints
     collect squares [ n s | n := s ]
     filter [ keep n | keep < n limit ]
-    map [ n | n add 1000 ]
+    map [ n | n + 1000 ]
 let line Text
 line append "small squares, plus 1000 " append small
 frame send console line
 
 # fold: the receiver takes in each element. A sum, a maximum, a Text.
 let sum 0
-sum fold squares [ total s | total add s ]
+sum fold squares [ total s | total + s ]
 let largest 0
 largest fold squares [ m s | frame if [ answer f | answer > f.s f.m ] [ m := s ] ]
 let line Text
@@ -56,11 +56,11 @@ frame send console joined
 # Records: build them, change them in place, read a field out of each.
 let diagonal Points collect ten [ p i |
     p.x := i
-    p.y := i mul 2
+    p.y := i * 2
 ]
 diagonal
     filter [ keep p | keep < p.x 4 ]
-    map [ p | p.y add 100 ]
+    map [ p | p.y + 100 ]
 let ys Ints collect diagonal [ y p | y := p.y ]
 let line Text
 line append "diagonal " append diagonal append ", ys " append ys
@@ -86,7 +86,7 @@ line append "odds " append oddList append ", countdown " append downList
 frame send console line
 let teens Range from 13 until 20
 let count 0
-count fold teens [ c i | c add 1 ]
+count fold teens [ c i | c + 1 ]
 let nothing Range from 5 until 5
 let none Ints collect nothing [ n i | n := i ]
 let line Text

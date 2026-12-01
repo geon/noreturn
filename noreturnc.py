@@ -47,12 +47,12 @@ sys.modules.setdefault("noreturnc", sys.modules[__name__])
 # Builtin messages and their arity. Implemented in noreturn_runtime.c as nr_b_<name>.
 BUILTINS = {
     ":=": 1,  # replace the value, keeping its class
-    "add": 1, "sub": 1, "mul": 1, "div": 1, "mod": 1,  # add sub mul div: Ints or Floats
+    "+": 1, "-": 1, "*": 1, "/": 1, "%": 1,  # + - * /: Ints or Floats; %: Ints
     "sqrt": 0, "floor": 0, "ceil": 0, "round": 0, "truncate": 0,  # Float
     "fromInt": 1,    # float fromInt n: the Float closest to n
     "fromFloat": 1,  # n fromFloat f: f without its fraction
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
-    "not": 0, "and": 1, "or": 1,
+    "!": 0, "&&": 1, "||": 1,
     "push": 1, "pop": 0, "put": 2, "swap": 2, "filter": 1,  # pop: drop the last element
     # Stepping through a source, an array or a Range:
     "each": 1,     # source each [ element | ... ]: on a copy of each element
@@ -79,9 +79,12 @@ FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receiv
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "String", "Array", "Text", "Address", "Range",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
-# Operator messages and the C names of their builtins.
+# Comparisons: messages to an answer, and the C names of their builtins.
 OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
-C_NAMES = dict(OPS, **{":=": "assign"})
+# Arithmetic and logic: the C operator each message is.
+ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod"}
+LOGIC = {"!": "not", "&&": "and", "||": "or"}
+C_NAMES = dict(OPS, **ARITH, **LOGIC, **{":=": "assign"})
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format")
 RESERVED = {"let", "frame", "define", "length", "console", "network", "import", "as"} | set(LITERALS)
@@ -136,7 +139,7 @@ def lex(src, file=None):
             if first:
                 indent = col
             two = line[i:i + 2]
-            if two in OPS or two == ":=":
+            if two in OPS or two in (":=", "&&", "||"):
                 kind, val = "op", two
                 i += 2
             elif c in OPS:
@@ -170,6 +173,9 @@ def lex(src, file=None):
                 else:
                     kind, val = "int", int(text)
                 i += len(text)
+            elif c in "+-*/%!":  # after numbers: -1 is a number, - 1 is a message
+                kind, val = "op", c
+                i += 1
             elif c.isalpha() or c == "_":
                 m = NAME_RE.match(line, i)
                 text = m.group()
@@ -397,6 +403,9 @@ class Parser:
         msgs = []
         while self.continues(self.peek(), base):
             t = self.next()
+            if t.kind in ("int", "float") and t.val < 0:
+                raise CompileError(t.line, f"expected a message, got the number {t.val}; "
+                                           f"to subtract, write - {-t.val}")
             if t.kind not in ("name", "op"):
                 raise CompileError(t.line, f"expected a message, got {t.val!r}")
             if target[0] == "frame":
@@ -1060,17 +1069,15 @@ class Frame:
         if m.name in ("each", "map", "collect", "fold", "find") and self.gen_loop(target, m, ttype):
             return True
         x = lvalue(target)
-        if ttype == "Int" and m.name in ("add", "sub", "mul"):
+        if ttype == "Int" and m.name in ("+", "-", "*"):
             f = self.fast(m.args[0])
             if f and f[0] == "Int":
-                op = {"add": "+", "sub": "-", "mul": "*"}[m.name]
-                self.emit(f"{x}.as.i {op}= {f[1]}.as.i;")
+                self.emit(f"{x}.as.i {m.name}= {f[1]}.as.i;")
                 return True
-        if ttype == "Float" and m.name in ("add", "sub", "mul", "div"):
+        if ttype == "Float" and m.name in ("+", "-", "*", "/"):
             f = self.fast(m.args[0])
             if f and f[0] == "Float":
-                op = {"add": "+", "sub": "-", "mul": "*", "div": "/"}[m.name]
-                self.emit(f"{x}.as.d {op}= {f[1]}.as.d;")
+                self.emit(f"{x}.as.d {m.name}= {f[1]}.as.d;")
                 return True
         if m.name in RANGE_FIELDS and ttype and self.comp.checker.classes.inherits(ttype, "Range"):
             f = self.fast(m.args[0])

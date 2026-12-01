@@ -12,22 +12,22 @@ let Towers Object
     field valid Bool        # no disk was ever put on a smaller one
 
 Towers define moveTopDisk [ t from to |
-    let top t.piles.from.length sub 1
+    let top t.piles.from.length - 1
     let disk t.piles.from.top
     t.piles.from pop
-    let below t.piles.to.length sub 1
+    let below t.piles.to.length - 1
     frame if [ answer f | answer >= f.below 0 ] [
         frame if [ answer f | answer >= f.disk f.t.piles.to.below ] [ t.valid := false ]
     ]
     t.piles.to push disk
-    t.moves add 1
+    t.moves + 1
 ]
 
 Towers define moveDisks [ t disks from to |
     frame ifElse [ answer f | answer == f.disks 1 ] [ t moveTopDisk from to ] [
         let other 3
-        other sub from sub to
-        let fewer disks sub 1
+        other - from - to
+        let fewer disks - 1
         t moveDisks fewer from other
         t moveTopDisk from to
         t moveDisks fewer other to

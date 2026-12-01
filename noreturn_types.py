@@ -456,16 +456,16 @@ class Checker:
         if name == ":=":
             if not self.same(t, args[0]):
                 raise CompileError(line, f":=: this is {name_of(t)}, cannot hold {name_of(args[0])}")
-        elif name in ("add", "sub", "mul", "div"):
+        elif name in ("+", "-", "*", "/"):
             # Ints or Floats, never mixed: convert with fromInt and fromFloat.
             if t == "Float":
                 self.expect("Float", args[0], line, name)
             else:
                 self.expect("Int", t, line, f"{name} receiver (an Int or a Float)")
                 self.expect("Int", args[0], line, name)
-        elif name == "mod":
-            self.expect("Int", t, line, "mod receiver")
-            self.expect("Int", args[0], line, "mod")
+        elif name == "%":
+            self.expect("Int", t, line, "% receiver")
+            self.expect("Int", args[0], line, "%")
         elif name in ("sqrt", "floor", "ceil", "round", "truncate"):
             self.expect("Float", t, line, f"{name} receiver")
         elif name == "fromInt":
@@ -487,9 +487,9 @@ class Checker:
                 else:
                     self.expect("Int", a, line, name)
                     self.expect("Int", b, line, name)
-        elif name == "not":
-            self.expect("Bool", t, line, "not")
-        elif name in ("and", "or"):
+        elif name == "!":
+            self.expect("Bool", t, line, "!")
+        elif name in ("&&", "||"):
             self.expect("Bool", t, line, name)
             self.expect("Bool", args[0], line, name)
         elif name == "actor":

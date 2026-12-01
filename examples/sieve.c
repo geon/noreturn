@@ -2036,8 +2036,8 @@ SOFTWARE.
 
 /* noreturn runtime. Inlined verbatim into every compiled program.
  *
- * Every value is a tagged Value. Heap values (Array, Text, Function,
- * Frame) are reference counted. Arrays and texts are copy-on-write:
+ * Every value is a tagged Value. Heap values (Array, Record, Text, Function,
+ * Frame) are reference counted. Arrays, records and texts are copy-on-write:
  * copying a Value only bumps the count, and the first mutation of a shared
  * value clones it. So everything behaves as if passed by value.
  *
@@ -2064,10 +2064,10 @@ SOFTWARE.
 
 typedef enum {
     T_NIL, T_INT, T_BOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
-    NR_NTAGS
+    T_RECORD, NR_NTAGS
 } Tag;
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address"};
+    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address", "Record"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -2081,6 +2081,7 @@ typedef struct NrClass NrClass;
 /* An array knows its class; the class says which elements it holds. */
 typedef struct { long rc; long len, cap; NrClass *cls; Value *data; } Arr;
 typedef struct { long rc; long len, cap; char *data; } Txt;
+typedef struct Rec Rec;
 /* A block with parameters. recv is the first parameter, args the rest. */
 typedef void (*NrFn)(Value *recv, Value *args, Env *env);
 
@@ -2090,6 +2091,7 @@ struct Value {
         int64_t i;
         const char *s;
         Arr *a;
+        Rec *r;
         Txt *t;
         struct { void *label; void *frame; } b;      /* block without parameters: runs on its frame */
         struct { NrFn fn; Env *env; int nparams; } f; /* block with parameters */
@@ -2097,13 +2099,18 @@ struct Value {
     } as;
 };
 
+/* An object with fields: its class says which. Inherited fields come first. */
+struct Rec { long rc; NrClass *cls; Value f[]; };
+
 /* ---- classes ----
  * Classes are objects: a name, a parent, a method table, a prototype, and for
  * arrays the class of their elements. A class used as a value is a copy of its
  * prototype. A class without one (Object, Array) is abstract: it has no
  * instance to copy. Capitalized names are classes; the program creates its own
  * at the top level by copying Array: `let IntArray Array of Int`. `of` gives
- * the copy an element class and an empty array as its prototype. */
+ * the copy an element class and an empty array as its prototype. Copying
+ * Object makes a class of records: `let Point Object field x Int field y Int`.
+ * Its prototype holds each field's prototype. */
 
 typedef struct NrMethod NrMethod;
 struct NrClass {
@@ -2114,6 +2121,9 @@ struct NrClass {
     NrMethod *methods;
     int scalar_elems; /* the elements are Ints, Bools or Addresses: no reference counting */
     Value *prototype; /* what a class used as a value copies; NULL for an abstract class */
+    int nfields;      /* records: inherited fields first */
+    int *field_names; /* interned name ids */
+    NrClass **field_classes;
 };
 
 /* The built-in prototypes. The empty Text keeps one reference forever, so
@@ -2144,9 +2154,11 @@ static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
     &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_string, &nr_cls_array, &nr_cls_text,
-    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address};
+    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object};
 
-static NrClass *nr_class_of(Value v) { return v.tag == T_ARRAY ? v.as.a->cls : nr_tag_class[v.tag]; }
+static NrClass *nr_class_of(Value v) {
+    return v.tag == T_ARRAY ? v.as.a->cls : v.tag == T_RECORD ? v.as.r->cls : nr_tag_class[v.tag];
+}
 static const char *nr_type_name(Value v) { return nr_class_of(v)->name; }
 
 static int nr_inherits(const NrClass *c, const NrClass *base) {
@@ -2215,6 +2227,7 @@ static Value nr_new_text(void) {
 
 static Value nr_retain(Value v) {
     if (v.tag == T_ARRAY) v.as.a->rc++;
+    else if (v.tag == T_RECORD) v.as.r->rc++;
     else if (v.tag == T_TEXT) v.as.t->rc++;
     else if (v.tag == T_FUNCTION && v.as.f.env) v.as.f.env->rc++;
     else if (v.tag == T_FRAME) v.as.snap->rc++;
@@ -2222,7 +2235,7 @@ static Value nr_retain(Value v) {
 }
 
 /* Values that own heap memory. Everything else needs no reference counting. */
-#define NR_HEAP_TAGS ((1u << T_ARRAY) | (1u << T_TEXT) | (1u << T_FUNCTION) | (1u << T_FRAME))
+#define NR_HEAP_TAGS ((1u << T_ARRAY) | (1u << T_RECORD) | (1u << T_TEXT) | (1u << T_FUNCTION) | (1u << T_FRAME))
 
 static void nr_release_heap(Value v);
 
@@ -2238,6 +2251,12 @@ static void nr_release_heap(Value v) {
                 for (long k = 0; k < v.as.a->len; k++) nr_release(v.as.a->data[k]);
             free(v.as.a->data);
             free(v.as.a);
+        }
+    } else if (v.tag == T_RECORD) {
+        Rec *r = v.as.r;
+        if (--r->rc == 0) {
+            for (int k = 0; k < r->cls->nfields; k++) nr_release(r->f[k]);
+            free(r);
         }
     } else if (v.tag == T_TEXT) {
         if (--v.as.t->rc == 0) { free(v.as.t->data); free(v.as.t); }
@@ -2327,22 +2346,94 @@ static void nr_txt_unique(Value *self) {
     self->as.t = c;
 }
 
+static void nr_rec_clone(Value *self) {
+    Rec *r = self->as.r;
+    int n = r->cls->nfields;
+    Rec *c = nr_alloc(sizeof *c + sizeof(Value) * (size_t)n);
+    c->rc = 1; c->cls = r->cls;
+    for (int k = 0; k < n; k++) c->f[k] = nr_retain(r->f[k]);
+    r->rc--;
+    self->as.r = c;
+}
+
+static inline void nr_rec_unique(Value *self) {
+    if (self->as.r->rc != 1) nr_rec_clone(self);
+}
+
 /* ---- classes and methods ---- */
 
 struct NrMethod { int name; Value fn; struct NrMethod *next; };
 
-/* `let IntArray Array`: a new class whose parent is Array. */
+static void nr_record_prototype(NrClass *cls);
+
+/* `let IntArray Array`: a new class whose parent is Array.
+ * `let Point Object`: a new class of records, with no fields yet. A copy of a
+ * record class has its parent's fields, and may add more. */
 static NrClass *nr_subclass(const char *name, NrClass *parent) {
-    if (!nr_inherits(parent, nrc_Array)) nr_fail("let %s: only Array can be copied into a new class", name);
+    int record = parent == nrc_Object || parent->tag == T_RECORD;
+    if (!record && !nr_inherits(parent, nrc_Array))
+        nr_fail("let %s: only Object, Array and their copies can be copied into a new class", name);
     NrClass *c = nr_alloc(sizeof *c);
-    c->name = name; c->parent = parent; c->tag = parent->tag; c->elem = parent->elem; c->methods = NULL;
+    memset(c, 0, sizeof *c);
+    c->name = name; c->parent = parent; c->tag = record ? T_RECORD : parent->tag; c->elem = parent->elem;
     c->scalar_elems = parent->scalar_elems;
-    c->prototype = NULL;
-    if (parent->prototype) {  /* a copy of a concrete array class: its own empty array */
+    if (record) {
+        c->nfields = parent->nfields;
+        c->field_names = nr_alloc(sizeof(int) * (size_t)c->nfields);
+        c->field_classes = nr_alloc(sizeof(NrClass *) * (size_t)c->nfields);
+        for (int k = 0; k < c->nfields; k++) {
+            c->field_names[k] = parent->field_names[k];
+            c->field_classes[k] = parent->field_classes[k];
+        }
+        nr_record_prototype(c);
+    } else if (parent->prototype) {  /* a copy of a concrete array class: its own empty array */
         c->prototype = nr_alloc(sizeof *c->prototype);
         *c->prototype = nr_new_array(c);
     }
     return c;
+}
+
+/* A record class's prototype: each field holds its class's prototype. If one
+ * of them has none, neither has the record: the class is abstract. */
+static void nr_record_prototype(NrClass *cls) {
+    for (int k = 0; k < cls->nfields; k++)
+        if (!cls->field_classes[k]->prototype) return;
+    Rec *r = nr_alloc(sizeof *r + sizeof(Value) * (size_t)cls->nfields);
+    r->rc = 1; r->cls = cls;
+    for (int k = 0; k < cls->nfields; k++) r->f[k] = nr_retain(*cls->field_classes[k]->prototype);
+    cls->prototype = nr_alloc(sizeof *cls->prototype);
+    cls->prototype->tag = T_RECORD;
+    cls->prototype->as.r = r;
+}
+
+/* `Point field x Int`: records of the class get one more field. */
+static void nr_add_field(NrClass *cls, int name, NrClass *fcls) {
+    if (cls->tag != T_RECORD) nr_fail("field: only a copy of Object can get fields");
+    for (int k = 0; k < cls->nfields; k++)
+        if (cls->field_names[k] == name) nr_fail("field: %s already has '%s'", cls->name, nr_names[name]);
+    /* Fields are added only where the class is created, so the prototype is its
+     * only instance. Drop it while its field count still matches the class. */
+    if (cls->prototype) {
+        nr_release(*cls->prototype);
+        free(cls->prototype);
+        cls->prototype = NULL;
+    }
+    int n = cls->nfields + 1;
+    cls->field_names = realloc(cls->field_names, sizeof(int) * (size_t)n);
+    cls->field_classes = realloc(cls->field_classes, sizeof(NrClass *) * (size_t)n);
+    if (!cls->field_names || !cls->field_classes) nr_fail("out of memory");
+    cls->field_names[n - 1] = name;
+    cls->field_classes[n - 1] = fcls;
+    cls->nfields = n;
+    nr_record_prototype(cls);
+}
+
+/* The slot of a field, by name. */
+static int nr_field_slot(const NrClass *cls, int name) {
+    for (int k = 0; k < cls->nfields; k++)
+        if (cls->field_names[k] == name) return k;
+    nr_fail("path: %s has no field '%s'", cls->name, nr_names[name]);
+    return -1;
 }
 
 /* `IntArray of Int`: the class's arrays hold only Ints. */
@@ -2393,9 +2484,10 @@ static void *nr_block_label(Value v, void *frame) {
 }
 
 static void nr_b_put(Value *self, Value i, Value v);
+static void nr_bounds(int64_t i, long len);
 
 /* ---- paths ----
- * root.a.b... Each step reads a field of a Frame, or an element of an Array.
+ * root.a.b... Each step reads a field of a Frame or a record, or an element of an Array.
  * An element index that is a name is looked up in the current scope: the
  * running frame at first, and the Frame value once the path has entered one.
  * So f.items.index means "items.index, read inside f". */
@@ -2437,6 +2529,9 @@ static Value nr_path_get(NrSlot *slots, int nslots, Value root, const NrSeg *seg
         } else if (cur.tag == T_ARRAY) {
             if (!s->is_int && s->v == NR_ID_LENGTH) cur = nr_int(cur.as.a->len);
             else cur = cur.as.a->data[nr_index_of(slots, nslots, snap, s, cur.as.a)];
+        } else if (cur.tag == T_RECORD) {
+            if (s->is_int) nr_fail("path: a record has no field %lld", (long long)s->v);
+            cur = cur.as.r->f[nr_field_slot(cur.as.r->cls, (int)s->v)];
         } else {
             nr_fail("path: cannot step into %s", nr_tag_names[cur.tag]);
         }
@@ -2455,20 +2550,39 @@ static Value nr_path1(NrSlot *slots, int nslots, Value root, const NrSeg *seg, V
     return nr_path_get(slots, nslots, root, seg, 1);
 }
 
-/* items.index as a receiver: the element was mutated as a copy; write it back. */
-static void nr_path_set(NrSlot *slots, int nslots, Value *root, const NrSeg *seg, Value v) {
-    nr_expect(root, T_ARRAY, "path", "base");
-    int64_t i = nr_index_of(slots, nslots, NULL, seg, root->as.a);
-    nr_b_put(root, nr_int(i), v);
+/* A path as a receiver: ps.0.x add 1 changes the x inside ps, in place.
+ * Every container on the way down is made unique first (a single test when
+ * nothing is shared), so the change reaches no other copy. The pointer stays
+ * valid while the message runs: it can change only its receiver. */
+
+/* One step into an array, for a receiver. The index is checked first. */
+static inline Value *nr_elem_ref(Value *arr, int64_t i) {
+    if ((uint64_t)i >= (uint64_t)arr->as.a->len) nr_bounds(i, arr->as.a->len);
+    nr_arr_unique(arr);
+    return &arr->as.a->data[i];
 }
 
-/* nr_path_set with the index already resolved by the compiler. */
-static void nr_path_set1(NrSlot *slots, int nslots, Value *root, const NrSeg *seg, Value idx, Value v) {
-    if (root->tag == T_ARRAY && idx.tag == T_INT && idx.as.i >= 0 && idx.as.i < root->as.a->len) {
-        nr_b_put(root, idx, v);
-        return;
+/* One step into a record, for a receiver. */
+static inline Value *nr_field_ref(Value *rec, int slot) {
+    nr_rec_unique(rec);
+    return &rec->as.r->f[slot];
+}
+
+static Value *nr_path_ref(NrSlot *slots, int nslots, Value *root, const NrSeg *segs, int n) {
+    Value *cur = root;
+    for (int k = 0; k < n; k++) {
+        const NrSeg *s = &segs[k];
+        if (cur->tag == T_ARRAY) {
+            if (!s->is_int && s->v == NR_ID_LENGTH) nr_fail("path: a length cannot be changed");
+            cur = nr_elem_ref(cur, nr_index_of(slots, nslots, NULL, s, cur->as.a));
+        } else if (cur->tag == T_RECORD) {
+            if (s->is_int) nr_fail("path: a record has no field %lld", (long long)s->v);
+            cur = nr_field_ref(cur, nr_field_slot(cur->as.r->cls, (int)s->v));
+        } else {
+            nr_fail("path: cannot step into %s", nr_type_name(*cur));
+        }
     }
-    nr_path_set(slots, nslots, root, seg, v);
+    return cur;
 }
 
 /* ---- typed code ----
@@ -2482,12 +2596,6 @@ static void nr_bounds(int64_t i, long len) {
 static inline Value nr_get_fast(Value arr, int64_t i) {
     if ((uint64_t)i >= (uint64_t)arr.as.a->len) nr_bounds(i, arr.as.a->len);
     return arr.as.a->data[i];
-}
-
-static inline void nr_put_fast(Value *arr, int64_t i, Value v) {
-    if ((uint64_t)i >= (uint64_t)arr->as.a->len) nr_bounds(i, arr->as.a->len);
-    nr_arr_unique(arr);
-    arr->as.a->data[i] = v; /* scalar elements: nothing to release */
 }
 
 /* push, where the compiler proved the element's class: no class check. */
@@ -2548,10 +2656,47 @@ static void nr_expect_unset(const Value *self, const char *op) {
     if (self->as.i != NR_UNSET) nr_fail("'%s': this answer is already set", op);
 }
 
+/* == on values: records, arrays and texts compare what they hold. */
+static int nr_equal(Value a, Value b, const char *op) {
+    if (nr_class_of(a) != nr_class_of(b))
+        nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
+    switch (a.tag) {
+    case T_NIL: return 1;
+    case T_INT: case T_BOOL: case T_ADDRESS: return a.as.i == b.as.i;
+    case T_STRING: return strcmp(a.as.s, b.as.s) == 0;
+    case T_TEXT:
+        return a.as.t == b.as.t || (a.as.t->len == b.as.t->len
+                                    && (a.as.t->len == 0 || memcmp(a.as.t->data, b.as.t->data, (size_t)a.as.t->len) == 0));
+    case T_ARRAY:
+        if (a.as.a == b.as.a) return 1;
+        if (a.as.a->len != b.as.a->len) return 0;
+        for (long k = 0; k < a.as.a->len; k++) {
+            Value x = a.as.a->data[k], y = b.as.a->data[k];
+            if (nr_class_of(x) != nr_class_of(y) || !nr_equal(x, y, op)) return 0;
+        }
+        return 1;
+    case T_RECORD:
+        if (a.as.r == b.as.r) return 1;
+        for (int k = 0; k < a.as.r->cls->nfields; k++) {
+            Value x = a.as.r->f[k], y = b.as.r->f[k];
+            if (nr_class_of(x) != nr_class_of(y) || !nr_equal(x, y, op)) return 0;
+        }
+        return 1;
+    default:
+        nr_fail("'%s': cannot compare %s values", op, nr_type_name(a));
+        return 0;
+    }
+}
+
 static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) {
     nr_expect_unset(self, op);
     int ordered = kind < 4;
-    if (a.tag != b.tag || (a.tag != T_INT && (ordered || (a.tag != T_BOOL && a.tag != T_ADDRESS))))
+    if (!ordered) {
+        int eq = nr_equal(a, b, op);
+        *self = nr_bool(kind == 4 ? eq : !eq);
+        return;
+    }
+    if (a.tag != T_INT || b.tag != T_INT)
         nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
     int64_t x = a.as.i, y = b.as.i;
     int r;
@@ -2559,9 +2704,7 @@ static void nr_compare(Value *self, Value a, Value b, const char *op, int kind) 
     case 0: r = x < y; break;
     case 1: r = x > y; break;
     case 2: r = x <= y; break;
-    case 3: r = x >= y; break;
-    case 4: r = x == y; break;
-    default: r = x != y; break;
+    default: r = x >= y; break;
     }
     *self = nr_bool(r);
 }
@@ -2750,6 +2893,17 @@ static void nr_b_append(Value *self, Value v) {
             nr_b_append(self, v.as.a->data[k]);
         }
         nr_txt_append(self, "]", 1);
+        break;
+    case T_RECORD:
+        nr_txt_append(self, "{", 1);
+        for (int k = 0; k < v.as.r->cls->nfields; k++) {
+            const char *name = nr_names[v.as.r->cls->field_names[k]];
+            if (k) nr_txt_append(self, ", ", 2);
+            nr_txt_append(self, name, strlen(name));
+            nr_txt_append(self, ": ", 2);
+            nr_b_append(self, v.as.r->f[k]);
+        }
+        nr_txt_append(self, "}", 1);
         break;
     case T_ADDRESS:
         if (v.as.i < 0) snprintf(buf, sizeof buf, "nowhere");
@@ -3219,9 +3373,9 @@ static void fn1(Value *recv, Value *args, Env *env) {
     v_index = v_multiple;
     v_index.as.i -= nr_int(1LL).as.i;
     /* line 19 */
-    { Value pe = nr_get_fast(v_flags, v_index.as.i);
-    pe = nr_bool(0);
-      nr_put_fast(&v_flags, v_index.as.i, pe); }
+    { Value *pe = &v_flags; pe = nr_elem_ref(pe, v_index.as.i);
+    (*pe) = nr_bool(0);
+    }
     /* line 20 */
     v_multiple.as.i += v_number.as.i;
     }

@@ -1,0 +1,103 @@
+# records.noreturn: classes with fields, made by copying Object.
+
+let Point Object
+    field x Int
+    field y Int
+
+let Point3 Point field z Int       # x and y from Point, then z
+
+let Points Array of Point
+
+let Line Object
+    field start Point
+    field end Point
+    field label Text
+
+Point define translate [ p dx dy |
+    p.x add dx
+    p.y add dy
+]
+
+# ---- a record is a value ----
+
+let p Point                         # a copy of the prototype: x 0, y 0
+p.x := 3
+p.y add 4
+let q p                             # a copy
+q translate 10 10
+
+let line Text
+line append "p " append p append ", q " append q
+frame send console line
+
+let r Point3
+r.z := 7
+r translate 1 1                     # Point3 understands what Point does
+let line Text
+line append "r " append r
+frame send console line
+
+# ---- paths change what is inside, in place ----
+
+let ps Points
+ps push p push q
+let saved ps                        # shares ps until one of them changes
+ps.0.x add 100
+ps.1 translate -10 -10
+let i 1
+ps.i.y mul 2
+
+let line Text
+line append "ps    " append ps
+frame send console line
+let line Text
+line append "saved " append saved
+frame send console line
+
+let l Line
+l.label append "diagonal"
+l.end.x := 5
+l.end.y := 5
+let line Text
+line append "l " append l append ", end.x " append l.end.x
+frame send console line
+
+# ---- equality compares the fields ----
+
+let a Point
+a.x := 13
+a.y := 14
+let same false
+frame if [ answer f | answer == f.a f.q ] [ same := true ]
+let line Text
+line append "a == q: " append same
+frame send console line
+
+frame if [ answer f | answer == f.ps.1 f.p ] [ frame send console "ps.1 == p" ]
+
+# ---- records in dynamic places ----
+
+let Things Array of Object
+let things Things
+things push p push 5
+things.0.x add 1                    # checked at runtime
+let isPoint false
+frame if [ answer f | answer is f.things.0 Point ] [ isPoint := true ]
+let line Text
+line append "things " append things append ", things.0 is Point: " append isPoint
+frame send console line
+
+# an actor whose state is a record
+let Tally Object
+    field count Int
+    field sum Int
+let tally Address
+tally actor Tally [ t amount sender |
+    t.count add 1
+    t.sum add amount
+    let line Text
+    line append "tally " append t
+    frame send console line
+]
+frame send tally 5
+frame send tally 7

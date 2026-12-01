@@ -8,6 +8,7 @@ See README.md for the language. In short:
 
     receiver message arg arg message arg      only the receiver is mutated
     let name value message arg                 bind a local, then send it messages
+    let Point Object field x Int field y Int   a class of records, with typed fields
     Array define name [ items a b | ... ]      a method is a block; 1st param is the receiver
     frame while [ answer f | answer < f.index f.last ] [ ... ]
         a condition is a block: its receiver is a fresh UninitializedBool,
@@ -45,6 +46,7 @@ BUILTINS = {
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receive": 1}
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
+#   let Point Object field x Int field y Int
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Bool", "String", "Array", "Text", "Address",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
@@ -202,7 +204,7 @@ class Parser:
                 j += 1
             if toks[j].kind != "|" or not params:
                 raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
-            if name.val in RESERVED or name.val in FRAME_MESSAGES:
+            if name.val in RESERVED or name.val in FRAME_MESSAGES or name.val in ("of", "field"):
                 raise CompileError(t.line, f"'{name.val}' is reserved")
             if name.val in BUILTINS:
                 raise CompileError(t.line, f"'{name.val}' is a builtin message")
@@ -244,8 +246,8 @@ class Parser:
         let = None
         if start.kind == "path":
             target = ("path",) + start.val
-            if len(start.val[1]) != 1 or start.val[1][0] == "length":
-                raise CompileError(start.line, "only an array element (items.index) can be a receiver")
+            if "length" in start.val[1]:
+                raise CompileError(start.line, "a length cannot be a receiver")
         elif start.kind != "name":
             raise CompileError(start.line, f"a statement must start with a name, got {start.val!r}")
         elif start.val == "let":
@@ -292,14 +294,22 @@ class Parser:
                 if t.val == "of":
                     msgs.append(Msg("of", [self.class_arg(self.parse_arg(base, "of"), t.line)], t.line))
                     continue
+                if t.val == "field":
+                    name = self.next()
+                    if not self.continues(name, base) or name.kind != "name":
+                        raise CompileError(t.line, "expected: field name Class")
+                    self.local_name(name)
+                    msgs.append(Msg("field", [Arg("symbol", name.val, name.line),
+                                              self.class_arg(self.parse_arg(base, "field"), t.line)], t.line))
+                    continue
                 if t.val != "define":
-                    raise CompileError(t.line, f"a class only understands define and of, not '{t.val}'")
+                    raise CompileError(t.line, f"a class only understands define, of and field, not '{t.val}'")
                 sym = self.next()
                 if sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
                 msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
             else:
-                if t.val in FRAME_MESSAGES or t.val in ("define", "of"):
+                if t.val in FRAME_MESSAGES or t.val in ("define", "of", "field"):
                     raise CompileError(t.line, f"'{t.val}' is not a message for values")
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
@@ -498,18 +508,63 @@ class Frame:
             if t in SCALARS and self.resolve(a.val, a.line, soft=True):
                 return t, self.val(a.val, a.line)
             return None
-        if a.kind == "path" and len(a.val[1]) == 1:
-            root, (g,) = a.val
-            t = self.stype(root)
-            if not self.scalar_array(t) or not self.resolve(root, a.line, soft=True):
-                return None
-            arr = self.val(root, a.line)
-            if g == "length":
-                return "Int", f"nr_int({arr}.as.a->len)"
-            idx = self.static_index(g)
-            if idx:
-                return self.comp.checker.classes.element(t), f"nr_get_fast({arr}, {idx})"
+        if a.kind == "path":
+            p = self.static_path(a.val[0], a.val[1], a.line)
+            if p and p[0] in SCALARS:
+                return p
         return None
+
+    def static_path(self, root, segs, line):
+        """(class, C expression) reading a path whose every step the checker proved:
+        an array element at an Int index, an array's length, or a record field.
+        The Value is borrowed: retain it to keep it. None if any step is dynamic."""
+        classes = self.comp.checker.classes
+        t = self.stype(root)
+        if t is None or not self.resolve(root, line, soft=True):
+            return None
+        expr = self.val(root, line)
+        for k, g in enumerate(segs):
+            if k and t == "Object":
+                return None
+            if classes.is_array(t):
+                if g == "length":
+                    return ("Int", f"nr_int({expr}.as.a->len)") if k == len(segs) - 1 else None
+                idx = self.static_index(g)
+                if not idx:
+                    return None
+                expr, t = f"nr_get_fast({expr}, {idx})", classes.element(t)
+            elif classes.is_record(t):
+                slot, t = classes.field(t, g)
+                expr = f"{expr}.as.r->f[{slot}]"
+            else:
+                return None
+        return t, expr
+
+    def static_ref(self, root, segs, line):
+        """(class or None, C statements) setting `Value *pe` to the place a path names,
+        made unique all the way down: the receiver of a path statement. Uses the
+        steps the checker proved, or the general walk if one is dynamic."""
+        classes = self.comp.checker.classes
+        t = self.stype(root)
+        code = [f"Value *pe = {self.ptr(root, line)};"]
+        for k, g in enumerate(segs):
+            if t is None or (k and t == "Object"):
+                break
+            if classes.is_array(t):
+                idx = self.static_index(g)
+                if not idx:
+                    break
+                code.append(f"pe = nr_elem_ref(pe, {idx});")
+                t = classes.element(t)
+            elif classes.is_record(t):
+                slot, t = classes.field(t, g)
+                code.append(f"pe = nr_field_ref(pe, {slot});")
+            else:
+                break
+        else:
+            return (t if t != "Object" else None), " ".join(code)
+        return None, (f"Value *pe = nr_path_ref(slots, nslots, {self.ptr(root, line)},"
+                      f" {self.segs(segs, line)}, {len(segs)});")
 
     def inline_condition(self, a):
         """[ answer f | answer < x y ] written in place, as a C int expression.
@@ -584,6 +639,9 @@ class Frame:
         if a.kind == "str":
             return f"nr_str({c_string(a.val)})"
         if a.kind == "path":
+            p = self.static_path(a.val[0], a.val[1], a.line)
+            if p:
+                return p[1] if p[0] in SCALARS else f"nr_retain({p[1]})"
             return self.path_expr(a.val[0], a.val[1], a.line)
         if a.kind == "block":
             params, stmts = a.val
@@ -636,34 +694,40 @@ class Frame:
                 if m.name == "of":
                     self.emit(f"nr_class_of_elements({cls}, nrc_{m.args[0].val});")
                     continue
+                if m.name == "field":
+                    ident = self.comp.intern(m.args[0].val)
+                    self.emit(f"nr_add_field({cls}, {ident}, nrc_{m.args[1].val});")
+                    continue
                 ident = self.comp.intern(m.args[0].val)
                 self.emit(f"{{ Value a0 = {self.arg_expr(m.args[1])}; nr_define({cls}, {ident}, a0); nr_release(a0); }}")
         elif kind == "var":
             target = self.ptr(s.target[1], s.line)
             for m in s.msgs:
                 self.gen_send(target, m, self.stype(s.target[1]))
-        elif self.fast(Arg("path", s.target[1:], s.line)):
-            # an element of a typed array: read, mutate and write back directly
+        else:
+            # A path receiver, like ps.0.x: change it in place, inside the local. Per message,
+            # the arguments are taken first, then every container on the way is made unique
+            # (copied only if shared), so the change reaches no other copy.
             _, root, segs = s.target
-            elem, get = self.fast(Arg("path", s.target[1:], s.line))
-            idx = self.static_index(segs[0])
-            self.emit(f"{{ Value pe = {get};")
+            ttype, ref = self.static_ref(root, segs, s.line)
             for m in s.msgs:
-                self.gen_send("&pe", m, elem)
-            self.emit(f"  nr_put_fast({self.ptr(root, s.line)}, {idx}, pe); }}")
-        else:  # path receiver: mutate a copy of the element, then write it back
-            _, root, segs = s.target
-            self.emit(f"{{ Value pe = {self.path_expr(root, segs, s.line)};")
-            for m in s.msgs:
-                self.gen_send("&pe", m)
-            self.emit(f"  nr_path_set1(slots, nslots, {self.ptr(root, s.line)}, {self.segs(segs, s.line)},"
-                      f" {self.index_now(segs[0], s.line)}, pe); nr_release(pe); }}")
+                self.gen_send("pe", m, ttype, ref)
 
-    def gen_send(self, target, m, ttype=None):
-        if self.gen_fast_send(target, m, ttype):
+    def gen_send(self, target, m, ttype=None, ref=None):
+        """Send m to the Value *target. ref, if given, declares target: it runs
+        after the arguments are evaluated, just before the call."""
+        mark = len(self.lines)
+        if ref:
+            self.emit("{ " + ref)
+        if self.gen_fast_send(target, m, ttype):  # scalar arguments: their order does not matter
+            if ref:
+                self.emit("}")
             return
+        del self.lines[mark:]
+        ref = ref or ""
         if m.name == "is":
-            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_b_is({target}, a0, nrc_{m.args[1].val}); nr_release(a0); }}")
+            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; {ref} nr_b_is({target}, a0, nrc_{m.args[1].val});"
+                      " nr_release(a0); }")
             return
         temps = [f"a{k}" for k in range(len(m.args))]
         decls = " ".join(f"Value {t} = {self.arg_expr(a)};" for t, a in zip(temps, m.args))
@@ -673,7 +737,7 @@ class Frame:
             arr = f"Value args[] = {{{', '.join(temps)}}}; " if temps else ""
             call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {'args' if temps else 'NULL'});"
         rel = " ".join(f"nr_release({t});" for t in temps)
-        self.emit(" ".join(p for p in ["{", decls, call, rel, "}"] if p))
+        self.emit(" ".join(p for p in ["{", decls, ref, call, rel, "}"] if p))
 
     def gen_fast_send(self, target, m, ttype):
         """Plain C for messages whose classes the checker proved. Returns False otherwise."""

@@ -24,7 +24,16 @@ let last numbers.length sub 1
 
 ## Paths
 
-`items.index` is element `index` of `items`. `items.length` is its length.
+`items.index` is element `index` of `items`. `items.length` is its length. `p.x` is field `x` of the record `p`. Paths go as deep as the values do: `ps.i.x`.
+
+A path can be a receiver. The message changes what is inside the local, and nothing else:
+
+```
+ps.0.x add 1        # x of the first Point in ps
+ps.i translate 1 2
+```
+
+Every value behaves as a copy, so this changes `ps` and no other copy of it. It happens in place: a container is copied only if something else holds it too.
 
 ## Types
 
@@ -43,7 +52,27 @@ let IntArray Array of Int
 let numbers IntArray       # a class used as a value is a copy of its prototype
 ```
 
-`IntArray` inherits everything defined on `Array`. Every class holds a prototype: `0` for `Int`, `false` for `Bool`, empty for `Text`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
+`IntArray` inherits everything defined on `Array`.
+
+Copying `Object` makes a class of records. `field` gives it fields, each with a class, where the class is created:
+
+```
+let Point Object
+    field x Int
+    field y Int
+
+let Point3 Point field z Int      # x and y, then z
+
+let Points Array of Point
+
+let Line Object
+    field start Point
+    field end Point
+```
+
+A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
+
+Every class holds a prototype: `0` for `Int`, `false` for `Bool`, empty for `Text`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
 The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead.
 
@@ -73,7 +102,7 @@ frame ifElse condition [ ... ] [ ... ]
 frame while [ answer f | answer < f.index f.items.length ] [ ... ]
 ```
 
-A condition is a block. Its receiver is an unset `Bool`, which `<`, `>`, `<=`, `>=`, `==`, `!=` or `is` sets, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`.
+A condition is a block. Its receiver is an unset `Bool`, which `<`, `>`, `<=`, `>=`, `==`, `!=` or `is` sets, once. `f` is a copy of the frame, taken at every test. `f.items.index` reads `items.index` inside `f`. `==` and `!=` compare what two values of the same class hold: records, arrays and texts element by element.
 
 ## Actors
 

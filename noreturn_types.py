@@ -38,12 +38,14 @@ class Scope:
 
 
 class Classes:
-    """The class hierarchy: built-in classes plus `let X Array of Y` at the top level."""
+    """The class hierarchy: built-in classes plus, at the top level,
+    `let X Array of Y` (arrays) and `let X Object field a Y` (records)."""
 
     def __init__(self, program):
         self.parent = {c: OBJECT for c in BUILTIN_CLASSES}
         self.parent[OBJECT] = None
         self.elem = {}
+        self.fields = {}   # record class -> [(field name, class)], inherited fields first
         self.methods = {}  # (class, method name) -> the block Arg
         for s in program:
             if s.target[0] != "class":
@@ -51,13 +53,29 @@ class Classes:
             cls = s.target[1]
             if s.let:
                 parent = s.let[1].val
-                if not self.inherits(parent, "Array"):
-                    raise CompileError(s.line, f"only Array can be copied into a new class, not {parent}")
+                if parent == OBJECT or parent in self.fields:
+                    self.fields[cls] = list(self.fields.get(parent, []))
+                elif not self.inherits(parent, "Array"):
+                    raise CompileError(s.line, f"only Object, Array and their copies can be copied "
+                                               f"into a new class, not {parent}")
                 self.parent[cls] = parent
                 if parent in self.elem:
                     self.elem[cls] = self.elem[parent]
             for m in s.msgs:
-                if m.name == "of":
+                if m.name == "field":
+                    name, fcls = m.args[0].val, m.args[1].val
+                    if cls not in self.fields:
+                        raise CompileError(m.line, f"only a copy of Object can get fields, not {cls}")
+                    if not s.let:
+                        raise CompileError(m.line, f"fields are given where the class is created: let {cls} ... field {name} ...")
+                    if fcls == cls:
+                        raise CompileError(m.line, f"{cls} cannot hold a {cls}: its prototype would never end")
+                    if fcls not in self.parent:
+                        raise CompileError(m.line, f"field {name}: {fcls} is created later; create it before {cls}")
+                    if any(n == name for n, _ in self.fields[cls]):
+                        raise CompileError(m.line, f"{cls} already has a field '{name}'")
+                    self.fields[cls].append((name, fcls))
+                elif m.name == "of":
                     if cls == "Array" or not self.inherits(cls, "Array"):
                         raise CompileError(m.line, "only a copy of Array can get an element class")
                     if cls in self.elem:
@@ -82,12 +100,35 @@ class Classes:
     def element(self, t):
         return self.elem.get(t, OBJECT)
 
+    def is_record(self, t):
+        return isinstance(t, str) and t in self.fields
+
+    def field(self, t, name):
+        """(slot, class) of a record's field, or None."""
+        for k, (n, c) in enumerate(self.fields[t]):
+            if n == name:
+                return k, c
+        return None
+
     def has_prototype(self, cls):
         """Whether a class used as a value has an instance to copy. Object, Array
-        until `of`, and the classes only syntax creates have none: they are abstract."""
+        until `of`, records with a field of an abstract class, and the classes
+        only syntax creates have none: they are abstract."""
         if self.is_array(cls):
             return cls in self.elem
+        if self.is_record(cls):
+            return all(self.has_prototype(c) for _, c in self.fields[cls])
         return cls not in (OBJECT, "Block", "Function", "Frame")
+
+    def abstract_reason(self, cls):
+        """Why a class has no prototype, for error messages."""
+        if cls == "Array":
+            return "; give a copy an element class, as in: let Items Array of Object"
+        if self.is_record(cls):
+            for n, c in self.fields[cls]:
+                if not self.has_prototype(c):
+                    return f"; its field {n} holds {c}, which has none"
+        return ""
 
     def find_method(self, cls, name):
         c = cls
@@ -172,6 +213,7 @@ class Checker:
                 raise CompileError(s.line, f"'{s.target[1]}' is used before its let")
         else:
             _, root, segs = s.target
+            self.check_receiver_path(root, segs, scope, s.line)
             t = self.path_type(root, segs, scope, s.line)
         for m in s.msgs:
             self.check_msg(t, m, scope)
@@ -196,8 +238,8 @@ class Checker:
             return {"true": "Bool", "false": "Bool", "nil": "Nil"}[name]
         if name[0].isupper():  # a class used as a value: a copy of its prototype
             if name in self.classes.parent and not self.classes.has_prototype(name):
-                hint = f"; give a copy an element class, as in: let Items {name} of Object" if name == "Array" else ""
-                raise CompileError(a.line, f"{name} is abstract: it has no instance to copy{hint}")
+                raise CompileError(a.line, f"{name} is abstract: it has no instance to copy"
+                                           f"{self.classes.abstract_reason(name)}")
             return name
         t = scope.lookup(name)
         if t is None:
@@ -225,11 +267,22 @@ class Checker:
                         raise CompileError(line, f"'{g}' is used before its let")
                     self.expect("Int", it, line, f"index {g}")
                 t = self.classes.element(t)
+            elif self.classes.is_record(t):
+                f = self.classes.field(t, g) if isinstance(g, str) else None
+                if f is None:
+                    raise CompileError(line, f"{t} has no field '{g}'")
+                t = f[1]
             elif t == OBJECT:
                 return OBJECT
             else:
                 raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
         return t
+
+    def check_receiver_path(self, root, segs, scope, line):
+        """A path receiver changes something inside a local: never inside a frame copy."""
+        t = scope.lookup(root)
+        if isinstance(t, tuple) and t[0] == "Frame":
+            raise CompileError(line, f"{root} is a copy of the frame: read from it, change the variable itself")
 
     # -- blocks with parameters
 

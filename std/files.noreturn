@@ -3,13 +3,13 @@
 #     contents readFile "notes.txt"          the file's bytes; unchanged if it can't be read
 #     written writeFile "notes.txt" text     true if the file was written, replacing it
 
-String define readFile [ contents path |
+String define readFile [ contents path String |
     frame send files path
     frame receive reply
     frame if [ answer f | answer is f.reply String ] [ contents := reply ]
 ]
 
-Bool define writeFile [ written path text |
+Bool define writeFile [ written path String text String |
     let request FileWrite
     request.path := path
     request.text := text

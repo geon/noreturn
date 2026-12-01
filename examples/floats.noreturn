@@ -64,10 +64,10 @@ let line String
 line append "samples " append samples append ", sum " append sum append ", largest " append largest
 frame send console line
 
-let Vector Object
+let Vector Record
     field x Float
     field y Float
-Vector define scale [ v k |
+Vector define scale [ v k Float |
     v.x * k
     v.y * k
 ]

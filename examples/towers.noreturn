@@ -6,12 +6,12 @@
 
 let Pile Array of Int
 let Piles Array of Pile
-let Towers Object
+let Towers Record
     field piles Piles
     field moves Int
     field valid Bool        # no disk was ever put on a smaller one
 
-Towers define moveTopDisk [ t from to |
+Towers define moveTopDisk [ t from Int to Int |
     let top t.piles.from.length - 1
     let disk t.piles.from.top
     t.piles.from pop
@@ -23,7 +23,7 @@ Towers define moveTopDisk [ t from to |
     t.moves + 1
 ]
 
-Towers define moveDisks [ t disks from to |
+Towers define moveDisks [ t disks Int from Int to Int |
     frame ifElse [ answer f | answer == f.disks 1 ] [ t moveTopDisk from to ] [
         let other 3
         other - from - to

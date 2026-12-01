@@ -1,11 +1,11 @@
 # format.noreturn: a class says how append writes its values.
 
-let Point Object
+let Point Record
     field x Int
     field y Int
 let Point3 Point field z Int        # no format of its own: Point's
 let Points Array of Point
-let Line Object
+let Line Record
     field start Point
     field end Point
 

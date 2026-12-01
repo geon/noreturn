@@ -4,7 +4,7 @@
 # with its own `format`, as with any class. The primitives appendDecimal,
 # appendFloat, appendString, appendAddress and appendFields write without dispatching.
 
-Object format [ text o | text appendFields o ]     # records: {x: 3, y: 4}
+Record format [ text r | text appendFields r ]     # {x: 3, y: 4}
 
 Nil format [ text n | text appendString "nil" ]
 

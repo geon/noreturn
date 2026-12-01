@@ -2113,11 +2113,11 @@ struct Rec { long rc; NrClass *cls; Value f[]; };
 /* ---- classes ----
  * Classes are objects: a name, a parent, a method table, a prototype, and for
  * arrays the class of their elements. A class used as a value is a copy of its
- * prototype. A class without one (Object, Array) is abstract: it has no
+ * prototype. A class without one (Object, Array, Record) is abstract: it has no
  * instance to copy. Capitalized names are classes; the program creates its own
  * at the top level by copying Array: `let IntArray Array of Int`. `of` gives
  * the copy an element class and an empty array as its prototype. Copying
- * Object makes a class of records: `let Point Object field x Int field y Int`.
+ * Record makes a class of records: `let Point Record field x Int field y Int`.
  * Its prototype holds each field's prototype. */
 
 typedef struct NrMethod NrMethod;
@@ -2150,6 +2150,7 @@ NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL, &nr_proto_nil);
 NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT, &nr_proto_int);
 NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL, &nr_proto_bool);
 NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY, NULL);
+NR_BUILTIN_CLASS(nr_cls_record, "Record", T_RECORD, NULL);  /* abstract: copies add fields */
 NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING, &nr_proto_string);
 NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
 NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION, NULL);
@@ -2157,14 +2158,14 @@ NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME, NULL);
 NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
 NR_BUILTIN_CLASS(nr_cls_float, "Float", T_FLOAT, &nr_proto_float);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
-    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool,
+    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_Record = &nr_cls_record,
     *const nrc_Array = &nr_cls_array, *const nrc_String = &nr_cls_string, *const nrc_Block = &nr_cls_block,
     *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
     *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float;
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
     &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_array, &nr_cls_string,
-    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object, &nr_cls_float};
+    &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_record, &nr_cls_float};
 
 static NrClass *nr_class_of(Value v) {
     return v.tag == T_ARRAY ? v.as.a->cls : v.tag == T_RECORD ? v.as.r->cls : nr_tag_class[v.tag];
@@ -2385,12 +2386,12 @@ struct NrMethod { int name; Value fn; struct NrMethod *next; };
 static void nr_record_prototype(NrClass *cls);
 
 /* `let IntArray Array`: a new class whose parent is Array.
- * `let Point Object`: a new class of records, with no fields yet. A copy of a
+ * `let Point Record`: a new class of records, with no fields yet. A copy of a
  * record class has its parent's fields, and may add more. */
 static NrClass *nr_subclass(const char *name, NrClass *parent) {
-    int record = parent == nrc_Object || parent->tag == T_RECORD;
+    int record = parent->tag == T_RECORD;
     if (!record && !nr_inherits(parent, nrc_Array))
-        nr_fail("let %s: only Object, Array and their copies can be copied into a new class", name);
+        nr_fail("let %s: only Record, Array and their copies can be copied into a new class", name);
     NrClass *c = nr_alloc(sizeof *c);
     memset(c, 0, sizeof *c);
     c->name = name; c->parent = parent; c->tag = record ? T_RECORD : parent->tag; c->elem = parent->elem;
@@ -2432,7 +2433,7 @@ static void nr_record_prototype(NrClass *cls) {
 
 /* `Point field x Int`: records of the class get one more field. */
 static void nr_add_field(NrClass *cls, int name, NrClass *fcls) {
-    if (cls->tag != T_RECORD) nr_fail("field: only a copy of Object can get fields");
+    if (cls->tag != T_RECORD) nr_fail("field: only a copy of Record can get fields");
     for (int k = 0; k < cls->nfields; k++)
         if (cls->field_names[k] == name) nr_fail("field: %s already has '%s'", cls->name, nr_names[name]);
     /* Fields are added only where the class is created, so the prototype is its
@@ -2767,13 +2768,17 @@ static void nr_b_eq(Value *self, Value a, Value b) { nr_compare(self, a, b, "=="
 static void nr_b_ne(Value *self, Value a, Value b) { nr_compare(self, a, b, "!=", 5); }
 
 /* answer is value Type */
+/* `answer is v Point`: v is a Point, exactly; a copy of Point is a class of its
+ * own. Everything is an Object. */
+static int nr_is(Value v, NrClass *cls) { return cls == nrc_Object || nr_class_of(v) == cls; }
+
 static void nr_b_is(Value *self, Value v, NrClass *cls) {
     nr_expect_unset(self, "is");
-    *self = nr_bool(nr_inherits(nr_class_of(v), cls));
+    *self = nr_bool(nr_is(v, cls));
 }
 
 static int nr_test_is(Value v, NrClass *cls) {
-    int r = nr_inherits(nr_class_of(v), cls);
+    int r = nr_is(v, cls);
     nr_release(v);
     return r;
 }
@@ -3864,15 +3869,15 @@ static void nr_start(void) {
     sigaction(SIGBUS, &sa, NULL);
     nr_new_address();
     NR_BOX(NR_CONSOLE_ADDR)->kind = NR_CONSOLE;
-    nrc_Range = nr_subclass("Range", nrc_Object);
+    nrc_Range = nr_subclass("Range", nrc_Record);
     nr_add_field(nrc_Range, NR_ID_FROM, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_STEP, nrc_Int);
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
-    nrc_Listen = nr_subclass("Listen", nrc_Object);
+    nrc_Listen = nr_subclass("Listen", nrc_Record);
     nr_add_field(nrc_Listen, NR_ID_PORT, nrc_Int);
     nr_add_field(nrc_Listen, NR_ID_LISTENER, nrc_Address);
-    nrc_FileWrite = nr_subclass("FileWrite", nrc_Object);
+    nrc_FileWrite = nr_subclass("FileWrite", nrc_Record);
     nr_add_field(nrc_FileWrite, NR_ID_PATH, nrc_String);
     nr_add_field(nrc_FileWrite, NR_ID_TEXT, nrc_String);
     nr_new_address();
@@ -3889,7 +3894,7 @@ static void nr_finish(void) {
 
 static NrClass *nrc_AddressArray;
 static NrClass *nrc_Leave;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "o", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "connection", "message", "member", "gone", "answer", "sender", "members", "start", "room", "name", "hello", "line", "said", "left", "bye", "client", "conn", "session", "s", "AddressArray", "Leave", "lobby", "listen"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "r", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "connection", "message", "member", "gone", "answer", "sender", "members", "start", "room", "name", "hello", "line", "said", "left", "bye", "client", "conn", "session", "s", "AddressArray", "Leave", "lobby", "listen"};
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
@@ -3920,14 +3925,15 @@ static void fn1(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_o = nr_retain(args[0]);
+    Value v_r = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
+    nr_guard(v_r, nrc_Record, "r");
     /* line 7 */
-    { Value a0 = nr_retain(v_o); nr_b_appendFields(recv, a0); nr_release(a0); }
+    { Value a0 = nr_retain(v_r); nr_b_appendFields(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_o);
+    nr_release(v_r);
 }
 
 static void fn2(Value *recv, Value *args, Env *env) {
@@ -4067,7 +4073,7 @@ static void nr_module0(void) {
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
     /* line 7 */
-    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
     /* line 9 */
     { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
     /* line 11 */
@@ -4284,7 +4290,7 @@ static void nr_main(void) {
     nrc_AddressArray = nr_subclass("AddressArray", nrc_Array);
     nr_class_of_elements(nrc_AddressArray, nrc_Address);
     /* line 10 */
-    nrc_Leave = nr_subclass("Leave", nrc_Object);
+    nrc_Leave = nr_subclass("Leave", nrc_Record);
     nr_add_field(nrc_Leave, 19, nrc_Address);
     /* line 16 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_room, a0, "room"); nr_release(a0); }

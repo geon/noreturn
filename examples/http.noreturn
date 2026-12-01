@@ -14,7 +14,7 @@ import "files"
 let Strings Array of String
 let Addresses Array of Address
 
-let Room Object
+let Room Record
     field messages Strings
     field waiting Addresses     # readers who have every message, waiting for the next
 
@@ -35,7 +35,7 @@ room actor Room [ r message sender |
     ]
 ]
 
-Response define route [ response request |
+Response define route [ response request Request |
     let parts Strings
     parts split request.path "?"
     let path parts.0

@@ -10,7 +10,7 @@
 
 let Ints Array of Int
 let Strings Array of String
-let Point Object
+let Point Record
     field x Int
     field y Int
 let Points Array of Point

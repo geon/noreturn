@@ -7,7 +7,7 @@
 let BoolArray Array of Bool
 
 # Count the primes up to size. flags.n says whether n + 1 may still be prime.
-Int define sieve [ primeCount flags size |
+Int define sieve [ primeCount flags BoolArray size Int |
     let end size + 1
     let candidates Range from 2 until end
     frame for number candidates [

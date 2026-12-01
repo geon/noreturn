@@ -46,7 +46,8 @@ class Classes:
         self.parent[OBJECT] = None
         self.elem = {}
         # record class -> [(field name, class)], inherited fields first. Range is built in.
-        self.fields = {"Range": [("from", "Int"), ("until", "Int"), ("step", "Int")],
+        self.fields = {"Record": [],
+                       "Range": [("from", "Int"), ("until", "Int"), ("step", "Int")],
                        "Listen": [("port", "Int"), ("listener", "Address")],
                        "FileWrite": [("path", "String"), ("text", "String")]}
         self.methods = {}  # (class, method name) -> the block Arg
@@ -57,10 +58,10 @@ class Classes:
             cls = s.target[1]
             if s.let:
                 parent = s.let[1].val
-                if parent == OBJECT or parent in self.fields:
-                    self.fields[cls] = list(self.fields.get(parent, []))
+                if parent in self.fields:
+                    self.fields[cls] = list(self.fields[parent])
                 elif not self.inherits(parent, "Array"):
-                    raise CompileError(s.line, f"only Object, Array and their copies can be copied "
+                    raise CompileError(s.line, f"only Record, Array and their copies can be copied "
                                                f"into a new class, not {parent}")
                 self.parent[cls] = parent
                 if parent in self.elem:
@@ -74,7 +75,7 @@ class Classes:
                 elif m.name == "field":
                     name, fcls = m.args[0].val, m.args[1].val
                     if cls not in self.fields:
-                        raise CompileError(m.line, f"only a copy of Object can get fields, not {cls}")
+                        raise CompileError(m.line, f"only a copy of Record can get fields, not {cls}")
                     if not s.let:
                         raise CompileError(m.line, f"fields are given where the class is created: let {cls} ... field {name} ...")
                     if fcls == cls:
@@ -94,6 +95,14 @@ class Classes:
                     block = m.args[1]
                     if block.kind != "block" or not block.val[0]:
                         raise CompileError(m.line, "define needs a block whose first parameter is the receiver")
+                    params, declared = block.val[0], block.param_classes
+                    if declared[0]:
+                        raise CompileError(m.line, f"{params[0]} is the receiver: its class is {cls}, "
+                                                   "so it isn't declared")
+                    for p, c in zip(params[1:], declared[1:]):
+                        if not c:
+                            raise CompileError(m.line, f"{m.args[0].val}: declare the class of {p}, "
+                                                       f"as in [ {params[0]} {p} Int | ... ]")
                     self.methods[(cls, m.args[0].val)] = block
 
     def inherits(self, cls, base):
@@ -131,13 +140,13 @@ class Classes:
         return None
 
     def has_prototype(self, cls):
-        """Whether a class used as a value has an instance to copy. Object, Array
-        until `of`, records with a field of an abstract class, and the classes
-        only syntax creates have none: they are abstract."""
+        """Whether a class used as a value has an instance to copy. Object, Record,
+        Array until `of`, records with a field of an abstract class, and the
+        classes only syntax creates have none: they are abstract."""
         if self.is_array(cls):
             return cls in self.elem
         if self.is_record(cls):
-            return all(self.has_prototype(c) for _, c in self.fields[cls])
+            return cls != "Record" and all(self.has_prototype(c) for _, c in self.fields[cls])
         return cls not in (OBJECT, "Block", "Function", "Frame")
 
     def abstract_reason(self, cls):
@@ -184,7 +193,7 @@ class Checker:
                     for msg in s.msgs:
                         if msg.name in ("define", "format"):
                             self.block_module[id(msg.args[-1])] = k
-        self.signatures = {}  # (method name, receiver class) -> (argument classes, line)
+        self.checked_methods = set()  # (method name, receiver class): bodies already checked
         self.checked_blocks = set()
         self.block_scopes = {}  # id of a block Arg with parameters -> every scope it was checked in
         # How many frame while / frame for bodies, written in place, enclose the
@@ -200,11 +209,11 @@ class Checker:
     # -- compatibility
 
     def fits(self, expected, actual):
-        """Can a value of class `actual` go where `expected` is needed?"""
+        """Can a value of class `actual` go where `expected` is needed? Only a value
+        of that exact class: a copy of a class is a class of its own. Object is
+        checked at run time."""
         if expected == OBJECT or actual == OBJECT:
             return True
-        if isinstance(expected, str) and isinstance(actual, str):
-            return self.classes.inherits(actual, expected)
         return name_of(expected) == name_of(actual)
 
     def same(self, a, b):
@@ -224,11 +233,9 @@ class Checker:
     def check(self):
         for module, scope in zip(self.modules, self.scopes):
             self.check_stmts(module.stmts, scope)
-        # Methods no call reached are still checked, on their own class with dynamic arguments.
+        # Methods no call reached are still checked, on the class that defines them.
         for (cls, name), block in self.classes.methods.items():
-            if not any(n == name and self.classes.inherits(c, cls) for n, c in self.signatures):
-                nparams = len(block.val[0]) - 1
-                self.check_method(name, cls, [OBJECT] * nparams, block.line)
+            self.check_method(name, cls, block.param_classes[1:], block.line)
         # A format block runs on the String being built, with a value of its class.
         # Copies of the class share its layout, so one check covers them too.
         for cls, block in self.classes.formats:
@@ -388,6 +395,10 @@ class Checker:
         params, stmts = arg.val
         if len(params) != len(param_types):
             raise CompileError(line, f"{what}: the block needs {len(param_types)} parameters, it has {len(params)}")
+        # Where a message gives the block its classes, a declared class must say the same.
+        for p, declared, given in zip(params, arg.param_classes or [], param_types):
+            if declared and declared != name_of(given):
+                raise CompileError(line, f"{what}: {p} is declared {declared}, but here it is {name_of(given)}")
         key = (id(arg), tuple(map(name_of, param_types)))
         if key in self.checked_blocks:
             return
@@ -409,18 +420,18 @@ class Checker:
         block = self.classes.find_method(cls, name)
         if block is None:
             raise CompileError(line, f"{cls} does not understand '{name}'")
-        key = (name, cls)
-        if key in self.signatures:
-            known, first = self.signatures[key]
-            for k, (a, b) in enumerate(zip(known, arg_types)):
-                if not self.same(a, b):
-                    raise CompileError(line, f"{cls} {name}: argument {k + 1} is {name_of(b)} here, "
-                                             f"but {name_of(a)} in the call on line {first}")
-            return
-        self.signatures[key] = (list(arg_types), line)
         params, stmts = block.val
+        declared = block.param_classes[1:]
+        for p, want, got in zip(params[1:], declared, arg_types):
+            if not self.fits(want, got):
+                raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")
+        # The body is checked once per receiver class, with the declared classes.
+        key = (name, cls)
+        if key in self.checked_methods:
+            return
+        self.checked_methods.add(key)
         scope = Scope(self.home(block))
-        scope.vars.update(zip(params, [cls] + list(arg_types)))
+        scope.vars.update(zip(params, [cls] + declared))
         self.block_scopes.setdefault(id(block), []).append(scope)
         loops, self.loops = self.loops, 0
         self.check_stmts(stmts, scope)

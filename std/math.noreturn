@@ -7,12 +7,12 @@
 
 Int define abs [ n | frame if [ answer f | answer < f.n 0 ] [ n * -1 ] ]
 Int define neg [ n | n * -1 ]
-Int define min [ n other | frame if [ answer f | answer < f.other f.n ] [ n := other ] ]
-Int define max [ n other | frame if [ answer f | answer > f.other f.n ] [ n := other ] ]
+Int define min [ n other Int | frame if [ answer f | answer < f.other f.n ] [ n := other ] ]
+Int define max [ n other Int | frame if [ answer f | answer > f.other f.n ] [ n := other ] ]
 
 # A NaN compares false with everything: abs and neg keep it NaN, and min and
 # max keep the receiver when either side is NaN.
 Float define abs [ x | frame if [ answer f | answer < f.x 0.0 ] [ x * -1.0 ] ]
 Float define neg [ x | x * -1.0 ]
-Float define min [ x other | frame if [ answer f | answer < f.other f.x ] [ x := other ] ]
-Float define max [ x other | frame if [ answer f | answer > f.other f.x ] [ x := other ] ]
+Float define min [ x other Float | frame if [ answer f | answer < f.other f.x ] [ x := other ] ]
+Float define max [ x other Float | frame if [ answer f | answer > f.other f.x ] [ x := other ] ]

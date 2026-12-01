@@ -4,7 +4,7 @@
 # which a ball bounced off a wall: 1331 per run. The balls are records in a
 # typed array, each changed in place through balls.k.
 
-let Ball Object
+let Ball Record
     field x Int
     field y Int
     field xVel Int

@@ -13,12 +13,12 @@
 
 let Strings Array of String
 
-let Header Object
+let Header Record
     field name String       # lower case: header names are case-insensitive
     field value String
 let Headers Array of Header
 
-let Request Object
+let Request Record
     field method String
     field path String
     field version String
@@ -26,7 +26,7 @@ let Request Object
     field body String
     field complete Bool   # false if the request was malformed or the client left
 
-Request define readFrom [ request connection |
+Request define readFrom [ request connection Address |
     frame send connection 0
     frame receive first
     frame if [ answer f | answer is f.first String ] [
@@ -83,7 +83,7 @@ Request define readFrom [ request connection |
 
 # The value of a request's header, by any capitalization of its name.
 # Unchanged if the request has no such header.
-String define headerFrom [ value request name |
+String define headerFrom [ value request Request name String |
     let key String
     key append name toLowerCase
     let found Header
@@ -93,12 +93,12 @@ String define headerFrom [ value request name |
     value := found.value
 ]
 
-let Reason Object
+let Reason Record
     field code Int
     field text String
 let Reasons Array of Reason
 
-Reasons define entry [ table code text |
+Reasons define entry [ table code Int text String |
     let reason Reason
     reason.code := code
     reason.text append text
@@ -116,20 +116,20 @@ reasons
     entry 405 "Method Not Allowed"
     entry 500 "Internal Server Error"
 
-let Response Object
+let Response Record
     field status Int      # 200 unless set
     field type String       # text/plain unless set
     field headers Headers # any others
     field body String
 
-Response define header [ response name value |
+Response define header [ response name String value String |
     let header Header
     header.name append name
     header.value append value
     response.headers push header
 ]
 
-Response define sendTo [ response connection |
+Response define sendTo [ response connection Address |
     let status response.status
     frame if [ answer f | answer == f.status 0 ] [ status := 200 ]
     let reason Reason

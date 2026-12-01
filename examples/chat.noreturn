@@ -7,7 +7,7 @@
 # whole conversation as straight-line code, waiting for that client's lines.
 
 let AddressArray Array of Address
-let Leave Object field connection Address
+let Leave Record field connection Address
 
 # The room: the connections of everyone who has joined.
 #   an Address    joins that connection

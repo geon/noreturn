@@ -6,7 +6,7 @@
 # exactly the same. Bodies are records of Floats in a typed array; advance
 # changes them in place through paths like bodies.i.vx.
 
-let Body Object
+let Body Record
     field x Float
     field y Float
     field z Float
@@ -16,7 +16,7 @@ let Body Object
     field mass Float
 let Bodies Array of Body
 
-Body define init [ b x y z vx vy vz mass |
+Body define init [ b x Float y Float z Float vx Float vy Float vz Float mass Float |
     let solarMass 4.0
     solarMass * 3.141592653589793 * 3.141592653589793
     b.x := x
@@ -28,7 +28,7 @@ Body define init [ b x y z vx vy vz mass |
     b.mass := mass * solarMass
 ]
 
-Bodies define advance [ bodies dt |
+Bodies define advance [ bodies dt Float |
     let five Range until 5      # the bodies' indexes
     frame for i five [
         let next i + 1
@@ -90,7 +90,7 @@ Bodies define advance [ bodies dt |
 let Floats Array of Float
 
 # The energy is summed into the receiver, e.0: a method changes only its receiver.
-Floats define energy [ e bodies |
+Floats define energy [ e bodies Bodies |
     let five Range until 5
     frame for i five [
         let v bodies.i.vx

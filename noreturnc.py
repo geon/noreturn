@@ -90,7 +90,7 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "String", "Address", "Range", "Listen", "FileWrite",
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "Record", "String", "Address", "Range", "Listen", "FileWrite",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Comparisons: messages to an answer, and the C names of their builtins.
@@ -226,9 +226,11 @@ class Msg:
 class Arg:
     # kind: int str name path block symbol
     #   path:  val = (root, [segment, ...]); a segment is an int or a name
-    #   block: val = (params or None, [Stmt])
+    #   block: val = (params or None, [Stmt]); param_classes: a class name or
+    #          None per parameter, as declared: [ p dx Int dy Int | ... ]
     def __init__(self, kind, val, line):
         self.kind, self.val, self.line = kind, val, line
+        self.param_classes = None
 
 
 # ---------------------------------------------------------------- parser
@@ -283,6 +285,8 @@ def rename_classes(stmts, names):
         if a.kind == "name" and a.val[0].isupper():
             a.val = names.get(a.val, a.val)
         elif a.kind == "block":
+            if a.param_classes:
+                a.param_classes = [names.get(c, c) if c else c for c in a.param_classes]
             rename_classes(a.val[1], names)
     for s in stmts:
         if s.target[0] == "class":
@@ -335,7 +339,8 @@ class Parser:
                 raise CompileError(t.line, "expected: Class define name [ receiver params | ... ]")
             params, j = [], k + 3
             while toks[j].kind == "name":
-                params.append(toks[j].val)
+                if not toks[j].val[0].isupper():  # a capitalized name is the class of the one before
+                    params.append(toks[j].val)
                 j += 1
             if toks[j].kind != "|" or not params:
                 raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
@@ -476,16 +481,24 @@ class Parser:
         if t.kind in ("int", "float", "str", "name", "path"):
             return Arg(t.kind, t.val, t.line)
         if t.kind == "[":
-            save, params = self.pos, []
+            # Parameters, each optionally followed by its class: [ p dx Int dy Int | ... ]
+            save, params, classes = self.pos, [], []
             while self.peek().kind == "name":
-                params.append(self.next())
-            if self.peek().kind == "|":
+                p = self.next()
+                if not p.val[0].isupper():
+                    params.append(p)
+                    classes.append(None)
+                elif params and classes[-1] is None:
+                    classes[-1] = self.class_arg(Arg("name", p.val, p.line), p.line).val
+                else:
+                    break  # not a parameter list
+            if self.peek().kind == "|" and params:
                 self.next()
                 params = [self.local_name(p) for p in params]
                 if len(set(params)) != len(params):
                     raise CompileError(t.line, "duplicate parameter name")
             else:
-                self.pos, params = save, None
+                self.pos, params, classes = save, None, None
             stmts = []
             self.depth += 1
             while True:
@@ -495,7 +508,9 @@ class Parser:
                 elif p.kind == "]":
                     self.next()
                     self.depth -= 1
-                    return Arg("block", (params, stmts), t.line)
+                    block = Arg("block", (params, stmts), t.line)
+                    block.param_classes = classes
+                    return block
                 elif p.kind == "eof":
                     raise CompileError(t.line, "unclosed [")
                 else:

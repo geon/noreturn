@@ -32,7 +32,7 @@ let answer 42
 answer report
 
 # A method's frame can wait for a reply too. It gets its own address.
-Int define fetchTotal [ number from |
+Int define fetchTotal [ number from Address |
     frame send from 0
     frame receive reply
     number := reply

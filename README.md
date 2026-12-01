@@ -54,12 +54,12 @@ let IntArray Array of Int
 let numbers IntArray       # a class used as a value is a copy of its prototype
 ```
 
-`IntArray` inherits everything defined on `Array`.
+`IntArray` has everything defined on `Array`. A copy is a class of its own, though: an `IntArray` is not an `Array`, and a value of one class never goes where another is expected.
 
-Copying `Object` makes a class of records. `field` gives it fields, each with a class, where the class is created:
+Copying `Record` makes a class of records. `field` gives it fields, each with a class, where the class is created:
 
 ```
-let Point Object
+let Point Record
     field x Int
     field y Int
 
@@ -67,16 +67,16 @@ let Point3 Point field z Int      # x and y, then z
 
 let Points Array of Point
 
-let Line Object
+let Line Record
     field start Point
     field end Point
 ```
 
 A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
 
-Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
+Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
-The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead.
+The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked once for each class it is used on. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead. `answer is v Point` tests a value's exact class.
 
 Where the classes are proven, the compiler emits plain C: Int, Float and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
 
@@ -170,7 +170,7 @@ Line format [ text l |
 
 Copies of the class use it too, unless they have their own.
 
-Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendString` (a String), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
+Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendString` (a String), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Record`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
 
 A program replaces a built-in class's format like any other. To write the number itself, the block uses the primitive, since `append` would ask Int's format again:
 
@@ -189,15 +189,17 @@ See `examples/format.noreturn`.
 
 ## Blocks and methods
 
-`[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate:
+`[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate. A class name after a parameter declares its class:
 
 ```
-Array define quicksort [ items first last |
+Array define quicksort [ items first Int last Int |
     ...
 ]
 
-numbers filter [ n | n lessThan limit ]
+numbers filter [ keep n | keep < n limit ]
 ```
+
+A method declares every parameter but the receiver, whose class is the class the method is defined on. A block written where a message runs it, like `filter`'s, gets its classes from the message; declaring them is allowed, and must agree.
 
 Blocks capture outer variables by value.
 

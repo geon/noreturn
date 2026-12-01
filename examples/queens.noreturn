@@ -6,7 +6,7 @@
 
 let Bools Array of Bool
 let Ints Array of Int
-let Board Object
+let Board Record
     field freeRows Bools
     field freeMaxs Bools
     field freeMins Bools
@@ -14,7 +14,7 @@ let Board Object
     field solved Bool
 
 # Place a queen in column c and every column after it, or leave the board as it was.
-Board define placeQueen [ b c |
+Board define placeQueen [ b c Int |
     let rows Range until 8
     frame for r rows [
         let maxIndex c + r

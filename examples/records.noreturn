@@ -1,6 +1,6 @@
 # records.noreturn: classes with fields, made by copying Object.
 
-let Point Object
+let Point Record
     field x Int
     field y Int
 
@@ -8,12 +8,12 @@ let Point3 Point field z Int       # x and y from Point, then z
 
 let Points Array of Point
 
-let Line Object
+let Line Record
     field start Point
     field end Point
     field label String
 
-Point define translate [ p dx dy |
+Point define translate [ p dx Int dy Int |
     p.x + dx
     p.y + dy
 ]
@@ -88,7 +88,7 @@ line append "things " append things append ", things.0 is Point: " append isPoin
 frame send console line
 
 # an actor whose state is a record
-let Tally Object
+let Tally Record
     field count Int
     field sum Int
 let tally Address

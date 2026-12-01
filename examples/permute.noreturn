@@ -5,11 +5,11 @@
 # so the recursion changes them through paths: p.count, p.v.
 
 let Ints Array of Int
-let Permuter Object
+let Permuter Record
     field count Int
     field v Ints
 
-Permuter define permute [ p n |
+Permuter define permute [ p n Int |
     p.count + 1
     frame if [ answer f | answer != f.n 0 ] [
         let n1 n - 1

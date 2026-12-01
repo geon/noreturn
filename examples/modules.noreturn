@@ -8,7 +8,7 @@
 import "./lib/geometry" Point as Vec Points origin unit
 import "./lib/tally" tally
 
-let Board Object field cells Int    # geometry has a Board too; each file sees its own
+let Board Record field cells Int    # geometry has a Board too; each file sees its own
 
 let a Vec                           # Point, under the name Vec here
 a translate 3 4

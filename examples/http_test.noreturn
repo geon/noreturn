@@ -8,7 +8,7 @@ import "http" Request Response
 
 
 # Fill in the response for a request.
-Response define route [ response request |
+Response define route [ response request Request |
     frame ifElse [ answer f | answer == f.request.path "/" ] [
         response.body append "hello from noreturn\n"
     ] [

@@ -1,7 +1,7 @@
 # quicksort.noreturn: in-place quicksort for arrays.
 
 # Sort items[first..last]. The last element is the pivot (Lomuto partition).
-Array define quicksort [ items first last |
+Array define quicksort [ items first Int last Int |
     frame if [ answer f | answer < f.first f.last ] [
         let pivot items.last
         # Everything before boundary is smaller than the pivot.

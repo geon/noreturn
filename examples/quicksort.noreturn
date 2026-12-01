@@ -4,29 +4,9 @@
 # Only the receiver changes. Arguments are immutable copies.
 # console is the address of an actor that prints every message it gets.
 
+import "lib/quicksort"
 
 let IntArray Array of Int
-
-# Sort items[first..last] in place. Defined on Array, so IntArray has it too.
-Array define quicksort [ items first last |
-    frame if [ answer f | answer < f.first f.last ] [
-        let pivot items.last
-        let boundary first
-        let before Range from first until last
-        frame for index before [
-            frame if [ answer f | answer < f.items.index f.pivot ] [
-                items swap boundary index
-                boundary add 1
-            ]
-        ]
-        items swap boundary last
-        let beforeBoundary boundary sub 1
-        let afterBoundary boundary add 1
-        items
-            quicksort first beforeBoundary
-            quicksort afterBoundary last
-    ]
-]
 
 # ---- a small array ----
 

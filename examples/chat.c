@@ -2064,11 +2064,11 @@ SOFTWARE.
 #pragma GCC diagnostic ignored "-Wunused-const-variable"
 
 typedef enum {
-    T_NIL, T_INT, T_BOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
+    T_NIL, T_INT, T_BOOL, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
     T_RECORD, T_FLOAT, NR_NTAGS
 } Tag;
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address", "Record", "Float"};
+    "Nil", "Int", "Bool", "Array", "Text", "Block", "Function", "Frame", "Address", "Record", "Float"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -2094,7 +2094,6 @@ struct Value {
     union {
         int64_t i;
         double d;
-        const char *s;
         Arr *a;
         Rec *r;
         Txt *t;
@@ -2136,7 +2135,7 @@ struct NrClass {
  * the first change to a copy makes the copy its own. */
 static Txt nr_empty_text = {1, 0, 0, NULL};
 static Value nr_proto_nil = {T_NIL, {.i = 0}}, nr_proto_int = {T_INT, {.i = 0}},
-    nr_proto_bool = {T_BOOL, {.i = 0}}, nr_proto_string = {T_STRING, {.s = ""}},
+    nr_proto_bool = {T_BOOL, {.i = 0}},
     nr_proto_text = {T_TEXT, {.t = &nr_empty_text}},
     nr_proto_address = {T_ADDRESS, {.i = -1}}, /* nowhere: `actor` binds a copy to an actor */
     nr_proto_float = {T_FLOAT, {.d = 0.0}};
@@ -2146,7 +2145,6 @@ static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0, NULL};
 NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL, &nr_proto_nil);
 NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT, &nr_proto_int);
 NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL, &nr_proto_bool);
-NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING, &nr_proto_string);
 NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY, NULL);
 NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT, &nr_proto_text);
 NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
@@ -2155,13 +2153,13 @@ NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME, NULL);
 NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
 NR_BUILTIN_CLASS(nr_cls_float, "Float", T_FLOAT, &nr_proto_float);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
-    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_String = &nr_cls_string,
+    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool,
     *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
     *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
     *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float;
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
-    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_string, &nr_cls_array, &nr_cls_text,
+    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_array, &nr_cls_text,
     &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object, &nr_cls_float};
 
 static NrClass *nr_class_of(Value v) {
@@ -2222,7 +2220,9 @@ static Value nr_bool(int b) { Value v; v.tag = T_BOOL; v.as.i = b != 0; return v
 /* A condition's answer: a Bool that is not set yet. */
 #define NR_UNSET (-1)
 static Value nr_ubool(void) { Value v; v.tag = T_BOOL; v.as.i = NR_UNSET; return v; }
-static Value nr_str(const char *s) { Value v; v.tag = T_STRING; v.as.s = s; return v; }
+/* A literal: a Text the program holds one reference to forever, so it is never
+ * freed, and every holder's first change makes the holder a copy of its own. */
+static inline Value nr_lit(Txt *t) { t->rc++; Value v; v.tag = T_TEXT; v.as.t = t; return v; }
 static Value nr_block(void *label, void *frame) {
     Value v; v.tag = T_BLOCK; v.as.b.label = label; v.as.b.frame = frame; return v;
 }
@@ -2689,17 +2689,12 @@ static void nr_expect_unset(const Value *self, const char *op) {
 static int nr_text_bytes(Value v, const char **data, long *len);
 
 static int nr_equal(Value a, Value b, const char *op) {
-    const char *x, *y;
-    long nx, ny;
-    if (a.tag != b.tag && nr_text_bytes(a, &x, &nx) && nr_text_bytes(b, &y, &ny))
-        return nx == ny && (nx == 0 || memcmp(x, y, (size_t)nx) == 0); /* a Text and a String: their bytes */
     if (nr_class_of(a) != nr_class_of(b))
         nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
     switch (a.tag) {
     case T_NIL: return 1;
     case T_INT: case T_BOOL: case T_ADDRESS: return a.as.i == b.as.i;
     case T_FLOAT: return a.as.d == b.as.d; /* NaN equals nothing, itself included */
-    case T_STRING: return strcmp(a.as.s, b.as.s) == 0;
     case T_TEXT:
         return a.as.t == b.as.t || (a.as.t->len == b.as.t->len
                                     && (a.as.t->len == 0 || memcmp(a.as.t->data, b.as.t->data, (size_t)a.as.t->len) == 0));
@@ -2966,7 +2961,6 @@ static int64_t nr_as_int(Value v, const char *name) {
 
 static long nr_source_len_slow(Value src, const char *name) {
     if (src.tag == T_TEXT) return src.as.t->len;
-    if (src.tag == T_STRING) return (long)strlen(src.as.s);
     if (src.tag == T_RECORD && nr_inherits(src.as.r->cls, nrc_Range)) {
         int64_t from = src.as.r->f[0].as.i, until = src.as.r->f[1].as.i, step = src.as.r->f[2].as.i;
         if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
@@ -2993,7 +2987,6 @@ static inline Value nr_source_at(Value src, long k) {
     switch (src.tag) {
     case T_ARRAY: return src.as.a->data[k];
     case T_TEXT: return nr_int((unsigned char)src.as.t->data[k]);  /* a Text's bytes */
-    case T_STRING: return nr_int((unsigned char)src.as.s[k]);
     default: return nr_int(src.as.r->f[0].as.i + k * src.as.r->f[2].as.i);
     }
 }
@@ -3155,12 +3148,11 @@ static void nr_b_appendFloat(Value *self, Value v) {
     nr_txt_append(self, buf, (size_t)n);
 }
 
-/* `text appendText s`: the characters of a String or a Text. */
+/* `text appendText s`: the bytes of another Text. */
 static void nr_b_appendText(Value *self, Value v) {
     nr_expect(self, T_TEXT, "appendText", "receiver");
-    if (v.tag == T_STRING) nr_txt_append(self, v.as.s, strlen(v.as.s));
-    else if (v.tag == T_TEXT) nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len);
-    else nr_fail("appendText: expected String or Text, got %s", nr_type_name(v));
+    nr_expect(&v, T_TEXT, "appendText", "argument");
+    nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len);
 }
 
 /* `text appendAddress a`: "nowhere", or "address 3". */
@@ -3191,17 +3183,16 @@ static void nr_b_appendFields(Value *self, Value v) {
 }
 
 /* ---- reading Texts ----
- * A String literal works wherever a Text is read. Positions count bytes. */
+ * Positions count bytes. */
 
-/* The bytes of a Text or a String. 0 for any other value. */
+/* The bytes of a Text. 0 for any other value. */
 static int nr_text_bytes(Value v, const char **data, long *len) {
     if (v.tag == T_TEXT) { *data = v.as.t->data; *len = v.as.t->len; return 1; }
-    if (v.tag == T_STRING) { *data = v.as.s; *len = (long)strlen(v.as.s); return 1; }
     return 0;
 }
 
 static void nr_expect_text(Value v, const char *name, const char **data, long *len) {
-    if (!nr_text_bytes(v, data, len)) nr_fail("%s: expected a Text or a String, got %s", name, nr_type_name(v));
+    if (!nr_text_bytes(v, data, len)) nr_fail("%s: expected a Text, got %s", name, nr_type_name(v));
 }
 
 /* Where needle first occurs in text at or after from, or -1. */
@@ -3587,7 +3578,7 @@ static void nr_b_actor(Value *self, Value state, Value handler) {
     b->waiter = t;
 }
 
-/* Any value as text: Text and String as they are, everything else as `append` shows it. */
+/* Any value as text: a Text as it is, everything else as `append` shows it. */
 static Value nr_as_text(Value v) {
     Value t = nr_new_text();
     nr_b_append(&t, v);
@@ -3603,7 +3594,7 @@ static void nr_console_print(Value v) {
 }
 
 /* ---- files ----
- * Send files a path (a Text or a String) to read that file: the answer is a
+ * Send files a path (a Text) to read that file: the answer is a
  * Text with its bytes, or nil if it can't be read. Send it [ path text ] to
  * write text to the file, replacing it: the answer is true if it was written.
  * Relative paths start from the working directory. */
@@ -3885,7 +3876,19 @@ static void nr_finish(void) {
 
 static NrClass *nrc_AddressArray;
 static NrClass *nrc_Items;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "files", "message", "member", "conn", "answer", "sender", "gone", "members", "start", "room", "name", "hello", "line", "said", "left", "bye", "client", "session", "AddressArray", "Items", "lobby", "listen"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "message", "member", "conn", "answer", "sender", "gone", "members", "start", "room", "name", "hello", "line", "said", "left", "bye", "client", "session", "s", "AddressArray", "Items", "lobby", "listen"};
+static Txt nr_lit0 = {1, 3, 3, (char *)"nil"};
+static Txt nr_lit1 = {1, 4, 4, (char *)"true"};
+static Txt nr_lit2 = {1, 5, 5, (char *)"false"};
+static Txt nr_lit3 = {1, 1, 1, (char *)"["};
+static Txt nr_lit4 = {1, 2, 2, (char *)", "};
+static Txt nr_lit5 = {1, 1, 1, (char *)"]"};
+static Txt nr_lit6 = {1, 11, 11, (char *)"your name?\n"};
+static Txt nr_lit7 = {1, 21, 21, (char *)"welcome to the room, "};
+static Txt nr_lit8 = {1, 1, 1, (char *)"\n"};
+static Txt nr_lit9 = {1, 2, 2, (char *)": "};
+static Txt nr_lit10 = {1, 6, 6, (char *)" left\n"};
+static Txt nr_lit11 = {1, 57, 57, (char *)"chat server on port 8080; connect with: nc localhost 8080"};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -3894,12 +3897,11 @@ static void fn5(Value *recv, Value *args, Env *env);
 static void fn8(Value *recv, Value *args, Env *env);
 static void fn9(Value *recv, Value *args, Env *env);
 static void fn10(Value *recv, Value *args, Env *env);
-static void fn11(Value *recv, Value *args, Env *env);
-static void fn18(Value *recv, Value *args, Env *env);
+static void fn17(Value *recv, Value *args, Env *env);
+static void fn19(Value *recv, Value *args, Env *env);
+static void fn13(Value *recv, Value *args, Env *env);
+static void fn22(Value *recv, Value *args, Env *env);
 static void fn20(Value *recv, Value *args, Env *env);
-static void fn14(Value *recv, Value *args, Env *env);
-static void fn23(Value *recv, Value *args, Env *env);
-static void fn21(Value *recv, Value *args, Env *env);
 
 static void fn1(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
@@ -3923,7 +3925,7 @@ static void fn2(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Text, "text");
     nr_guard(v_n, nrc_Nil, "n");
     /* line 9 */
-    { Value a0 = nr_str("nil"); nr_b_appendText(recv, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit0); nr_b_appendText(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
@@ -3971,10 +3973,10 @@ static void fn5(Value *recv, Value *args, Env *env) {
     /* line 16 */
     if (nr_test(nr_retain(v_b), slots, nslots)) {
     /* line 16 */
-    { Value a0 = nr_str("true"); nr_b_appendText(recv, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit1); nr_b_appendText(recv, a0); nr_release(a0); }
     } else {
     /* line 16 */
-    { Value a0 = nr_str("false"); nr_b_appendText(recv, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit2); nr_b_appendText(recv, a0); nr_release(a0); }
     }
     goto nr_exit;
 nr_exit: ;
@@ -3986,25 +3988,10 @@ static void fn8(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
-    Value v_s = nr_retain(args[0]);
-    nr_guard((*recv), nrc_Text, "text");
-    nr_guard(v_s, nrc_String, "s");
-    /* line 19 */
-    { Value a0 = nr_retain(v_s); nr_b_appendText(recv, a0); nr_release(a0); }
-    goto nr_exit;
-nr_exit: ;
-    nr_frame_exit(my_addr);
-    nr_release(v_s);
-}
-
-static void fn9(Value *recv, Value *args, Env *env) {
-    (void)args; (void)env;
-    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
-    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_t = nr_retain(args[0]);
     nr_guard((*recv), nrc_Text, "text");
     nr_guard(v_t, nrc_Text, "t");
-    /* line 21 */
+    /* line 19 */
     { Value a0 = nr_retain(v_t); nr_b_appendText(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -4012,14 +3999,14 @@ nr_exit: ;
     nr_release(v_t);
 }
 
-static void fn10(Value *recv, Value *args, Env *env) {
+static void fn9(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_a = nr_retain(args[0]);
     nr_guard((*recv), nrc_Text, "text");
     nr_guard(v_a, nrc_Address, "a");
-    /* line 23 */
+    /* line 21 */
     { Value a0 = nr_retain(v_a); nr_b_appendAddress(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -4027,7 +4014,7 @@ nr_exit: ;
     nr_release(v_a);
 }
 
-static void fn11(Value *recv, Value *args, Env *env) {
+static void fn10(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -4035,24 +4022,24 @@ static void fn11(Value *recv, Value *args, Env *env) {
     Value v_index = nr_int(0);
     nr_guard((*recv), nrc_Text, "text");
     nr_guard(v_items, nrc_Array, "items");
-    /* line 26 */
-    { Value a0 = nr_str("["); nr_b_appendText(recv, a0); nr_release(a0); }
-    /* line 27 */
+    /* line 24 */
+    { Value a0 = nr_lit(&nr_lit3); nr_b_appendText(recv, a0); nr_release(a0); }
+    /* line 25 */
     v_index = nr_int(0LL);
-    /* line 28 */
+    /* line 26 */
     while (v_index.as.i < nr_int(v_items.as.a->len).as.i) {
-    /* line 29 */
+    /* line 27 */
     if (v_index.as.i > nr_int(0LL).as.i) {
-    /* line 29 */
-    { Value a0 = nr_str(", "); nr_b_appendText(recv, a0); nr_release(a0); }
+    /* line 27 */
+    { Value a0 = nr_lit(&nr_lit4); nr_b_appendText(recv, a0); nr_release(a0); }
     }
-    /* line 30 */
+    /* line 28 */
     { Value a0 = nr_retain(nr_get_fast(v_items, v_index.as.i)); nr_b_append(recv, a0); nr_release(a0); }
-    /* line 31 */
+    /* line 29 */
     v_index.as.i += nr_int(1LL).as.i;
     }
-    /* line 33 */
-    { Value a0 = nr_str("]"); nr_b_appendText(recv, a0); nr_release(a0); }
+    /* line 31 */
+    { Value a0 = nr_lit(&nr_lit5); nr_b_appendText(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
@@ -4077,13 +4064,11 @@ static void nr_module0(void) {
     /* line 15 */
     { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
     /* line 19 */
-    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
     /* line 21 */
-    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
     /* line 23 */
-    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 25 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
@@ -4092,7 +4077,7 @@ nr_exit: ;
     nr_release(v_files);
 }
 
-static void fn18(Value *recv, Value *args, Env *env) {
+static void fn17(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -4106,7 +4091,7 @@ nr_exit: ;
     nr_release(v_message);
 }
 
-static void fn20(Value *recv, Value *args, Env *env) {
+static void fn19(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -4124,7 +4109,7 @@ nr_exit: ;
     nr_release(v_conn);
 }
 
-static void fn14(Value *recv, Value *args, Env *env) {
+static void fn13(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -4142,10 +4127,10 @@ static void fn14(Value *recv, Value *args, Env *env) {
     /* line 21 */
     if (nr_test_is(nr_retain(v_message), nrc_Text)) {
     /* line 22 */
-    { Value blk = nr_closure(fn18, 1, 1, v_message); Env *env = blk.as.f.env; Value src = nr_retain((*recv));
+    { Value blk = nr_closure(fn17, 1, 1, v_message); Env *env = blk.as.f.env; Value src = nr_retain((*recv));
       long n = nr_source_len(src, "each");
       for (long k = 0; k < n; k++) { Value el = src.as.a->data[k];
-        Value e = nr_retain(el); fn18(&e, NULL, env); nr_release(e);
+        Value e = nr_retain(el); fn17(&e, NULL, env); nr_release(e);
       }
       nr_release(src); nr_release(blk); }
     } else {
@@ -4158,7 +4143,7 @@ static void fn14(Value *recv, Value *args, Env *env) {
     /* line 27 */
     { Value a0 = nr_retain(nr_get_fast(v_gone, 0LL)); nr_b_assign(&v_conn, a0); nr_release(a0); }
     /* line 28 */
-    { Value a0 = nr_closure(fn20, 2, 1, v_conn); nr_b_filter(recv, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn19, 2, 1, v_conn); nr_b_filter(recv, a0); nr_release(a0); }
     }
     }
     goto nr_exit;
@@ -4170,7 +4155,7 @@ nr_exit: ;
     nr_release(v_conn);
 }
 
-static void fn23(Value *recv, Value *args, Env *env) {
+static void fn22(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -4188,7 +4173,7 @@ static void fn23(Value *recv, Value *args, Env *env) {
     /* line 39 */
     { Value a0 = nr_retain((*recv)); Value a1 = nr_retain((*recv)); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 40 */
-    { Value a0 = nr_retain((*recv)); Value a1 = nr_str("your name?\n"); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain((*recv)); Value a1 = nr_lit(&nr_lit6); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 41 */
     nr_receive(&my_addr, &v_name);
     /* line 42 */
@@ -4198,9 +4183,9 @@ static void fn23(Value *recv, Value *args, Env *env) {
     /* line 44 */
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_hello, a0, "hello"); nr_release(a0); }
     /* line 45 */
-    { Value a0 = nr_str("welcome to the room, "); nr_b_appendText(&v_hello, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit7); nr_b_appendText(&v_hello, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_name); nr_b_append(&v_hello, a0); nr_release(a0); }
-    { Value a0 = nr_str("\n"); nr_b_appendText(&v_hello, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit8); nr_b_appendText(&v_hello, a0); nr_release(a0); }
     /* line 46 */
     { Value a0 = nr_retain((*recv)); Value a1 = nr_retain(v_hello); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 48 */
@@ -4211,9 +4196,9 @@ static void fn23(Value *recv, Value *args, Env *env) {
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_said, a0, "said"); nr_release(a0); }
     /* line 51 */
     { Value a0 = nr_retain(v_name); nr_b_append(&v_said, a0); nr_release(a0); }
-    { Value a0 = nr_str(": "); nr_b_appendText(&v_said, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit9); nr_b_appendText(&v_said, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_line); nr_b_append(&v_said, a0); nr_release(a0); }
-    { Value a0 = nr_str("\n"); nr_b_appendText(&v_said, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit8); nr_b_appendText(&v_said, a0); nr_release(a0); }
     /* line 52 */
     { Value a0 = nr_retain(v_room); Value a1 = nr_retain(v_said); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 53 */
@@ -4229,7 +4214,7 @@ static void fn23(Value *recv, Value *args, Env *env) {
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_bye, a0, "bye"); nr_release(a0); }
     /* line 60 */
     { Value a0 = nr_retain(v_name); nr_b_append(&v_bye, a0); nr_release(a0); }
-    { Value a0 = nr_str(" left\n"); nr_b_appendText(&v_bye, a0); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit10); nr_b_appendText(&v_bye, a0); nr_release(a0); }
     /* line 61 */
     { Value a0 = nr_retain(v_room); Value a1 = nr_retain(v_bye); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
@@ -4247,7 +4232,7 @@ nr_exit: ;
     nr_release(v_bye);
 }
 
-static void fn21(Value *recv, Value *args, Env *env) {
+static void fn20(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
@@ -4263,7 +4248,7 @@ static void fn21(Value *recv, Value *args, Env *env) {
     /* line 37 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
     /* line 38 */
-    { Value a0 = nr_retain(v_conn); Value a1 = nr_closure(fn23, 3, 1, v_room); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_conn); Value a1 = nr_closure(fn22, 3, 1, v_room); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 64 */
     { Value a0 = nr_retain(v_session); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
@@ -4297,11 +4282,11 @@ static void nr_main(void) {
     /* line 16 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_room, a0, "room"); nr_release(a0); }
     /* line 17 */
-    { Value a0 = nr_new_instance(nrc_AddressArray); Value a1 = nr_closure(fn14, 3, 0); nr_b_actor(&v_room, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_new_instance(nrc_AddressArray); Value a1 = nr_closure(fn13, 3, 0); nr_b_actor(&v_room, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 34 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_lobby, a0, "lobby"); nr_release(a0); }
     /* line 35 */
-    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn21, 3, 1, v_room); nr_b_actor(&v_lobby, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn20, 3, 1, v_room); nr_b_actor(&v_lobby, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 68 */
     { Value a0 = nr_new_instance(nrc_Items); nr_let(&v_listen, a0, "listen"); nr_release(a0); }
     /* line 69 */
@@ -4310,7 +4295,7 @@ static void nr_main(void) {
     /* line 72 */
     { Value a0 = nr_retain(v_network); Value a1 = nr_retain(v_listen); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 74 */
-    { Value a0 = nr_retain(v_console); Value a1 = nr_str("chat server on port 8080; connect with: nc localhost 8080"); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_console); Value a1 = nr_lit(&nr_lit11); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
     nr_finish();

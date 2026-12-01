@@ -22,9 +22,7 @@ line append "read " append contents.length append " bytes: " append parts
 frame send console line
 
 # Writing again replaces the file.
-let short Text
-short append "short"
-written writeFile path short
+written writeFile path "short"
 let again Text
 again readFile path
 let line Text
@@ -40,7 +38,7 @@ line append "missing file: " append missing
 frame send console line
 
 let failed true
-failed writeFile "/tmp/no/such/directory/file.txt" note
+failed writeFile "/tmp/no/such/directory/file.txt" "x"
 let line Text
 line append "write into a missing directory: " append failed
 frame send console line

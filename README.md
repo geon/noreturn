@@ -141,7 +141,7 @@ It steps through a copy of the source, so changing the array inside doesn't chan
 
 ## Texts
 
-A `Text` holds bytes. Reading one, a `String` literal works just as well, and `==` compares a Text with a String by their bytes. Positions count bytes.
+A `Text` holds bytes, and a string literal is a Text: `let path "notes"` makes one, and `path append ".txt"` changes this copy only, as with any value. `==` compares two Texts by their bytes. Positions count bytes.
 
 ```
 parts split line " "              # push the pieces between separators
@@ -170,7 +170,7 @@ Line format [ text l |
 
 Copies of the class use it too, unless they have their own.
 
-Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendText` (a String or Text), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
+Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendText` (a Text), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
 
 A program replaces a built-in class's format like any other. To write the number itself, the block uses the primitive, since `append` would ask Int's format again:
 
@@ -238,7 +238,7 @@ line append "total: " append total
 frame send console line
 ```
 
-`files` is the address of the file system. Send it a path (a Text or a String) to read that file: the answer is a Text with its bytes, or `nil` if it can't be read. Send it `[ path text ]` to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
+`files` is the address of the file system. Send it a path to read that file: the answer is a Text with its bytes, or `nil` if it can't be read. Send it `[ path text ]` to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
 
 ```
 import "files"

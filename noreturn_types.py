@@ -19,7 +19,6 @@ other argument classes is an error.
 from noreturnc import BUILTIN_CLASSES, LITERALS, OPS, CompileError
 
 OBJECT = "Object"
-TEXTS = ("Text", "String")  # read the same way: a String literal works wherever a Text is read
 
 
 class Scope:
@@ -118,7 +117,7 @@ class Classes:
             return OBJECT
         if self.is_array(t):
             return self.element(t)
-        if isinstance(t, str) and (self.inherits(t, "Range") or t in TEXTS):
+        if isinstance(t, str) and (self.inherits(t, "Range") or t == "Text"):
             return "Int"  # a Range's Ints, a Text's bytes
         return None
 
@@ -284,7 +283,7 @@ class Checker:
         if a.kind == "float":
             return "Float"
         if a.kind == "str":
-            return "String"
+            return "Text"
         if a.kind == "path":
             return self.path_type(a.val[0], a.val[1], scope, a.line)
         if a.kind == "block":
@@ -352,8 +351,8 @@ class Checker:
 
     def check_text_msg(self, name, t, args, line):
         def text(a, what):
-            if a != OBJECT and a not in TEXTS:
-                raise CompileError(line, f"{name}: {what} must be a Text or a String, got {name_of(a)}")
+            if a != OBJECT and a != "Text":
+                raise CompileError(line, f"{name}: {what} must be a Text, got {name_of(a)}")
         if name == "split":
             if not self.classes.is_array(t) or not self.fits(self.classes.element(t), "Text"):
                 raise CompileError(line, f"split: the receiver must be an array of Texts, got {name_of(t)}")
@@ -503,7 +502,7 @@ class Checker:
         elif name in OPS:
             self.expect("Bool", t, line, f"{name} receiver (an answer)")
             if name in ("==", "!="):
-                if not self.same(args[0], args[1]) and not (args[0] in TEXTS and args[1] in TEXTS):
+                if not self.same(args[0], args[1]):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
             else:
                 a, b = args
@@ -582,8 +581,8 @@ class Checker:
                 self.expect("Float", a, line, name)
             elif name == "appendAddress":
                 self.expect("Address", a, line, name)
-            elif name == "appendText" and not (self.fits("String", a) or self.fits("Text", a)):
-                raise CompileError(line, f"appendText: expected String or Text, got {name_of(a)}")
+            elif name == "appendText":
+                self.expect("Text", a, line, name)
             elif name == "appendFields" and a != OBJECT and not self.classes.is_record(a):
                 raise CompileError(line, f"appendFields: expected a record, got {name_of(a)}")
         else:

@@ -28,11 +28,11 @@
 #pragma GCC diagnostic ignored "-Wunused-const-variable"
 
 typedef enum {
-    T_NIL, T_INT, T_BOOL, T_STRING, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
+    T_NIL, T_INT, T_BOOL, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
     T_RECORD, T_FLOAT, NR_NTAGS
 } Tag;
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "String", "Array", "Text", "Block", "Function", "Frame", "Address", "Record", "Float"};
+    "Nil", "Int", "Bool", "Array", "Text", "Block", "Function", "Frame", "Address", "Record", "Float"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -58,7 +58,6 @@ struct Value {
     union {
         int64_t i;
         double d;
-        const char *s;
         Arr *a;
         Rec *r;
         Txt *t;
@@ -100,7 +99,7 @@ struct NrClass {
  * the first change to a copy makes the copy its own. */
 static Txt nr_empty_text = {1, 0, 0, NULL};
 static Value nr_proto_nil = {T_NIL, {.i = 0}}, nr_proto_int = {T_INT, {.i = 0}},
-    nr_proto_bool = {T_BOOL, {.i = 0}}, nr_proto_string = {T_STRING, {.s = ""}},
+    nr_proto_bool = {T_BOOL, {.i = 0}},
     nr_proto_text = {T_TEXT, {.t = &nr_empty_text}},
     nr_proto_address = {T_ADDRESS, {.i = -1}}, /* nowhere: `actor` binds a copy to an actor */
     nr_proto_float = {T_FLOAT, {.d = 0.0}};
@@ -110,7 +109,6 @@ static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0, NULL};
 NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL, &nr_proto_nil);
 NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT, &nr_proto_int);
 NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL, &nr_proto_bool);
-NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING, &nr_proto_string);
 NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY, NULL);
 NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT, &nr_proto_text);
 NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
@@ -119,13 +117,13 @@ NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME, NULL);
 NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
 NR_BUILTIN_CLASS(nr_cls_float, "Float", T_FLOAT, &nr_proto_float);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
-    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_String = &nr_cls_string,
+    *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool,
     *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
     *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
     *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float;
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
-    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_string, &nr_cls_array, &nr_cls_text,
+    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_array, &nr_cls_text,
     &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object, &nr_cls_float};
 
 static NrClass *nr_class_of(Value v) {
@@ -186,7 +184,9 @@ static Value nr_bool(int b) { Value v; v.tag = T_BOOL; v.as.i = b != 0; return v
 /* A condition's answer: a Bool that is not set yet. */
 #define NR_UNSET (-1)
 static Value nr_ubool(void) { Value v; v.tag = T_BOOL; v.as.i = NR_UNSET; return v; }
-static Value nr_str(const char *s) { Value v; v.tag = T_STRING; v.as.s = s; return v; }
+/* A literal: a Text the program holds one reference to forever, so it is never
+ * freed, and every holder's first change makes the holder a copy of its own. */
+static inline Value nr_lit(Txt *t) { t->rc++; Value v; v.tag = T_TEXT; v.as.t = t; return v; }
 static Value nr_block(void *label, void *frame) {
     Value v; v.tag = T_BLOCK; v.as.b.label = label; v.as.b.frame = frame; return v;
 }
@@ -653,17 +653,12 @@ static void nr_expect_unset(const Value *self, const char *op) {
 static int nr_text_bytes(Value v, const char **data, long *len);
 
 static int nr_equal(Value a, Value b, const char *op) {
-    const char *x, *y;
-    long nx, ny;
-    if (a.tag != b.tag && nr_text_bytes(a, &x, &nx) && nr_text_bytes(b, &y, &ny))
-        return nx == ny && (nx == 0 || memcmp(x, y, (size_t)nx) == 0); /* a Text and a String: their bytes */
     if (nr_class_of(a) != nr_class_of(b))
         nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
     switch (a.tag) {
     case T_NIL: return 1;
     case T_INT: case T_BOOL: case T_ADDRESS: return a.as.i == b.as.i;
     case T_FLOAT: return a.as.d == b.as.d; /* NaN equals nothing, itself included */
-    case T_STRING: return strcmp(a.as.s, b.as.s) == 0;
     case T_TEXT:
         return a.as.t == b.as.t || (a.as.t->len == b.as.t->len
                                     && (a.as.t->len == 0 || memcmp(a.as.t->data, b.as.t->data, (size_t)a.as.t->len) == 0));
@@ -930,7 +925,6 @@ static int64_t nr_as_int(Value v, const char *name) {
 
 static long nr_source_len_slow(Value src, const char *name) {
     if (src.tag == T_TEXT) return src.as.t->len;
-    if (src.tag == T_STRING) return (long)strlen(src.as.s);
     if (src.tag == T_RECORD && nr_inherits(src.as.r->cls, nrc_Range)) {
         int64_t from = src.as.r->f[0].as.i, until = src.as.r->f[1].as.i, step = src.as.r->f[2].as.i;
         if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
@@ -957,7 +951,6 @@ static inline Value nr_source_at(Value src, long k) {
     switch (src.tag) {
     case T_ARRAY: return src.as.a->data[k];
     case T_TEXT: return nr_int((unsigned char)src.as.t->data[k]);  /* a Text's bytes */
-    case T_STRING: return nr_int((unsigned char)src.as.s[k]);
     default: return nr_int(src.as.r->f[0].as.i + k * src.as.r->f[2].as.i);
     }
 }
@@ -1119,12 +1112,11 @@ static void nr_b_appendFloat(Value *self, Value v) {
     nr_txt_append(self, buf, (size_t)n);
 }
 
-/* `text appendText s`: the characters of a String or a Text. */
+/* `text appendText s`: the bytes of another Text. */
 static void nr_b_appendText(Value *self, Value v) {
     nr_expect(self, T_TEXT, "appendText", "receiver");
-    if (v.tag == T_STRING) nr_txt_append(self, v.as.s, strlen(v.as.s));
-    else if (v.tag == T_TEXT) nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len);
-    else nr_fail("appendText: expected String or Text, got %s", nr_type_name(v));
+    nr_expect(&v, T_TEXT, "appendText", "argument");
+    nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len);
 }
 
 /* `text appendAddress a`: "nowhere", or "address 3". */
@@ -1155,17 +1147,16 @@ static void nr_b_appendFields(Value *self, Value v) {
 }
 
 /* ---- reading Texts ----
- * A String literal works wherever a Text is read. Positions count bytes. */
+ * Positions count bytes. */
 
-/* The bytes of a Text or a String. 0 for any other value. */
+/* The bytes of a Text. 0 for any other value. */
 static int nr_text_bytes(Value v, const char **data, long *len) {
     if (v.tag == T_TEXT) { *data = v.as.t->data; *len = v.as.t->len; return 1; }
-    if (v.tag == T_STRING) { *data = v.as.s; *len = (long)strlen(v.as.s); return 1; }
     return 0;
 }
 
 static void nr_expect_text(Value v, const char *name, const char **data, long *len) {
-    if (!nr_text_bytes(v, data, len)) nr_fail("%s: expected a Text or a String, got %s", name, nr_type_name(v));
+    if (!nr_text_bytes(v, data, len)) nr_fail("%s: expected a Text, got %s", name, nr_type_name(v));
 }
 
 /* Where needle first occurs in text at or after from, or -1. */
@@ -1551,7 +1542,7 @@ static void nr_b_actor(Value *self, Value state, Value handler) {
     b->waiter = t;
 }
 
-/* Any value as text: Text and String as they are, everything else as `append` shows it. */
+/* Any value as text: a Text as it is, everything else as `append` shows it. */
 static Value nr_as_text(Value v) {
     Value t = nr_new_text();
     nr_b_append(&t, v);
@@ -1567,7 +1558,7 @@ static void nr_console_print(Value v) {
 }
 
 /* ---- files ----
- * Send files a path (a Text or a String) to read that file: the answer is a
+ * Send files a path (a Text) to read that file: the answer is a
  * Text with its bytes, or nil if it can't be read. Send it [ path text ] to
  * write text to the file, replacing it: the answer is true if it was written.
  * Relative paths start from the working directory. */

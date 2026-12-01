@@ -16,8 +16,6 @@ Bool format [ text b |
     frame ifElse b [ text appendText "true" ] [ text appendText "false" ]
 ]
 
-String format [ text s | text appendText s ]
-
 Text format [ text t | text appendText t ]
 
 Address format [ text a | text appendAddress a ]

@@ -1,0 +1,5 @@
+abs -7 7, abs 7 7, neg 5 -5
+min 3 9 3, min 9 3 3, max 3 9 9
+clamped [0, 42, 100]
+abs -2.5 2.5, neg 2.5 -2.5, min 1.5 -0.5 -0.5, max 1.5 2.25 2.25
+abs nan nan, 1.0 min nan 1.0

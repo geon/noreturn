@@ -1,0 +1,56 @@
+# math.noreturn: the math library's abs, neg, min and max.
+
+import "lib/math"
+
+let a -7
+a abs
+let b 7
+b abs
+let c 5
+c neg
+let line Text
+line append "abs -7 " append a append ", abs 7 " append b append ", neg 5 " append c
+frame send console line
+
+let lo 3
+lo min 9
+let lo2 9
+lo2 min 3
+let hi 3
+hi max 9
+let line Text
+line append "min 3 9 " append lo append ", min 9 3 " append lo2 append ", max 3 9 " append hi
+frame send console line
+
+# Clamp into 0..100: max with the low end, then min with the high end.
+let Ints Array of Int
+let readings Ints
+readings push -20 push 42 push 250
+readings map [ r | r max 0 min 100 ]
+let line Text
+line append "clamped " append readings
+frame send console line
+
+let x -2.5
+x abs
+let y 2.5
+y neg
+let small 1.5
+small min -0.5
+let large 1.5
+large max 2.25
+let line Text
+line append "abs -2.5 " append x append ", neg 2.5 " append y
+line append ", min 1.5 -0.5 " append small append ", max 1.5 2.25 " append large
+frame send console line
+
+# NaN: comparisons with it are false, so min and max keep the receiver.
+let nan 0.0
+nan / 0.0
+let nanAbs nan
+nanAbs abs
+let kept 1.0
+kept min nan
+let line Text
+line append "abs nan " append nanAbs append ", 1.0 min nan " append kept
+frame send console line

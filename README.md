@@ -47,6 +47,8 @@ let numbers IntArray       # a class used as a value is a new, empty instance
 
 The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and plain `Array` elements are `Object`s, which the runtime checks instead.
 
+Where the classes are proven, the compiler emits plain C: Int and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
+
 ## Blocks and methods
 
 `[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate:

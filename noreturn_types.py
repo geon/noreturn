@@ -103,6 +103,13 @@ class Checker:
         self.main.vars.update(console="Address", network="Address")
         self.signatures = {}  # (method name, receiver class) -> (argument classes, line)
         self.checked_blocks = set()
+        self.block_scopes = {}  # id of a block Arg with parameters -> every scope it was checked in
+
+    def scope_for(self, block):
+        """The scope a block with parameters was checked in, if there is exactly one.
+        The code generator compiles such a block with static types."""
+        scopes = self.block_scopes.get(id(block), [])
+        return scopes[0] if len(scopes) == 1 else None
 
     # -- compatibility
 
@@ -232,6 +239,7 @@ class Checker:
         self.checked_blocks.add(key)
         scope = Scope(creator)
         scope.vars.update(zip(params, param_types))
+        self.block_scopes.setdefault(id(arg), []).append(scope)
         self.check_stmts(stmts, scope)
 
     def check_condition(self, a, scope, line):
@@ -256,6 +264,7 @@ class Checker:
         params, stmts = block.val
         scope = Scope(self.main)
         scope.vars.update(zip(params, [cls] + list(arg_types)))
+        self.block_scopes.setdefault(id(block), []).append(scope)
         self.check_stmts(stmts, scope)
 
     # -- messages
@@ -337,4 +346,6 @@ class Checker:
 
 
 def check(program):
-    Checker(program).check()
+    checker = Checker(program)
+    checker.check()
+    return checker

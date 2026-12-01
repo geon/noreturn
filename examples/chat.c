@@ -74,10 +74,11 @@ struct NrClass {
     Tag tag;          /* how instances are stored */
     NrClass *elem;    /* arrays: the class of the elements; NULL for any */
     NrMethod *methods;
+    int scalar_elems; /* the elements are Ints, Bools or Addresses: no reference counting */
 };
 
-static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL};
-#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL}
+static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0};
+#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL, 0}
 NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL);
 NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT);
 NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL);
@@ -190,7 +191,8 @@ static inline void nr_release(Value v) {
 static void nr_release_heap(Value v) {
     if (v.tag == T_ARRAY) {
         if (--v.as.a->rc == 0) {
-            for (long k = 0; k < v.as.a->len; k++) nr_release(v.as.a->data[k]);
+            if (!v.as.a->cls->scalar_elems)
+                for (long k = 0; k < v.as.a->len; k++) nr_release(v.as.a->data[k]);
             free(v.as.a->data);
             free(v.as.a);
         }
@@ -250,13 +252,23 @@ static void nr_expect(const Value *v, Tag t, const char *method, const char *rol
 }
 
 /* Copy-on-write: make the receiver's heap object exclusively ours before mutating it. */
-static void nr_arr_unique(Value *self) {
+static void nr_arr_clone(Value *self);
+
+/* Inlined: the common case, an array with one owner, is a single test. */
+static inline void nr_arr_unique(Value *self) {
+    if (self->as.a->rc != 1) nr_arr_clone(self);
+}
+
+static void nr_arr_clone(Value *self) {
     Arr *a = self->as.a;
-    if (a->rc == 1) return;
     Arr *c = nr_alloc(sizeof *c);
     c->rc = 1; c->len = a->len; c->cap = a->len; c->cls = a->cls;
     c->data = nr_alloc(sizeof(Value) * (size_t)a->len);
-    for (long k = 0; k < a->len; k++) c->data[k] = nr_retain(a->data[k]);
+    if (a->cls->scalar_elems) {
+        if (a->len) memcpy(c->data, a->data, sizeof(Value) * (size_t)a->len);
+    } else {
+        for (long k = 0; k < a->len; k++) c->data[k] = nr_retain(a->data[k]);
+    }
     a->rc--;
     self->as.a = c;
 }
@@ -281,6 +293,7 @@ static NrClass *nr_subclass(const char *name, NrClass *parent) {
     if (!nr_inherits(parent, nrc_Array)) nr_fail("let %s: only Array can be copied into a new class", name);
     NrClass *c = nr_alloc(sizeof *c);
     c->name = name; c->parent = parent; c->tag = parent->tag; c->elem = parent->elem; c->methods = NULL;
+    c->scalar_elems = parent->scalar_elems;
     return c;
 }
 
@@ -289,6 +302,7 @@ static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
     if (cls->tag != T_ARRAY || cls == nrc_Array) nr_fail("of: only a copy of Array can get an element type");
     if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
     cls->elem = elem;
+    cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address;
 }
 
 /* A class used as a value: a new, empty instance. */
@@ -416,6 +430,53 @@ static void nr_path_set1(NrSlot *slots, int nslots, Value *root, const NrSeg *se
         return;
     }
     nr_path_set(slots, nslots, root, seg, v);
+}
+
+/* ---- typed code ----
+ * The compiler uses these where the checker proved the classes involved:
+ * an array whose elements are Ints, Bools or Addresses, and an Int index. */
+
+static void nr_bounds(int64_t i, long len) {
+    nr_fail("path: index %lld out of bounds (length %ld)", (long long)i, len);
+}
+
+static inline Value nr_get_fast(Value arr, int64_t i) {
+    if ((uint64_t)i >= (uint64_t)arr.as.a->len) nr_bounds(i, arr.as.a->len);
+    return arr.as.a->data[i];
+}
+
+static inline void nr_put_fast(Value *arr, int64_t i, Value v) {
+    if ((uint64_t)i >= (uint64_t)arr->as.a->len) nr_bounds(i, arr->as.a->len);
+    nr_arr_unique(arr);
+    arr->as.a->data[i] = v; /* scalar elements: nothing to release */
+}
+
+/* push, where the compiler proved the element's class: no class check. */
+static inline void nr_push_fast(Value *self, Value v) {
+    nr_arr_unique(self);
+    Arr *a = self->as.a;
+    if (a->len == a->cap) {
+        a->cap = a->cap ? a->cap * 2 : 8;
+        a->data = realloc(a->data, sizeof(Value) * (size_t)a->cap);
+        if (!a->data) nr_fail("out of memory");
+    }
+    a->data[a->len++] = v;
+}
+
+static inline void nr_swap_fast(Value *arr, int64_t i, int64_t j) {
+    long len = arr->as.a->len;
+    if ((uint64_t)i >= (uint64_t)len) nr_bounds(i, len);
+    if ((uint64_t)j >= (uint64_t)len) nr_bounds(j, len);
+    nr_arr_unique(arr);
+    Value *d = arr->as.a->data, t = d[i];
+    d[i] = d[j];
+    d[j] = t;
+}
+
+/* On entry to typed code: the value must be of the class it was compiled for. */
+static void nr_guard(Value v, NrClass *cls, const char *name) {
+    if (!nr_inherits(nr_class_of(v), cls))
+        nr_fail("%s was compiled as %s, got %s", name, cls->name, nr_type_name(v));
 }
 
 /* ---- conditions ----
@@ -954,18 +1015,19 @@ static void nr_finish(void) {
 
 static NrClass *nrc_AddressArray;
 static const char *const nr_name_list[] = {"length", "member", "sender", "answer", "line", "message", "members", "console", "network", "AddressArray", "room", "listen"};
-static void fn10(Value *recv, Value *args, Env *env);
-static void fn11(Value *recv, Value *args, Env *env);
+static void fn5(Value *recv, Value *args, Env *env);
+static void fn7(Value *recv, Value *args, Env *env);
 static void fn1(Value *recv, Value *args, Env *env);
 
-static void fn10(Value *recv, Value *args, Env *env) {
+static void fn5(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_member = nr_retain(args[0]);
     Value v_sender = nr_retain(env->v[0]);
-    NrSlot slots[] = {{3, recv}, {1, &v_member}, {2, &v_sender}}; int nslots = 3;
-    (void)slots; (void)nslots;
+    nr_guard((*recv), nrc_Bool, "answer");
+    nr_guard(v_member, nrc_Address, "member");
+    nr_guard(v_sender, nrc_Address, "sender");
     /* line 18 */
     { Value a0 = nr_retain(v_member); Value a1 = nr_retain(v_sender); nr_b_ne(recv, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
@@ -975,13 +1037,13 @@ nr_exit: ;
     nr_release(v_sender);
 }
 
-static void fn11(Value *recv, Value *args, Env *env) {
+static void fn7(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_line = nr_retain(env->v[0]);
-    NrSlot slots[] = {{1, recv}, {4, &v_line}}; int nslots = 2;
-    (void)slots; (void)nslots;
+    nr_guard((*recv), nrc_Address, "member");
+    nr_guard(v_line, nrc_Text, "line");
     /* line 26 */
     { Value a0 = nr_retain((*recv)); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
@@ -997,46 +1059,20 @@ static void fn1(Value *recv, Value *args, Env *env) {
     Value v_message = nr_retain(args[0]);
     Value v_sender = nr_retain(args[1]);
     Value v_line = nr_nil();
-    NrSlot slots[] = {{6, recv}, {5, &v_message}, {2, &v_sender}, {4, &v_line}}; int nslots = 4;
-    (void)slots; (void)nslots;
+    nr_guard((*recv), nrc_AddressArray, "members");
+    nr_guard(v_sender, nrc_Address, "sender");
     /* line 13 */
     if (nr_test_is(nr_retain(v_message), nrc_Address)) {
-        { Value b = nr_block(&&B3, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R2; goto *L; }
-R2: ;
-    } else {
-        { Value b = nr_block(&&B5, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R4; goto *L; }
-R4: ;
-    }
-    goto nr_exit;
-B3: ;
     /* line 14 */
     { Value a0 = nr_retain(v_message); nr_b_push(recv, a0); nr_release(a0); }
     /* line 15 */
     { Value a0 = nr_retain(v_message); Value a1 = nr_str("welcome to the room\n"); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    goto *ks[--kp];
-B5: ;
+    } else {
     /* line 17 */
     if (nr_test_is(nr_retain(v_message), nrc_Nil)) {
-        { Value b = nr_block(&&B7, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R6; goto *L; }
-R6: ;
-    } else {
-        { Value b = nr_block(&&B9, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R8; goto *L; }
-R8: ;
-    }
-    goto *ks[--kp];
-B7: ;
     /* line 18 */
-    { Value a0 = nr_closure(fn10, 2, 1, v_sender); nr_b_filter(recv, a0); nr_release(a0); }
-    goto *ks[--kp];
-B9: ;
+    { Value a0 = nr_closure(fn5, 2, 1, v_sender); nr_b_filter(recv, a0); nr_release(a0); }
+    } else {
     /* line 20 */
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
     /* line 21 */
@@ -1045,8 +1081,10 @@ B9: ;
     { Value a0 = nr_retain(v_message); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str("\n"); nr_b_append(&v_line, a0); nr_release(a0); }
     /* line 26 */
-    { Value a0 = nr_closure(fn11, 1, 1, v_line); nr_b_each(recv, a0); nr_release(a0); }
-    goto *ks[--kp];
+    { Value a0 = nr_closure(fn7, 1, 1, v_line); nr_b_each(recv, a0); nr_release(a0); }
+    }
+    }
+    goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_message);
@@ -1062,8 +1100,6 @@ static void nr_main(void) {
     Value v_AddressArray = nr_nil();
     Value v_room = nr_nil();
     Value v_listen = nr_nil();
-    NrSlot slots[] = {{7, &v_console}, {8, &v_network}, {9, &v_AddressArray}, {10, &v_room}, {11, &v_listen}}; int nslots = 5;
-    (void)slots; (void)nslots;
     /* line 9 */
     nrc_AddressArray = nr_subclass("AddressArray", nrc_Array);
     nr_class_of_elements(nrc_AddressArray, nrc_Address);

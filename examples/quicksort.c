@@ -74,10 +74,11 @@ struct NrClass {
     Tag tag;          /* how instances are stored */
     NrClass *elem;    /* arrays: the class of the elements; NULL for any */
     NrMethod *methods;
+    int scalar_elems; /* the elements are Ints, Bools or Addresses: no reference counting */
 };
 
-static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL};
-#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL}
+static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0};
+#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL, 0}
 NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL);
 NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT);
 NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL);
@@ -190,7 +191,8 @@ static inline void nr_release(Value v) {
 static void nr_release_heap(Value v) {
     if (v.tag == T_ARRAY) {
         if (--v.as.a->rc == 0) {
-            for (long k = 0; k < v.as.a->len; k++) nr_release(v.as.a->data[k]);
+            if (!v.as.a->cls->scalar_elems)
+                for (long k = 0; k < v.as.a->len; k++) nr_release(v.as.a->data[k]);
             free(v.as.a->data);
             free(v.as.a);
         }
@@ -250,13 +252,23 @@ static void nr_expect(const Value *v, Tag t, const char *method, const char *rol
 }
 
 /* Copy-on-write: make the receiver's heap object exclusively ours before mutating it. */
-static void nr_arr_unique(Value *self) {
+static void nr_arr_clone(Value *self);
+
+/* Inlined: the common case, an array with one owner, is a single test. */
+static inline void nr_arr_unique(Value *self) {
+    if (self->as.a->rc != 1) nr_arr_clone(self);
+}
+
+static void nr_arr_clone(Value *self) {
     Arr *a = self->as.a;
-    if (a->rc == 1) return;
     Arr *c = nr_alloc(sizeof *c);
     c->rc = 1; c->len = a->len; c->cap = a->len; c->cls = a->cls;
     c->data = nr_alloc(sizeof(Value) * (size_t)a->len);
-    for (long k = 0; k < a->len; k++) c->data[k] = nr_retain(a->data[k]);
+    if (a->cls->scalar_elems) {
+        if (a->len) memcpy(c->data, a->data, sizeof(Value) * (size_t)a->len);
+    } else {
+        for (long k = 0; k < a->len; k++) c->data[k] = nr_retain(a->data[k]);
+    }
     a->rc--;
     self->as.a = c;
 }
@@ -281,6 +293,7 @@ static NrClass *nr_subclass(const char *name, NrClass *parent) {
     if (!nr_inherits(parent, nrc_Array)) nr_fail("let %s: only Array can be copied into a new class", name);
     NrClass *c = nr_alloc(sizeof *c);
     c->name = name; c->parent = parent; c->tag = parent->tag; c->elem = parent->elem; c->methods = NULL;
+    c->scalar_elems = parent->scalar_elems;
     return c;
 }
 
@@ -289,6 +302,7 @@ static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
     if (cls->tag != T_ARRAY || cls == nrc_Array) nr_fail("of: only a copy of Array can get an element type");
     if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
     cls->elem = elem;
+    cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address;
 }
 
 /* A class used as a value: a new, empty instance. */
@@ -416,6 +430,53 @@ static void nr_path_set1(NrSlot *slots, int nslots, Value *root, const NrSeg *se
         return;
     }
     nr_path_set(slots, nslots, root, seg, v);
+}
+
+/* ---- typed code ----
+ * The compiler uses these where the checker proved the classes involved:
+ * an array whose elements are Ints, Bools or Addresses, and an Int index. */
+
+static void nr_bounds(int64_t i, long len) {
+    nr_fail("path: index %lld out of bounds (length %ld)", (long long)i, len);
+}
+
+static inline Value nr_get_fast(Value arr, int64_t i) {
+    if ((uint64_t)i >= (uint64_t)arr.as.a->len) nr_bounds(i, arr.as.a->len);
+    return arr.as.a->data[i];
+}
+
+static inline void nr_put_fast(Value *arr, int64_t i, Value v) {
+    if ((uint64_t)i >= (uint64_t)arr->as.a->len) nr_bounds(i, arr->as.a->len);
+    nr_arr_unique(arr);
+    arr->as.a->data[i] = v; /* scalar elements: nothing to release */
+}
+
+/* push, where the compiler proved the element's class: no class check. */
+static inline void nr_push_fast(Value *self, Value v) {
+    nr_arr_unique(self);
+    Arr *a = self->as.a;
+    if (a->len == a->cap) {
+        a->cap = a->cap ? a->cap * 2 : 8;
+        a->data = realloc(a->data, sizeof(Value) * (size_t)a->cap);
+        if (!a->data) nr_fail("out of memory");
+    }
+    a->data[a->len++] = v;
+}
+
+static inline void nr_swap_fast(Value *arr, int64_t i, int64_t j) {
+    long len = arr->as.a->len;
+    if ((uint64_t)i >= (uint64_t)len) nr_bounds(i, len);
+    if ((uint64_t)j >= (uint64_t)len) nr_bounds(j, len);
+    nr_arr_unique(arr);
+    Value *d = arr->as.a->data, t = d[i];
+    d[i] = d[j];
+    d[j] = t;
+}
+
+/* On entry to typed code: the value must be of the class it was compiled for. */
+static void nr_guard(Value v, NrClass *cls, const char *name) {
+    if (!nr_inherits(nr_class_of(v), cls))
+        nr_fail("%s was compiled as %s, got %s", name, cls->name, nr_type_name(v));
 }
 
 /* ---- conditions ----
@@ -953,20 +1014,10 @@ static void nr_finish(void) {
 
 
 static NrClass *nrc_IntArray;
-static const char *const nr_name_list[] = {"length", "quicksort", "last", "index", "first", "pivot", "boundary", "beforeBoundary", "afterBoundary", "items", "n", "limit", "answer", "lastRandom", "previous", "position", "console", "network", "IntArray", "numbers", "original", "small", "line", "seed", "random", "value", "sorted", "lowest", "highest"};
-static const NrSeg path4[] = {{0, 2}};
-static const NrSeg path9[] = {{0, 3}};
-static const NrSeg path12[] = {{0, 0}};
-static const NrSeg path16[] = {{0, 0}};
-static const NrSeg path19[] = {{0, 0}};
-static const NrSeg path22[] = {{0, 0}};
-static const NrSeg path25[] = {{1, 0LL}};
-static const NrSeg path26[] = {{0, 13}};
-static const NrSeg path27[] = {{0, 0}};
-static const NrSeg path28[] = {{0, 14}};
-static const NrSeg path29[] = {{0, 15}};
+static const char *const nr_name_list[] = {"length", "quicksort", "first", "last", "pivot", "boundary", "index", "beforeBoundary", "afterBoundary", "items", "n", "limit", "answer", "console", "network", "IntArray", "numbers", "original", "small", "line", "seed", "random", "value", "lastRandom", "sorted", "position", "previous", "lowest", "highest"};
+static const NrSeg path9[] = {{0, 0}};
 static void fn1(Value *recv, Value *args, Env *env);
-static void fn13(Value *recv, Value *args, Env *env);
+static void fn5(Value *recv, Value *args, Env *env);
 
 static void fn1(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
@@ -974,66 +1025,47 @@ static void fn1(Value *recv, Value *args, Env *env) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_first = nr_retain(args[0]);
     Value v_last = nr_retain(args[1]);
-    Value v_pivot = nr_nil();
-    Value v_boundary = nr_nil();
-    Value v_index = nr_nil();
-    Value v_beforeBoundary = nr_nil();
-    Value v_afterBoundary = nr_nil();
-    NrSlot slots[] = {{9, recv}, {4, &v_first}, {2, &v_last}, {5, &v_pivot}, {6, &v_boundary}, {3, &v_index}, {7, &v_beforeBoundary}, {8, &v_afterBoundary}}; int nslots = 8;
-    (void)slots; (void)nslots;
+    Value v_pivot = nr_int(0);
+    Value v_boundary = nr_int(0);
+    Value v_index = nr_int(0);
+    Value v_beforeBoundary = nr_int(0);
+    Value v_afterBoundary = nr_int(0);
+    nr_guard((*recv), nrc_IntArray, "items");
+    nr_guard(v_first, nrc_Int, "first");
+    nr_guard(v_last, nrc_Int, "last");
     /* line 12 */
-    if (nr_test_cmp(0, nr_retain(v_first), nr_retain(v_last))) {
-        { Value b = nr_block(&&B3, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R2; goto *L; }
-R2: ;
-    }
-    goto nr_exit;
-B3: ;
+    if ((v_first.as.i < v_last.as.i)) {
     /* line 13 */
-    { Value a0 = nr_path1(slots, nslots, (*recv), path4, v_last); nr_let(&v_pivot, a0, "pivot"); nr_release(a0); }
+    v_pivot = nr_get_fast((*recv), v_last.as.i);
     /* line 14 */
-    { Value a0 = nr_retain(v_first); nr_let(&v_boundary, a0, "boundary"); nr_release(a0); }
+    v_boundary = v_first;
     /* line 15 */
-    { Value a0 = nr_retain(v_first); nr_let(&v_index, a0, "index"); nr_release(a0); }
+    v_index = v_first;
     /* line 16 */
-W5: ;
-    if (!nr_test_cmp(0, nr_retain(v_index), nr_retain(v_last))) goto WE6;
-    { Value b = nr_block(&&B8, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-      if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-      ks[kp++] = &&R7; goto *L; }
-R7: ;
-    goto W5;
-WE6: ;
+    while ((v_index.as.i < v_last.as.i)) {
+    /* line 17 */
+    if ((nr_get_fast((*recv), v_index.as.i).as.i < v_pivot.as.i)) {
+    /* line 18 */
+    nr_swap_fast(recv, v_boundary.as.i, v_index.as.i);
+    /* line 19 */
+    v_boundary.as.i += nr_int(1LL).as.i;
+    }
+    /* line 21 */
+    v_index.as.i += nr_int(1LL).as.i;
+    }
     /* line 23 */
-    { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_last); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
+    nr_swap_fast(recv, v_boundary.as.i, v_last.as.i);
     /* line 24 */
-    { Value a0 = nr_retain(v_boundary); nr_let(&v_beforeBoundary, a0, "beforeBoundary"); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_sub(&v_beforeBoundary, a0); nr_release(a0); }
+    v_beforeBoundary = v_boundary;
+    v_beforeBoundary.as.i -= nr_int(1LL).as.i;
     /* line 25 */
-    { Value a0 = nr_retain(v_boundary); nr_let(&v_afterBoundary, a0, "afterBoundary"); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_add(&v_afterBoundary, a0); nr_release(a0); }
+    v_afterBoundary = v_boundary;
+    v_afterBoundary.as.i += nr_int(1LL).as.i;
     /* line 26 */
     { Value a0 = nr_retain(v_first); Value a1 = nr_retain(v_beforeBoundary); Value args[] = {a0, a1}; nr_send(recv, 1, 2, args); nr_release(a0); nr_release(a1); }
     { Value a0 = nr_retain(v_afterBoundary); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(recv, 1, 2, args); nr_release(a0); nr_release(a1); }
-    goto *ks[--kp];
-B8: ;
-    /* line 17 */
-    if (nr_test_cmp(0, nr_path1(slots, nslots, (*recv), path9, v_index), nr_retain(v_pivot))) {
-        { Value b = nr_block(&&B11, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R10; goto *L; }
-R10: ;
     }
-    /* line 21 */
-    { Value a0 = nr_int(1LL); nr_b_add(&v_index, a0); nr_release(a0); }
-    goto *ks[--kp];
-B11: ;
-    /* line 18 */
-    { Value a0 = nr_retain(v_boundary); Value a1 = nr_retain(v_index); nr_b_swap(recv, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 19 */
-    { Value a0 = nr_int(1LL); nr_b_add(&v_boundary, a0); nr_release(a0); }
-    goto *ks[--kp];
+    goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_first);
@@ -1045,14 +1077,15 @@ nr_exit: ;
     nr_release(v_afterBoundary);
 }
 
-static void fn13(Value *recv, Value *args, Env *env) {
+static void fn5(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_n = nr_retain(args[0]);
     Value v_limit = nr_retain(env->v[0]);
-    NrSlot slots[] = {{12, recv}, {10, &v_n}, {11, &v_limit}}; int nslots = 3;
-    (void)slots; (void)nslots;
+    nr_guard((*recv), nrc_Bool, "answer");
+    nr_guard(v_n, nrc_Int, "n");
+    nr_guard(v_limit, nrc_Int, "limit");
     /* line 53 */
     { Value a0 = nr_retain(v_n); Value a1 = nr_retain(v_limit); nr_b_lt(recv, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
@@ -1070,21 +1103,20 @@ static void nr_main(void) {
     Value v_IntArray = nr_nil();
     Value v_numbers = nr_nil();
     Value v_original = nr_nil();
-    Value v_last = nr_nil();
-    Value v_limit = nr_nil();
+    Value v_last = nr_int(0);
+    Value v_limit = nr_int(0);
     Value v_small = nr_nil();
     Value v_line = nr_nil();
-    Value v_seed = nr_nil();
+    Value v_seed = nr_int(0);
     Value v_random = nr_nil();
-    Value v_value = nr_nil();
-    Value v_lastRandom = nr_nil();
-    Value v_sorted = nr_nil();
-    Value v_position = nr_nil();
-    Value v_previous = nr_nil();
-    Value v_lowest = nr_nil();
-    Value v_highest = nr_nil();
-    NrSlot slots[] = {{16, &v_console}, {17, &v_network}, {18, &v_IntArray}, {19, &v_numbers}, {20, &v_original}, {2, &v_last}, {11, &v_limit}, {21, &v_small}, {22, &v_line}, {23, &v_seed}, {24, &v_random}, {25, &v_value}, {13, &v_lastRandom}, {26, &v_sorted}, {15, &v_position}, {14, &v_previous}, {27, &v_lowest}, {28, &v_highest}}; int nslots = 18;
-    (void)slots; (void)nslots;
+    Value v_value = nr_int(0);
+    Value v_lastRandom = nr_int(0);
+    Value v_sorted = nr_bool(0);
+    Value v_position = nr_int(0);
+    Value v_previous = nr_int(0);
+    Value v_lowest = nr_int(0);
+    Value v_highest = nr_int(0);
+    NrSlot slots[] = {{13, &v_console}, {14, &v_network}, {15, &v_IntArray}, {16, &v_numbers}, {17, &v_original}, {3, &v_last}, {11, &v_limit}, {18, &v_small}, {19, &v_line}, {20, &v_seed}, {21, &v_random}, {22, &v_value}, {23, &v_lastRandom}, {24, &v_sorted}, {25, &v_position}, {26, &v_previous}, {27, &v_lowest}, {28, &v_highest}}; int nslots = 18;
     /* line 8 */
     nrc_IntArray = nr_subclass("IntArray", nrc_Array);
     nr_class_of_elements(nrc_IntArray, nrc_Int);
@@ -1093,29 +1125,29 @@ static void nr_main(void) {
     /* line 34 */
     { Value a0 = nr_new_instance(nrc_IntArray); nr_let(&v_numbers, a0, "numbers"); nr_release(a0); }
     /* line 35 */
-    { Value a0 = nr_int(33LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(7LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(21LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(-4LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(15LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(0LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(98LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(7LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(42LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_push(&v_numbers, a0); nr_release(a0); }
+    nr_push_fast(&v_numbers, nr_int(33LL));
+    nr_push_fast(&v_numbers, nr_int(7LL));
+    nr_push_fast(&v_numbers, nr_int(21LL));
+    nr_push_fast(&v_numbers, nr_int(-4LL));
+    nr_push_fast(&v_numbers, nr_int(15LL));
+    nr_push_fast(&v_numbers, nr_int(0LL));
+    nr_push_fast(&v_numbers, nr_int(98LL));
+    nr_push_fast(&v_numbers, nr_int(7LL));
+    nr_push_fast(&v_numbers, nr_int(42LL));
+    nr_push_fast(&v_numbers, nr_int(1LL));
     /* line 47 */
     { Value a0 = nr_retain(v_numbers); nr_let(&v_original, a0, "original"); nr_release(a0); }
     /* line 48 */
-    { Value a0 = nr_path1(slots, nslots, v_numbers, path12, nr_nil()); nr_let(&v_last, a0, "last"); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_sub(&v_last, a0); nr_release(a0); }
+    v_last = nr_int(v_numbers.as.a->len);
+    v_last.as.i -= nr_int(1LL).as.i;
     /* line 49 */
     { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_last); Value args[] = {a0, a1}; nr_send(&v_numbers, 1, 2, args); nr_release(a0); nr_release(a1); }
     /* line 51 */
-    { Value a0 = nr_int(10LL); nr_let(&v_limit, a0, "limit"); nr_release(a0); }
+    v_limit = nr_int(10LL);
     /* line 52 */
     { Value a0 = nr_retain(v_numbers); nr_let(&v_small, a0, "small"); nr_release(a0); }
     /* line 53 */
-    { Value a0 = nr_closure(fn13, 2, 1, v_limit); nr_b_filter(&v_small, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn5, 2, 1, v_limit); nr_b_filter(&v_small, a0); nr_release(a0); }
     /* line 55 */
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
     /* line 56 */
@@ -1138,45 +1170,52 @@ static void nr_main(void) {
     /* line 71 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 76 */
-    { Value a0 = nr_int(12345LL); nr_let(&v_seed, a0, "seed"); nr_release(a0); }
+    v_seed = nr_int(12345LL);
     /* line 77 */
     { Value a0 = nr_new_instance(nrc_IntArray); nr_let(&v_random, a0, "random"); nr_release(a0); }
     /* line 78 */
-W14: ;
-    if (!nr_test_cmp(0, nr_path1(slots, nslots, v_random, path16, nr_nil()), nr_int(2000LL))) goto WE15;
-    { Value b = nr_block(&&B18, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-      if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-      ks[kp++] = &&R17; goto *L; }
-R17: ;
-    goto W14;
-WE15: ;
+    while ((nr_int(v_random.as.a->len).as.i < nr_int(2000LL).as.i)) {
+    /* line 79 */
+    v_seed.as.i *= nr_int(1103515245LL).as.i;
+    v_seed.as.i += nr_int(12345LL).as.i;
+    { Value a0 = nr_int(2147483648LL); nr_b_mod(&v_seed, a0); nr_release(a0); }
+    /* line 80 */
+    v_value = v_seed;
+    { Value a0 = nr_int(1000LL); nr_b_mod(&v_value, a0); nr_release(a0); }
+    /* line 81 */
+    nr_push_fast(&v_random, v_value);
+    }
     /* line 84 */
-    { Value a0 = nr_path1(slots, nslots, v_random, path19, nr_nil()); nr_let(&v_lastRandom, a0, "lastRandom"); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_sub(&v_lastRandom, a0); nr_release(a0); }
+    v_lastRandom = nr_int(v_random.as.a->len);
+    v_lastRandom.as.i -= nr_int(1LL).as.i;
     /* line 85 */
     { Value a0 = nr_int(0LL); Value a1 = nr_retain(v_lastRandom); Value args[] = {a0, a1}; nr_send(&v_random, 1, 2, args); nr_release(a0); nr_release(a1); }
     /* line 88 */
-    { Value a0 = nr_bool(1); nr_let(&v_sorted, a0, "sorted"); nr_release(a0); }
+    v_sorted = nr_bool(1);
     /* line 89 */
-    { Value a0 = nr_int(1LL); nr_let(&v_position, a0, "position"); nr_release(a0); }
+    v_position = nr_int(1LL);
     /* line 90 */
-W20: ;
-    if (!nr_test_cmp(0, nr_retain(v_position), nr_path1(slots, nslots, v_random, path22, nr_nil()))) goto WE21;
-    { Value b = nr_block(&&B24, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-      if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-      ks[kp++] = &&R23; goto *L; }
-R23: ;
-    goto W20;
-WE21: ;
+    while ((v_position.as.i < nr_int(v_random.as.a->len).as.i)) {
+    /* line 91 */
+    v_previous = v_position;
+    v_previous.as.i -= nr_int(1LL).as.i;
+    /* line 92 */
+    if ((nr_get_fast(v_random, v_previous.as.i).as.i > nr_get_fast(v_random, v_position.as.i).as.i)) {
+    /* line 92 */
+    v_sorted = nr_bool(0);
+    }
+    /* line 93 */
+    v_position.as.i += nr_int(1LL).as.i;
+    }
     /* line 96 */
-    { Value a0 = nr_path1(slots, nslots, v_random, path25, nr_int(0LL)); nr_let(&v_lowest, a0, "lowest"); nr_release(a0); }
+    v_lowest = nr_get_fast(v_random, 0LL);
     /* line 97 */
-    { Value a0 = nr_path1(slots, nslots, v_random, path26, v_lastRandom); nr_let(&v_highest, a0, "highest"); nr_release(a0); }
+    v_highest = nr_get_fast(v_random, v_lastRandom.as.i);
     /* line 99 */
     { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
     /* line 100 */
     { Value a0 = nr_str("sorted "); nr_b_append(&v_line, a0); nr_release(a0); }
-    { Value a0 = nr_path1(slots, nslots, v_random, path27, nr_nil()); nr_b_append(&v_line, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_random, path9, nr_nil()); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str(" numbers: "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_sorted); nr_b_append(&v_line, a0); nr_release(a0); }
     /* line 105 */
@@ -1191,35 +1230,6 @@ WE21: ;
     /* line 113 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
-B18: ;
-    /* line 79 */
-    { Value a0 = nr_int(1103515245LL); nr_b_mul(&v_seed, a0); nr_release(a0); }
-    { Value a0 = nr_int(12345LL); nr_b_add(&v_seed, a0); nr_release(a0); }
-    { Value a0 = nr_int(2147483648LL); nr_b_mod(&v_seed, a0); nr_release(a0); }
-    /* line 80 */
-    { Value a0 = nr_retain(v_seed); nr_let(&v_value, a0, "value"); nr_release(a0); }
-    { Value a0 = nr_int(1000LL); nr_b_mod(&v_value, a0); nr_release(a0); }
-    /* line 81 */
-    { Value a0 = nr_retain(v_value); nr_b_push(&v_random, a0); nr_release(a0); }
-    goto *ks[--kp];
-B24: ;
-    /* line 91 */
-    { Value a0 = nr_retain(v_position); nr_let(&v_previous, a0, "previous"); nr_release(a0); }
-    { Value a0 = nr_int(1LL); nr_b_sub(&v_previous, a0); nr_release(a0); }
-    /* line 92 */
-    if (nr_test_cmp(1, nr_path1(slots, nslots, v_random, path28, v_previous), nr_path1(slots, nslots, v_random, path29, v_position))) {
-        { Value b = nr_block(&&B31, (void *)ks); void *L = nr_block_label(b, ks); nr_release(b);
-          if (kp == NR_KMAX) nr_fail("frame: blocks nested too deeply");
-          ks[kp++] = &&R30; goto *L; }
-R30: ;
-    }
-    /* line 93 */
-    { Value a0 = nr_int(1LL); nr_b_add(&v_position, a0); nr_release(a0); }
-    goto *ks[--kp];
-B31: ;
-    /* line 92 */
-    { Value a0 = nr_bool(0); nr_b_assign(&v_sorted, a0); nr_release(a0); }
-    goto *ks[--kp];
 nr_exit: ;
     nr_finish();
     nr_frame_exit(my_addr);

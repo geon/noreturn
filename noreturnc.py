@@ -363,6 +363,15 @@ def c_string(s):
     return '"' + "".join(out) + '"'
 
 
+# Classes whose values are a plain integer inside the Value: no reference counting.
+SCALARS = ("Int", "Bool", "Address")
+
+
+def lvalue(ptr):
+    """The C lvalue behind a receiver pointer expression: &v_x -> v_x, recv -> (*recv)."""
+    return ptr[1:] if ptr.startswith("&") else f"(*{ptr})"
+
+
 def let_targets(stmts, acc):
     """Locals of a frame: let targets in its body and in its parameterless blocks."""
     for s in stmts:
@@ -383,9 +392,10 @@ def let_targets(stmts, acc):
 class Frame:
     """One C function: the program's main frame, or a block with parameters."""
 
-    def __init__(self, comp, params, body, parent):
+    def __init__(self, comp, params, body, parent, scope):
         self.comp = comp
         self.parent = parent
+        self.scope = scope  # the checker's types for this frame, or None: everything dynamic
         self.is_main = parent is None
         self.receiver = params[0] if params else None
         self.params = params[1:] if params else []
@@ -455,6 +465,51 @@ class Frame:
             return f"nr_path1(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {idx})"
         return f"nr_path_get(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {len(segs)})"
 
+    # -- static types (step 3: use what the checker proved)
+
+    def stype(self, name):
+        """The class the checker proved for a variable, or None if unknown or dynamic."""
+        t = self.scope.lookup(name) if self.scope else None
+        return t if isinstance(t, str) and t != "Object" else None
+
+    def scalar_array(self, t):
+        """An array class whose elements are plain integers inside the Value."""
+        classes = self.comp.checker.classes
+        return t is not None and classes.is_array(t) and classes.element(t) in SCALARS
+
+    def static_index(self, g):
+        """A path index as a C int64 expression, if it is statically an Int."""
+        if isinstance(g, int):
+            return f"{g}LL"
+        if g != "length" and self.stype(g) == "Int" and self.resolve(g, 0, soft=True):
+            return f"{self.val(g, 0)}.as.i"
+        return None
+
+    def fast(self, a):
+        """(class, C Value expression) for a scalar argument the checker proved, else None.
+        The expression needs no reference counting."""
+        if a.kind == "int":
+            return "Int", f"nr_int({a.val}LL)"
+        if a.kind == "name" and a.val in ("true", "false"):
+            return "Bool", f"nr_bool({int(a.val == 'true')})"
+        if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
+            t = self.stype(a.val)
+            if t in SCALARS and self.resolve(a.val, a.line, soft=True):
+                return t, self.val(a.val, a.line)
+            return None
+        if a.kind == "path" and len(a.val[1]) == 1:
+            root, (g,) = a.val
+            t = self.stype(root)
+            if not self.scalar_array(t) or not self.resolve(root, a.line, soft=True):
+                return None
+            arr = self.val(root, a.line)
+            if g == "length":
+                return "Int", f"nr_int({arr}.as.a->len)"
+            idx = self.static_index(g)
+            if idx:
+                return self.comp.checker.classes.element(t), f"nr_get_fast({arr}, {idx})"
+        return None
+
     def inline_condition(self, a):
         """[ answer f | answer < x y ] written in place, as a C int expression.
 
@@ -471,6 +526,9 @@ class Frame:
         m = s.msgs[0]
         if m.name not in OPS and m.name != "is":
             return None
+        plain = self.plain_condition(answer, frame, m)
+        if plain:
+            return plain
         operands = []
         for x in (m.args if m.name in OPS else m.args[:1]):
             if x.kind in ("int", "str") or (x.kind == "name" and x.val in LITERALS):
@@ -497,6 +555,28 @@ class Frame:
         kind = list(OPS).index(m.name)
         return f"nr_test_cmp({kind}, {operands[0]}, {operands[1]})"
 
+    def plain_condition(self, answer, frame, m):
+        """answer < x y with both operands proven Ints (or == on proven scalars): plain C."""
+        if m.name not in OPS:
+            return None
+        found = []
+        for x in m.args:
+            if x.kind == "path" and x.val[0] == frame:  # f.items.index reads items.index here
+                segs = x.val[1]
+                if isinstance(segs[0], int) or segs[0] in (answer, frame):
+                    return None
+                x = Arg("path", (segs[0], segs[1:]), x.line) if len(segs) > 1 else Arg("name", segs[0], x.line)
+            elif x.kind in ("name", "path") and (x.val if x.kind == "name" else x.val[0]) in (answer, frame):
+                return None
+            f = self.fast(x)
+            if not f:
+                return None
+            found.append(f)
+        (ta, ea), (tb, eb) = found
+        if ta != tb or (m.name not in ("==", "!=") and ta != "Int"):
+            return None
+        return f"({ea}.as.i {m.name} {eb}.as.i)"
+
     def arg_expr(self, a):
         if a.kind == "int":
             return f"nr_int({a.val}LL)"
@@ -510,7 +590,7 @@ class Frame:
                 label = self.comp.new_name("B")
                 self.pending.append((label, stmts))
                 return f"nr_block(&&{label}, (void *)ks)"
-            child = Frame(self.comp, params, stmts, self)
+            child = Frame(self.comp, params, stmts, self, self.comp.checker.scope_for(a))
             child.generate()
             caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
             return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})"
@@ -540,8 +620,12 @@ class Frame:
             self.emit(f"nrc_{name} = nr_subclass({c_string(name)}, nrc_{parent.val});")
         elif s.let:
             name, value = s.let
-            self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_let({self.ptr(name, s.line)}, a0, {c_string(name)});"
-                      " nr_release(a0); }")
+            f = self.fast(value)
+            if f and f[0] == self.stype(name):  # proven: same scalar class
+                self.emit(f"{lvalue(self.ptr(name, s.line))} = {f[1]};")
+            else:
+                self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_let({self.ptr(name, s.line)}, a0, {c_string(name)});"
+                          " nr_release(a0); }")
         if kind == "frame":
             for m in s.msgs:
                 self.gen_frame_msg(m)
@@ -556,7 +640,16 @@ class Frame:
         elif kind == "var":
             target = self.ptr(s.target[1], s.line)
             for m in s.msgs:
-                self.gen_send(target, m)
+                self.gen_send(target, m, self.stype(s.target[1]))
+        elif self.fast(Arg("path", s.target[1:], s.line)):
+            # an element of a typed array: read, mutate and write back directly
+            _, root, segs = s.target
+            elem, get = self.fast(Arg("path", s.target[1:], s.line))
+            idx = self.static_index(segs[0])
+            self.emit(f"{{ Value pe = {get};")
+            for m in s.msgs:
+                self.gen_send("&pe", m, elem)
+            self.emit(f"  nr_put_fast({self.ptr(root, s.line)}, {idx}, pe); }}")
         else:  # path receiver: mutate a copy of the element, then write it back
             _, root, segs = s.target
             self.emit(f"{{ Value pe = {self.path_expr(root, segs, s.line)};")
@@ -565,7 +658,9 @@ class Frame:
             self.emit(f"  nr_path_set1(slots, nslots, {self.ptr(root, s.line)}, {self.segs(segs, s.line)},"
                       f" {self.index_now(segs[0], s.line)}, pe); nr_release(pe); }}")
 
-    def gen_send(self, target, m):
+    def gen_send(self, target, m, ttype=None):
+        if self.gen_fast_send(target, m, ttype):
+            return
         if m.name == "is":
             self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_b_is({target}, a0, nrc_{m.args[1].val}); nr_release(a0); }}")
             return
@@ -579,11 +674,42 @@ class Frame:
         rel = " ".join(f"nr_release({t});" for t in temps)
         self.emit(" ".join(p for p in ["{", decls, call, rel, "}"] if p))
 
+    def gen_fast_send(self, target, m, ttype):
+        """Plain C for messages whose classes the checker proved. Returns False otherwise."""
+        x = lvalue(target)
+        if ttype == "Int" and m.name in ("add", "sub", "mul"):
+            f = self.fast(m.args[0])
+            if f and f[0] == "Int":
+                op = {"add": "+", "sub": "-", "mul": "*"}[m.name]
+                self.emit(f"{x}.as.i {op}= {f[1]}.as.i;")
+                return True
+        if ttype in SCALARS and m.name == ":=":
+            f = self.fast(m.args[0])
+            if f and f[0] == ttype:
+                self.emit(f"{x} = {f[1]};")
+                return True
+        if self.scalar_array(ttype) and m.name == "push":
+            f = self.fast(m.args[0])
+            if f and f[0] == self.comp.checker.classes.element(ttype):
+                self.emit(f"nr_push_fast({target}, {f[1]});")
+                return True
+        if self.scalar_array(ttype) and m.name == "swap":
+            i, j = (self.fast(a) for a in m.args)
+            if i and j and i[0] == j[0] == "Int":
+                self.emit(f"nr_swap_fast({target}, {i[1]}.as.i, {j[1]}.as.i);")
+                return True
+        return False
+
     def gen_test(self, a):
         return self.inline_condition(a) or f"nr_test({self.arg_expr(a)}, slots, nslots)"
 
     def gen_run(self, a, depth=1):
         ret = self.comp.new_name("R")
+        if a.kind == "block" and a.val[0] is None:
+            # A block written in place runs only here, on this frame: compile it in place,
+            # so `frame while cond [ ... ]` becomes an ordinary C loop.
+            self.gen_stmts(a.val[1])
+            return
         self.emit(f"{{ Value b = {self.arg_expr(a)}; void *L = nr_block_label(b, ks); nr_release(b);", depth)
         self.emit("  if (kp == NR_KMAX) nr_fail(\"frame: blocks nested too deeply\");", depth)
         self.emit(f"  ks[kp++] = &&{ret}; goto *L; }}", depth)
@@ -612,12 +738,9 @@ class Frame:
             self.gen_run(m.args[2], 2)
             self.emit("}")
         else:  # while
-            top, end = self.comp.new_name("W"), self.comp.new_name("WE")
-            self.emit(f"{top}: ;", 0)
-            self.emit(f"if (!{self.gen_test(m.args[0])}) goto {end};")
-            self.gen_run(m.args[1])
-            self.emit(f"goto {top};")
-            self.emit(f"{end}: ;", 0)
+            self.emit(f"while ({self.gen_test(m.args[0])}) {{")
+            self.gen_run(m.args[1], 2)
+            self.emit("}")
 
     # -- the function
 
@@ -649,13 +772,21 @@ class Frame:
             out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
             owned += ["console", "network"]
         for name in self.locals:
-            out.append(f"    Value v_{name} = nr_nil();")
+            init = {"Int": "nr_int(0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
+            out.append(f"    Value v_{name} = {init};")
             owned.append(name)
+        if self.scope and not self.is_main:
+            # This frame was compiled for the classes the checker proved; make sure it gets them.
+            for p in ([self.receiver] if self.receiver else []) + self.params + self.captures:
+                t = self.stype(p)
+                if t:
+                    out.append(f"    nr_guard({'(*recv)' if p == self.receiver else 'v_' + p}, nrc_{t}, {c_string(p)});")
         slots = [f"{{{self.comp.intern(n)}, &v_{n}}}" for n in owned]
         if self.receiver:
             slots.insert(0, f"{{{self.comp.intern(self.receiver)}, recv}}")
-        out.append(f"    NrSlot slots[] = {{{', '.join(slots) or '{-1, NULL}'}}}; int nslots = {len(slots)};")
-        out.append("    (void)slots; (void)nslots;")
+        if any("slots" in line for line in self.lines):
+            out.append(f"    NrSlot slots[] = {{{', '.join(slots) or '{-1, NULL}'}}}; int nslots = {len(slots)};")
+        # Otherwise no variable has its address taken, so the C compiler can keep them in registers.
         out.extend(self.lines)
         out.append("nr_exit: ;")
         if self.is_main:
@@ -688,8 +819,8 @@ class Compiler:
         program = parser.parse_program()
         self.classes = parser.classes
         import noreturn_types
-        noreturn_types.check(program)
-        Frame(self, None, program, None).generate()
+        self.checker = noreturn_types.check(program)
+        Frame(self, None, program, None, self.checker.main).generate()
         out = ["/* Generated by noreturnc. Requires GCC or Clang (computed goto). */", runtime, ""]
         for name in self.classes:
             if name not in BUILTIN_CLASSES:

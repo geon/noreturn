@@ -3647,7 +3647,7 @@ static void nr_finish(void) {
 
 static NrClass *nrc_Floats;
 static NrClass *nrc_Vector;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "q", "g", "m", "y", "scale", "k", "v", "console", "network", "half", "line", "f", "whole", "r", "fl", "c", "guess", "six", "exact", "gap", "Floats", "samples", "sum", "largest", "Vector", "norm", "yy", "inf", "nan"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "q", "g", "m", "y", "scale", "k", "v", "half", "line", "f", "whole", "r", "fl", "c", "guess", "six", "exact", "gap", "Floats", "samples", "sum", "largest", "Vector", "norm", "yy", "inf", "nan"};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -3821,6 +3821,36 @@ nr_exit: ;
     nr_release(v_index);
 }
 
+static void nr_module0(void) {
+    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_console = nr_address(NR_CONSOLE_ADDR);
+    Value v_network = nr_address(NR_NETWORK_ADDR);
+    /* line 7 */
+    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
+    /* line 9 */
+    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
+    /* line 11 */
+    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
+    /* line 13 */
+    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
+    /* line 15 */
+    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
+    /* line 19 */
+    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    /* line 21 */
+    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
+    /* line 23 */
+    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
+    /* line 25 */
+    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_console);
+    nr_release(v_network);
+}
+
 static void fn14(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
@@ -3926,24 +3956,7 @@ static void nr_main(void) {
     Value v_yy = nr_float(0.0);
     Value v_inf = nr_float(0.0);
     Value v_nan = nr_float(0.0);
-    /* line 7 */
-    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
-    /* line 9 */
-    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
-    /* line 11 */
-    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
-    /* line 13 */
-    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
-    /* line 15 */
-    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
-    /* line 19 */
-    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
-    /* line 21 */
-    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
-    /* line 23 */
-    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 25 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    nr_module0();
     /* line 3 */
     v_x = nr_float(1.5);
     /* line 4 */
@@ -4094,9 +4107,9 @@ static void nr_main(void) {
     /* line 67 */
     nrc_Vector = nr_subclass("Vector", nrc_Object);
     nr_add_field(nrc_Vector, 7, nrc_Float);
-    nr_add_field(nrc_Vector, 17, nrc_Float);
+    nr_add_field(nrc_Vector, 19, nrc_Float);
     /* line 70 */
-    { Value a0 = nr_closure(fn18, 2, 0); nr_define(nrc_Vector, 18, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn18, 2, 0); nr_define(nrc_Vector, 20, a0); nr_release(a0); }
     /* line 74 */
     nr_let_new(&v_v, nrc_Vector, "v");
     /* line 75 */
@@ -4108,7 +4121,7 @@ static void nr_main(void) {
     (*pe) = nr_float(4.0);
     }
     /* line 77 */
-    { Value a0 = nr_float(0.5); Value args[] = {a0}; nr_send(&v_v, 18, 1, args); nr_release(a0); }
+    { Value a0 = nr_float(0.5); Value args[] = {a0}; nr_send(&v_v, 20, 1, args); nr_release(a0); }
     /* line 78 */
     v_norm = v_v.as.r->f[0];
     /* line 79 */

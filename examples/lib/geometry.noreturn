@@ -1,0 +1,22 @@
+# geometry.noreturn: a module. Any top-level name can be imported from it.
+
+let Point Object
+    field x Int
+    field y Int
+let Points Array of Point
+
+Point define translate [ p dx dy |
+    p.x add dx
+    p.y add dy
+]
+
+# Formats and methods belong to the class, so they apply wherever Points go.
+Point format [ text p | text append "(" append p.x append ", " append p.y append ")" ]
+
+let origin Point
+let unit Point
+unit.x := 1
+unit.y := 1
+
+# A class only this module uses. The main file has a Board of its own: no clash.
+let Board Object field width Int

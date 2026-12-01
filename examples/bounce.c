@@ -3647,7 +3647,7 @@ static void nr_finish(void) {
 
 static NrClass *nrc_Ball;
 static NrClass *nrc_Balls;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "y", "xVel", "yVel", "bounced", "nextRandom", "seed", "bounce", "console", "network", "Ball", "Balls", "iterations", "allCorrect", "run", "balls", "k", "ball", "bounces", "line"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "y", "xVel", "yVel", "bounced", "nextRandom", "seed", "bounce", "Ball", "Balls", "iterations", "allCorrect", "run", "balls", "k", "ball", "bounces", "line"};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -3819,6 +3819,36 @@ nr_exit: ;
     nr_release(v_index);
 }
 
+static void nr_module0(void) {
+    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_console = nr_address(NR_CONSOLE_ADDR);
+    Value v_network = nr_address(NR_NETWORK_ADDR);
+    /* line 7 */
+    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
+    /* line 9 */
+    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
+    /* line 11 */
+    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
+    /* line 13 */
+    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
+    /* line 15 */
+    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
+    /* line 19 */
+    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    /* line 21 */
+    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
+    /* line 23 */
+    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
+    /* line 25 */
+    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_console);
+    nr_release(v_network);
+}
+
 static void fn14(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
@@ -3947,38 +3977,21 @@ static void nr_main(void) {
     Value v_bounces = nr_int(0);
     Value v_step = nr_int(0);
     Value v_line = nr_nil();
-    /* line 7 */
-    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
-    /* line 9 */
-    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
-    /* line 11 */
-    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
-    /* line 13 */
-    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
-    /* line 15 */
-    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
-    /* line 19 */
-    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
-    /* line 21 */
-    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
-    /* line 23 */
-    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 25 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    nr_module0();
     /* line 7 */
     nrc_Ball = nr_subclass("Ball", nrc_Object);
     nr_add_field(nrc_Ball, 7, nrc_Int);
-    nr_add_field(nrc_Ball, 14, nrc_Int);
-    nr_add_field(nrc_Ball, 15, nrc_Int);
     nr_add_field(nrc_Ball, 16, nrc_Int);
-    nr_add_field(nrc_Ball, 17, nrc_Bool);
+    nr_add_field(nrc_Ball, 17, nrc_Int);
+    nr_add_field(nrc_Ball, 18, nrc_Int);
+    nr_add_field(nrc_Ball, 19, nrc_Bool);
     /* line 13 */
     nrc_Balls = nr_subclass("Balls", nrc_Array);
     nr_class_of_elements(nrc_Balls, nrc_Ball);
     /* line 16 */
-    { Value a0 = nr_closure(fn14, 1, 0); nr_define(nrc_Int, 18, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn14, 1, 0); nr_define(nrc_Int, 20, a0); nr_release(a0); }
     /* line 18 */
-    { Value a0 = nr_closure(fn15, 1, 0); nr_define(nrc_Ball, 20, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn15, 1, 0); nr_define(nrc_Ball, 22, a0); nr_release(a0); }
     /* line 44 */
     v_iterations = nr_int(1000LL);
     /* line 45 */
@@ -4007,21 +4020,21 @@ static void nr_main(void) {
     /* line 53 */
     nr_let_new(&v_ball, nrc_Ball, "ball");
     /* line 54 */
-    { nr_send(&v_seed, 18, 0, NULL); }
+    { nr_send(&v_seed, 20, 0, NULL); }
     /* line 55 */
     { Value *pe = &v_ball; pe = nr_field_ref(pe, 0);
     (*pe) = v_seed;
     }
     { Value a0 = nr_int(500LL); Value *pe = &v_ball; pe = nr_field_ref(pe, 0); nr_b_mod(pe, a0); nr_release(a0); }
     /* line 56 */
-    { nr_send(&v_seed, 18, 0, NULL); }
+    { nr_send(&v_seed, 20, 0, NULL); }
     /* line 57 */
     { Value *pe = &v_ball; pe = nr_field_ref(pe, 1);
     (*pe) = v_seed;
     }
     { Value a0 = nr_int(500LL); Value *pe = &v_ball; pe = nr_field_ref(pe, 1); nr_b_mod(pe, a0); nr_release(a0); }
     /* line 58 */
-    { nr_send(&v_seed, 18, 0, NULL); }
+    { nr_send(&v_seed, 20, 0, NULL); }
     /* line 59 */
     { Value *pe = &v_ball; pe = nr_field_ref(pe, 2);
     (*pe) = v_seed;
@@ -4031,7 +4044,7 @@ static void nr_main(void) {
     (*pe).as.i -= nr_int(150LL).as.i;
     }
     /* line 60 */
-    { nr_send(&v_seed, 18, 0, NULL); }
+    { nr_send(&v_seed, 20, 0, NULL); }
     /* line 61 */
     { Value *pe = &v_ball; pe = nr_field_ref(pe, 3);
     (*pe) = v_seed;
@@ -4054,7 +4067,7 @@ static void nr_main(void) {
       for (long k = 0; k < n; k++, x += step) {
         v_k = nr_int(x);
     /* line 67 */
-    { Value *pe = &v_balls; pe = nr_elem_ref(pe, v_k.as.i); nr_send(pe, 20, 0, NULL); }
+    { Value *pe = &v_balls; pe = nr_elem_ref(pe, v_k.as.i); nr_send(pe, 22, 0, NULL); }
     /* line 68 */
     if (nr_get_fast(v_balls, v_k.as.i).as.r->f[4].as.i == nr_bool(1).as.i) {
     /* line 68 */

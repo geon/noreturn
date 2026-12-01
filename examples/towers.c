@@ -3648,7 +3648,7 @@ static void nr_finish(void) {
 static NrClass *nrc_Pile;
 static NrClass *nrc_Piles;
 static NrClass *nrc_Towers;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "piles", "moves", "valid", "moveTopDisk", "to", "top", "disk", "below", "moveDisks", "disks", "other", "fewer", "console", "network", "Pile", "Piles", "Towers", "iterations", "allCorrect", "run", "line"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "piles", "moves", "valid", "moveTopDisk", "to", "top", "disk", "below", "moveDisks", "disks", "other", "fewer", "Pile", "Piles", "Towers", "iterations", "allCorrect", "run", "line"};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -3820,6 +3820,36 @@ nr_exit: ;
     nr_release(v_index);
 }
 
+static void nr_module0(void) {
+    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_console = nr_address(NR_CONSOLE_ADDR);
+    Value v_network = nr_address(NR_NETWORK_ADDR);
+    /* line 7 */
+    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
+    /* line 9 */
+    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
+    /* line 11 */
+    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
+    /* line 13 */
+    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
+    /* line 15 */
+    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
+    /* line 19 */
+    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    /* line 21 */
+    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
+    /* line 23 */
+    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
+    /* line 25 */
+    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_console);
+    nr_release(v_network);
+}
+
 static void fn14(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
@@ -3886,7 +3916,7 @@ static void fn17(Value *recv, Value *args, Env *env) {
     /* line 27 */
     if (v_disks.as.i == nr_int(1LL).as.i) {
     /* line 27 */
-    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 17, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 19, 2, args); nr_release(a0); nr_release(a1); }
     } else {
     /* line 28 */
     v_other = nr_int(3LL);
@@ -3897,11 +3927,11 @@ static void fn17(Value *recv, Value *args, Env *env) {
     v_fewer = v_disks;
     v_fewer.as.i -= nr_int(1LL).as.i;
     /* line 31 */
-    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_from); Value a2 = nr_retain(v_other); Value args[] = {a0, a1, a2}; nr_send(recv, 22, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_from); Value a2 = nr_retain(v_other); Value args[] = {a0, a1, a2}; nr_send(recv, 24, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     /* line 32 */
-    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 17, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 19, 2, args); nr_release(a0); nr_release(a1); }
     /* line 33 */
-    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_other); Value a2 = nr_retain(v_to); Value args[] = {a0, a1, a2}; nr_send(recv, 22, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_other); Value a2 = nr_retain(v_to); Value args[] = {a0, a1, a2}; nr_send(recv, 24, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     }
     goto nr_exit;
 nr_exit: ;
@@ -3929,24 +3959,7 @@ static void nr_main(void) {
     Value v_t = nr_nil();
     Value v_disk = nr_int(0);
     Value v_line = nr_nil();
-    /* line 7 */
-    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
-    /* line 9 */
-    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
-    /* line 11 */
-    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
-    /* line 13 */
-    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
-    /* line 15 */
-    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
-    /* line 19 */
-    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
-    /* line 21 */
-    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
-    /* line 23 */
-    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 25 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    nr_module0();
     /* line 7 */
     nrc_Pile = nr_subclass("Pile", nrc_Array);
     nr_class_of_elements(nrc_Pile, nrc_Int);
@@ -3955,13 +3968,13 @@ static void nr_main(void) {
     nr_class_of_elements(nrc_Piles, nrc_Pile);
     /* line 9 */
     nrc_Towers = nr_subclass("Towers", nrc_Object);
-    nr_add_field(nrc_Towers, 14, nrc_Piles);
-    nr_add_field(nrc_Towers, 15, nrc_Int);
-    nr_add_field(nrc_Towers, 16, nrc_Bool);
+    nr_add_field(nrc_Towers, 16, nrc_Piles);
+    nr_add_field(nrc_Towers, 17, nrc_Int);
+    nr_add_field(nrc_Towers, 18, nrc_Bool);
     /* line 14 */
-    { Value a0 = nr_closure(fn14, 3, 0); nr_define(nrc_Towers, 17, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn14, 3, 0); nr_define(nrc_Towers, 19, a0); nr_release(a0); }
     /* line 26 */
-    { Value a0 = nr_closure(fn17, 4, 0); nr_define(nrc_Towers, 22, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn17, 4, 0); nr_define(nrc_Towers, 24, a0); nr_release(a0); }
     /* line 37 */
     v_iterations = nr_int(300LL);
     /* line 38 */
@@ -3998,7 +4011,7 @@ static void nr_main(void) {
     }
       } }
     /* line 46 */
-    { Value a0 = nr_int(13LL); Value a1 = nr_int(0LL); Value a2 = nr_int(1LL); Value args[] = {a0, a1, a2}; nr_send(&v_t, 22, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_int(13LL); Value a1 = nr_int(0LL); Value a2 = nr_int(1LL); Value args[] = {a0, a1, a2}; nr_send(&v_t, 24, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     /* line 47 */
     if (v_t.as.r->f[1].as.i != nr_int(8191LL).as.i) {
     /* line 47 */

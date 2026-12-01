@@ -12,8 +12,16 @@ See README.md for the language. In short:
     Array define name [ items a b | ... ]      a method is a block; 1st param is the receiver
     Point format [ text p | text append p.x ]  how append writes a class's values
 
+    import "lib/geometry" Point as Vec origin   classes and values from another file
+
 prelude.noreturn is compiled ahead of every program: the format blocks of
 the built-in classes.
+
+Modules: every file is loaded, checked and compiled into one C file. Each
+file's top level is a C function of its own, run once, dependencies first; its
+top-level values are copied into an exports array as it ends, and an import
+copies them from there. A module's classes get program-wide names (Point_m1),
+which error messages translate back.
     frame while [ answer f | answer < f.index f.last ] [ ... ]
         a condition is a block: its receiver is a fresh UninitializedBool,
         f is a copy of the frame taken at each test
@@ -76,11 +84,20 @@ OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
 C_NAMES = dict(OPS, **{":=": "assign"})
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format")
-RESERVED = {"let", "frame", "define", "length", "console", "network"} | set(LITERALS)
+RESERVED = {"let", "frame", "define", "length", "console", "network", "import", "as"} | set(LITERALS)
+
+
+class Loc(int):
+    """A line number that knows its file, for errors in imported modules."""
+    def __new__(cls, n, file=None):
+        loc = int.__new__(cls, n)
+        loc.file = file
+        return loc
 
 
 class CompileError(Exception):
     def __init__(self, line, msg):
+        self.file = getattr(line, "file", None)  # None: the file being compiled
         super().__init__(f"line {line}: {msg}")
 
 
@@ -98,10 +115,11 @@ ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|\d+))*")
 
 
-def lex(src):
+def lex(src, file=None):
     toks = []
     lines = src.split("\n")
     for ln, line in enumerate(lines, 1):
+        ln = Loc(ln, file)
         i, n = 0, len(line)
         indent = None
         while i < n:
@@ -164,7 +182,7 @@ def lex(src):
             else:
                 raise CompileError(ln, f"unexpected character {c!r}")
             toks.append(Tok(kind, val, ln, col, first, indent))
-    toks.append(Tok("eof", None, len(lines) + 1, 0, True, 0))
+    toks.append(Tok("eof", None, Loc(len(lines) + 1, file), 0, True, 0))
     return toks
 
 
@@ -193,18 +211,84 @@ class Arg:
 
 # ---------------------------------------------------------------- parser
 
+def read_import(toks, k):
+    """import "path" Name other as alias ...: at toks[k]. Returns the path, the
+    (name, alias) pairs, the line, and where the next statement starts."""
+    t = toks[k]
+    if not t.first or t.col != 0:
+        raise CompileError(t.line, "import goes at the top level, at the start of a line")
+    p = toks[k + 1]
+    if p.kind != "str" or not Parser.continues(p, 0):
+        raise CompileError(t.line, 'expected: import "path" Name other as alias ...')
+    j, pairs = k + 2, []
+    while Parser.continues(toks[j], 0):
+        n = toks[j]
+        if n.kind != "name" or n.val in RESERVED:
+            raise CompileError(n.line, f"expected a name to import, got {n.val!r}")
+        alias, j = n.val, j + 1
+        if toks[j].kind == "name" and toks[j].val == "as" and Parser.continues(toks[j], 0):
+            a = toks[j + 1]
+            if not Parser.continues(a, 0) or a.kind != "name" or a.val in RESERVED:
+                raise CompileError(n.line, f"expected: {n.val} as name")
+            if a.val[0].isupper() != n.val[0].isupper():
+                raise CompileError(n.line, f"{n.val} as {a.val}: a class is renamed to a capitalized name, "
+                                           "a value to a lowercase one")
+            alias, j = a.val, j + 2
+        if alias in BUILTIN_CLASSES:
+            raise CompileError(n.line, f"{alias} is a built-in class; import it as another name")
+        if alias in (b for _, b in pairs):
+            raise CompileError(n.line, f"{alias} is imported twice")
+        pairs.append((n.val, alias))
+    return p.val, pairs, t.line, j
+
+
+def scan_imports(toks):
+    """Every import statement in a file: [(path, pairs, line)]."""
+    found, k = [], 0
+    while k < len(toks):
+        if toks[k].kind == "name" and toks[k].val == "import":
+            path, pairs, line, k = read_import(toks, k)
+            found.append((path, pairs, line))
+        else:
+            k += 1
+    return found
+
+
+def rename_classes(stmts, names):
+    """Replace class names in statements, nested blocks included: a module's own
+    classes get program-wide names, and imported ones their module's names."""
+    def arg(a):
+        if a.kind == "name" and a.val[0].isupper():
+            a.val = names.get(a.val, a.val)
+        elif a.kind == "block":
+            rename_classes(a.val[1], names)
+    for s in stmts:
+        if s.target[0] == "class":
+            s.target = ("class", names.get(s.target[1], s.target[1]))
+            if s.let:
+                arg(s.let[1])
+                s.let = (s.target[1], s.let[1])
+        elif s.let:
+            arg(s.let[1])
+        for m in s.msgs:
+            for a in m.args:
+                arg(a)
+
+
 class Parser:
-    def __init__(self, toks, prelude_arity=None):
+    def __init__(self, toks, arity=None, imported_classes=()):
         self.toks = toks
         self.pos = 0
-        self.arity = dict(prelude_arity or BUILTINS)  # the prelude's methods, like Range until
+        self.arity = dict(arity or BUILTINS)  # every method's arity so far, all modules
         self.depth = 0  # how many blocks deep the parser is
-        # Classes: the built-in ones, and every capitalized let at the top level.
-        self.classes = list(BUILTIN_CLASSES)
+        # Classes: the built-in ones, the imported ones, and every capitalized let at the top level.
+        self.classes = list(BUILTIN_CLASSES) + list(imported_classes)
         for k, t in enumerate(toks):
             if t.kind == "name" and t.val == "let" and toks[k + 1].kind == "name" and toks[k + 1].val[0].isupper():
                 if t.col != 0:
                     raise CompileError(t.line, "classes are created only at the top level")
+                if toks[k + 1].val in imported_classes:
+                    raise CompileError(t.line, f"{toks[k + 1].val} is imported, so it cannot also be created here")
                 if toks[k + 1].val in self.classes:
                     raise CompileError(t.line, f"class {toks[k + 1].val} already exists")
                 self.classes.append(toks[k + 1].val)
@@ -256,6 +340,10 @@ class Parser:
                 continue
             if t.col != 0:
                 raise CompileError(t.line, "unexpected indentation")
+            if t.kind == "name" and t.val == "import":
+                path, pairs, line, self.pos = read_import(self.toks, self.pos)
+                stmts.append(Stmt(("import", path, pairs), None, [], line))
+                continue
             stmts.append(self.parse_stmt())
         return stmts
 
@@ -297,6 +385,8 @@ class Parser:
             if start.val not in self.classes:
                 raise CompileError(start.line, f"unknown class {start.val}")
             target = ("class", start.val)
+        elif start.val == "import":
+            raise CompileError(start.line, "import goes at the top level, at the start of a line")
         elif start.val in RESERVED and start.val not in ("console", "network"):
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
@@ -423,6 +513,9 @@ def lvalue(ptr):
 def let_targets(stmts, acc):
     """Locals of a frame: let targets in its body and in its parameterless blocks."""
     for s in stmts:
+        if s.target[0] == "import":  # an imported value is a local, a copy
+            acc.extend(alias for name, alias in s.target[2] if not name[0].isupper())
+            continue
         args = []
         if s.let:
             acc.append(s.let[0])
@@ -497,11 +590,14 @@ def range_locals(stmts, candidates):
 class Frame:
     """One C function: the program's main frame, or a block with parameters."""
 
-    def __init__(self, comp, params, body, parent, scope):
+    def __init__(self, comp, params, body, parent, scope, module=None):
         self.comp = comp
         self.parent = parent
         self.scope = scope  # the checker's types for this frame, or None: everything dynamic
-        self.is_main = parent is None
+        # A module's top level is a frame of its own, run once before the main file's.
+        self.top = parent is None
+        self.is_main = self.top and module == comp.entry
+        self.module = module
         self.receiver = params[0] if params else None
         self.params = params[1:] if params else []
         self.body = body
@@ -511,16 +607,28 @@ class Frame:
             if name not in self.locals and name not in (params or []) and name not in ("console", "network"):
                 self.locals.append(name)
         # Range locals kept as C integers r_<name>_from, _until, _step: no record at all.
-        self.ranges = range_locals(body, {n for n in self.locals if self.stype(n) == "Range"})
+        self.ranges = set()
+        if not self.top or self.is_main:  # a module's top-level values may be imported: keep them Values
+            self.ranges = range_locals(body, {n for n in self.locals if self.stype(n) == "Range"})
+        if self.top and not self.is_main:
+            # What other modules can import: every top-level local, copied out when the module ends.
+            comp.exports[module] = list(self.locals)
+            if self.locals:
+                comp.globals.append(f"static Value nr_exports{module}[{len(self.locals)}];")
         self.lines = []
         self.pending = []
-        self.fn = "nr_main" if self.is_main else comp.new_name("fn")
+        if self.is_main:
+            self.fn = "nr_main"
+        elif self.top:
+            self.fn = f"nr_module{module}"
+        else:
+            self.fn = comp.new_name("fn")
 
     # -- names
 
     def owns(self, name):
         return (name == self.receiver or name in self.params or name in self.locals
-                or name in self.captures or (self.is_main and name in ("console", "network")))
+                or name in self.captures or (self.top and name in ("console", "network")))
 
     def resolve(self, name, line, soft=False):
         """Find a variable; names from enclosing frames are captured by value."""
@@ -782,6 +890,13 @@ class Frame:
     def gen_stmt(self, s):
         self.emit(f"/* line {s.line} */")
         kind = s.target[0]
+        if kind == "import":  # a copy of each imported value
+            _, exporter, pairs = s.target
+            for name, alias in pairs:
+                if not name[0].isupper():
+                    k = self.comp.exports[exporter].index(name)
+                    self.emit(f"nr_assign({self.ptr(alias, s.line)}, nr_exports{exporter}[{k}]);")
+            return
         if s.let and s.let[0] in self.ranges:
             r = f"r_{s.let[0]}"
             self.emit(f"{r}_from = 0; {r}_until = 0; {r}_step = 1;")
@@ -792,7 +907,7 @@ class Frame:
             return
         if s.let and kind == "class":
             name, parent = s.let
-            self.emit(f"nrc_{name} = nr_subclass({c_string(name)}, nrc_{parent.val});")
+            self.emit(f"nrc_{name} = nr_subclass({c_string(self.comp.display.get(name, name))}, nrc_{parent.val});")
         elif s.let:
             name, value = s.let
             f = self.fast(value)
@@ -1066,7 +1181,7 @@ class Frame:
             self.gen_stmts(stmts)
             self.emit("goto *ks[--kp];")
 
-        if self.is_main:
+        if self.top:
             out = [f"static void {self.fn}(void) {{"]
         else:
             out = [f"static void {self.fn}(Value *recv, Value *args, Env *env) {{",
@@ -1080,7 +1195,7 @@ class Frame:
         for k, c in enumerate(self.captures):
             out.append(f"    Value v_{c} = nr_retain(env->v[{k}]);")
             owned.append(c)
-        if self.is_main:
+        if self.top:
             out.append("    Value v_console = nr_address(NR_CONSOLE_ADDR);")
             out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
             owned += ["console", "network"]
@@ -1091,7 +1206,10 @@ class Frame:
             init = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
             out.append(f"    Value v_{name} = {init};")
             owned.append(name)
-        if self.scope and not self.is_main:
+        if self.is_main:
+            for k in range(self.comp.entry):  # the modules, dependencies first
+                out.append(f"    nr_module{k}();")
+        if self.scope and not self.top:
             # This frame was compiled for the classes the checker proved; make sure it gets them.
             for p in ([self.receiver] if self.receiver else []) + self.params + self.captures:
                 t = self.stype(p)
@@ -1107,11 +1225,24 @@ class Frame:
         out.append("nr_exit: ;")
         if self.is_main:
             out.append("    nr_finish();")
+        elif self.top:
+            for k, name in enumerate(self.locals):
+                out.append(f"    nr_assign(&nr_exports{self.module}[{k}], v_{name});")
         out.append("    nr_frame_exit(my_addr);")
         for name in owned:
             out.append(f"    nr_release(v_{name});")
         out.append("}")
-        self.comp.functions.append((self.fn, self.is_main, out))
+        self.comp.functions.append((self.fn, self.top, out))
+
+
+class Module:
+    """One file: its statements, and what other files can import from it."""
+    def __init__(self, index, label, stmts, classes, values):
+        self.index = index
+        self.label = label      # its path, for error messages
+        self.stmts = stmts
+        self.classes = classes  # class name in this file -> program-wide name
+        self.values = values    # top-level locals
 
 
 class Compiler:
@@ -1130,21 +1261,84 @@ class Compiler:
             self.names.append(name)
         return self.names.index(name)
 
-    def compile(self, src, runtime, prelude=""):
-        try:
-            prelude_parser = Parser(lex(prelude))
-            prelude_stmts = prelude_parser.parse_program()
-        except CompileError as e:
-            raise CompileError("?", f"in prelude.noreturn: {e}")
-        parser = Parser(lex(src), prelude_parser.arity)
-        program = prelude_stmts + parser.parse_program()
-        self.classes = parser.classes
+    # -- modules
+
+    def load(self, path, chain, line, src=None):
+        """Load a file and, first, everything it imports. chain: the files importing it."""
+        real = os.path.realpath(path)
+        if real in self.by_path:
+            return self.by_path[real]
+        label = os.path.relpath(real, self.base)
+        if real in chain:
+            cycle = [os.path.relpath(p, self.base) for p in chain[chain.index(real):]] + [label]
+            raise CompileError(line, f"import cycle: {' -> '.join(cycle)}")
+        if src is None:
+            try:
+                with open(real) as f:
+                    src = f.read()
+            except OSError:
+                raise CompileError(line, f"cannot import {label}: no such file")
+        toks = lex(src, label if chain else None)
+        deps = []
+        for ipath, pairs, iline in scan_imports(toks):
+            target = ipath if ipath.endswith(".noreturn") else ipath + ".noreturn"
+            deps.append((self.load(os.path.join(os.path.dirname(real), target), chain + [real], iline), pairs, iline))
+        module = self.add_module(toks, deps, chain, main=not chain)
+        self.by_path[real] = module
+        return module
+
+    def add_module(self, toks, deps, chain, main):
+        index = len(self.modules)
+        names, imported = {}, []  # class name here -> program-wide name
+        for dep, pairs, iline in deps:
+            for name, alias in pairs:
+                if name[0].isupper():
+                    if name not in dep.classes:
+                        raise CompileError(iline, f"{dep.label} has no class {name}")
+                    names[alias] = dep.classes[name]
+                    imported.append(alias)
+                elif name not in dep.values:
+                    raise CompileError(iline, f"{dep.label} has no top-level value {name}")
+        parser = Parser(toks, self.arity, imported)
+        stmts = parser.parse_program()
+        self.arity = parser.arity  # method arities are program-wide
+        own = [c for c in parser.classes if c not in BUILTIN_CLASSES and c not in imported]
+        for c in own:  # the main file's classes keep their names; a module's get its index
+            names[c] = c if main else f"{c}_m{index}"
+            self.display[names[c]] = c
+            self.classes.append(names[c])
+        rename_classes(stmts, names)
+        imports = [s for s in stmts if s.target[0] == "import"]
+        for s, (dep, pairs, iline) in zip(imports, deps):
+            s.target = ("import", dep.index, pairs)
+        lets = let_targets([s for s in stmts if s.target[0] != "import"], [])
+        for dep, pairs, iline in deps:
+            for name, alias in pairs:
+                if not name[0].isupper() and alias in lets:
+                    raise CompileError(iline, f"{alias} is imported, so it cannot also be a let here")
+        module = Module(index, toks[0].line.file if toks else None, stmts, names, set(let_targets(stmts, [])))
+        self.modules.append(module)
+        return module
+
+    def compile(self, src, runtime, prelude="", path=None):
+        self.base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
+        self.modules = []   # in the order they run: the prelude, dependencies, the main file last
+        self.by_path = {}
+        self.display = {}   # program-wide class name -> the name it was written with
+        self.exports = {}   # module index -> its top-level locals, as nr_exports<index>
+        self.classes = list(BUILTIN_CLASSES)
+        self.arity = dict(BUILTINS)
+        self.entry = None
+        self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False)
+        self.load(path or "main.noreturn", [], None, src)
+        self.entry = len(self.modules) - 1
         import noreturn_types
-        self.checker = noreturn_types.check(program)
+        self.checker = noreturn_types.check(self.modules)
         # Classes whose format block the program replaced: append dispatches for them.
-        ours = {id(m.args[0]) for s in prelude_stmts for m in s.msgs if m.name == "format"}
+        ours = {id(m.args[0]) for s in self.modules[0].stmts for m in s.msgs if m.name == "format"}
         self.custom_formats = {c for c, block in self.checker.classes.formats if id(block) not in ours}
-        Frame(self, None, program, None, self.checker.main).generate()
+        for k, module in enumerate(self.modules):
+            Frame(self, None, module.stmts, None, self.checker.scopes[k], module=k).generate()
         out = ["/* Generated by noreturnc. Requires GCC or Clang (computed goto). */", runtime, ""]
         for name in self.classes:
             if name not in BUILTIN_CLASSES:
@@ -1152,8 +1346,8 @@ class Compiler:
         names = ", ".join(c_string(n) for n in self.names) or '""'
         out.append(f"static const char *const nr_name_list[] = {{{names}}};")
         out.extend(self.globals)
-        for fn, is_main, _ in self.functions:
-            if not is_main:
+        for fn, top, _ in self.functions:
+            if not top:
                 out.append(f"static void {fn}(Value *recv, Value *args, Env *env);")
         out.append("")
         for _, _, lines in self.functions:
@@ -1186,15 +1380,21 @@ def main(argv):
         prelude = f.read()
     with open(src_path) as f:
         src = f.read()
+    comp = Compiler()
     try:
-        c = Compiler().compile(src, runtime, prelude)
+        c = comp.compile(src, runtime, prelude, src_path)
     except CompileError as e:
-        print(f"{src_path}: {e}", file=sys.stderr)
+        where = os.path.join(os.path.dirname(src_path), e.file) if e.file and e.file != "prelude.noreturn" else (e.file or src_path)
+        msg = str(e)
+        for mangled, name in getattr(comp, "display", {}).items():
+            if mangled != name:
+                msg = re.sub(rf"\b{mangled}\b", name, msg)
+        print(f"{where}: {msg}", file=sys.stderr)
         return 1
     with open(out_path, "w") as f:
         f.write(c)
     if run:
-        exe = os.path.splitext(out_path)[0]
+        exe = os.path.abspath(os.path.splitext(out_path)[0])  # a bare name would be looked up on PATH
         subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-o", exe, out_path, "-lm"], check=True)
         return subprocess.run([exe]).returncode
     return 0

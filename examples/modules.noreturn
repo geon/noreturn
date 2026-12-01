@@ -1,0 +1,34 @@
+# modules.noreturn: importing from other files.
+#
+#     import "path" Name other as alias ...
+#
+# The path is relative to this file. Capitalized names are classes, lowercase
+# names are values: an imported value is a copy, like any value.
+
+import "lib/geometry" Point as Vec Points origin unit
+import "lib/tally" tally
+
+let Board Object field cells Int    # geometry has a Board too; each file sees its own
+
+let a Vec                           # Point, under the name Vec here
+a translate 3 4
+let path Points
+path push origin push a push unit
+
+let line Text
+line append "path " append path      # Point's format came with the class
+frame send console line
+
+unit translate 10 10                 # changes this file's copy only
+let line Text
+line append "unit here " append unit append ", origin " append origin
+frame send console line
+
+let b Board
+b.cells := 64
+let line Text
+line append "board " append b
+frame send console line
+
+frame send tally a                   # the actor tally.noreturn made
+frame send tally unit

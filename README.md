@@ -223,6 +223,25 @@ frame send console line
 
 `network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, each line as `Text` (from the connection), and `nil` when it disconnects. Send a connection `Text` to write to it, or `nil` to close it. Send a connection its own address to attach it: from then on its lines and its `nil` go to the sending frame, which can `receive` them one by one. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`.
 
+## Modules
+
+A file can import classes and values from another file:
+
+```
+import "lib/geometry" Point as Vec Points origin
+import "lib/tally" tally
+```
+
+The path is relative to the importing file, with `.noreturn` implied. Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
+
+An imported value is a copy, like any value. An imported `Address` reaches the same actor, so a module-level actor is how files share a service.
+
+A module runs once, before any file that imports it, however many files do. `import "lib/geometry"` with no names just makes sure it has run. Imports can't form a cycle.
+
+Methods and formats belong to their class, not to a file: once a module has run, its `Int define double` works everywhere. The number of arguments a method takes is program-wide too, by name.
+
+The whole program is still checked and compiled together, into one C file. See `examples/modules.noreturn` and `examples/lib/`.
+
 ## Running
 
 ```

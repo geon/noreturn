@@ -162,11 +162,26 @@ def name_of(t):
 
 
 class Checker:
-    def __init__(self, program):
-        self.program = program
-        self.classes = Classes(program)
-        self.main = Scope()
-        self.main.vars.update(console="Address", network="Address")
+    def __init__(self, modules):
+        """modules: each with .stmts, in the order they run (dependencies first).
+        Classes are program-wide; each module's top level has a scope of its own."""
+        self.modules = modules
+        self.program = [s for m in modules for s in m.stmts]
+        self.classes = Classes(self.program)
+        self.scopes = []
+        for _ in modules:
+            scope = Scope()
+            scope.vars.update(console="Address", network="Address")
+            self.scopes.append(scope)
+        self.main = self.scopes[-1]
+        # A method or format block sees the top level of the module that defines it.
+        self.block_module = {}
+        for k, m in enumerate(modules):
+            for s in m.stmts:
+                if s.target[0] == "class":
+                    for msg in s.msgs:
+                        if msg.name in ("define", "format"):
+                            self.block_module[id(msg.args[-1])] = k
         self.signatures = {}  # (method name, receiver class) -> (argument classes, line)
         self.checked_blocks = set()
         self.block_scopes = {}  # id of a block Arg with parameters -> every scope it was checked in
@@ -200,8 +215,13 @@ class Checker:
 
     # -- the program
 
+    def home(self, block):
+        """The top-level scope a method or format block was written in."""
+        return self.scopes[self.block_module.get(id(block), len(self.scopes) - 1)]
+
     def check(self):
-        self.check_stmts(self.program, self.main)
+        for module, scope in zip(self.modules, self.scopes):
+            self.check_stmts(module.stmts, scope)
         # Methods no call reached are still checked, on their own class with dynamic arguments.
         for (cls, name), block in self.classes.methods.items():
             if not any(n == name and self.classes.inherits(c, cls) for n, c in self.signatures):
@@ -210,7 +230,7 @@ class Checker:
         # A format block runs on the Text being built, with a value of its class.
         # Copies of the class share its layout, so one check covers them too.
         for cls, block in self.classes.formats:
-            scope = Scope(self.main)
+            scope = Scope(self.home(block))
             scope.vars.update(zip(block.val[0], ["Text", cls]))
             self.block_scopes.setdefault(id(block), []).append(scope)
             self.check_stmts(block.val[1], scope)
@@ -223,6 +243,12 @@ class Checker:
         kind = s.target[0]
         if kind == "class":
             return  # gathered by Classes; method bodies are checked per call
+        if kind == "import":  # imported values are copies, of the exporter's classes
+            _, exporter, pairs = s.target
+            for name, alias in pairs:
+                if not name[0].isupper():
+                    scope.vars[alias] = self.scopes[exporter].vars.get(name, OBJECT)
+            return
         if kind == "frame":
             for m in s.msgs:
                 self.check_frame_msg(m, scope)
@@ -366,7 +392,7 @@ class Checker:
             return
         self.signatures[key] = (list(arg_types), line)
         params, stmts = block.val
-        scope = Scope(self.main)
+        scope = Scope(self.home(block))
         scope.vars.update(zip(params, [cls] + list(arg_types)))
         self.block_scopes.setdefault(id(block), []).append(scope)
         loops, self.loops = self.loops, 0
@@ -538,7 +564,7 @@ class Checker:
             self.check_method(name, t, args, line)
 
 
-def check(program):
-    checker = Checker(program)
+def check(modules):
+    checker = Checker(modules)
     checker.check()
     return checker

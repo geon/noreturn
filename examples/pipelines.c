@@ -3649,7 +3649,7 @@ static NrClass *nrc_Ints;
 static NrClass *nrc_Texts;
 static NrClass *nrc_Point;
 static NrClass *nrc_Points;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "y", "i", "limit", "keep", "total", "m", "label", "out", "p", "answer", "c", "console", "line", "network", "Ints", "Texts", "Point", "Points", "ten", "squares", "small", "sum", "largest", "labels", "joined", "diagonal", "ys", "firstBig", "missing", "odds", "countdown", "oddList", "downList", "teens", "count", "nothing", "none", "three"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "s", "t", "a", "items", "index", "console", "network", "y", "i", "limit", "keep", "total", "m", "label", "out", "p", "answer", "c", "line", "Ints", "Texts", "Point", "Points", "ten", "squares", "small", "sum", "largest", "labels", "joined", "diagonal", "ys", "firstBig", "missing", "odds", "countdown", "oddList", "downList", "teens", "count", "nothing", "none", "three"};
 static void fn1(Value *recv, Value *args, Env *env);
 static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
@@ -3836,6 +3836,36 @@ nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_items);
     nr_release(v_index);
+}
+
+static void nr_module0(void) {
+    void *ks[NR_KMAX]; int kp = 0; (void)ks; (void)kp; /* return addresses for blocks */
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_console = nr_address(NR_CONSOLE_ADDR);
+    Value v_network = nr_address(NR_NETWORK_ADDR);
+    /* line 7 */
+    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
+    /* line 9 */
+    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
+    /* line 11 */
+    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
+    /* line 13 */
+    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
+    /* line 15 */
+    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
+    /* line 19 */
+    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    /* line 21 */
+    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
+    /* line 23 */
+    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
+    /* line 25 */
+    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_console);
+    nr_release(v_network);
 }
 
 static void fn14(Value *recv, Value *args, Env *env) {
@@ -4179,24 +4209,7 @@ static void nr_main(void) {
     Value v_nothing = nr_nil();
     Value v_none = nr_nil();
     Value v_three = nr_nil();
-    /* line 7 */
-    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Object, a0); nr_release(a0); }
-    /* line 9 */
-    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
-    /* line 11 */
-    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
-    /* line 13 */
-    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
-    /* line 15 */
-    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
-    /* line 19 */
-    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
-    /* line 21 */
-    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Text, a0); nr_release(a0); }
-    /* line 23 */
-    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
-    /* line 25 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    nr_module0();
     /* line 11 */
     nrc_Ints = nr_subclass("Ints", nrc_Array);
     nr_class_of_elements(nrc_Ints, nrc_Int);
@@ -4206,7 +4219,7 @@ static void nr_main(void) {
     /* line 13 */
     nrc_Point = nr_subclass("Point", nrc_Object);
     nr_add_field(nrc_Point, 7, nrc_Int);
-    nr_add_field(nrc_Point, 14, nrc_Int);
+    nr_add_field(nrc_Point, 16, nrc_Int);
     /* line 16 */
     nrc_Points = nr_subclass("Points", nrc_Array);
     nr_class_of_elements(nrc_Points, nrc_Point);

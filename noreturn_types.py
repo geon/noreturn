@@ -117,8 +117,8 @@ class Classes:
             return OBJECT
         if self.is_array(t):
             return self.element(t)
-        if isinstance(t, str) and (self.inherits(t, "Range") or t == "Text"):
-            return "Int"  # a Range's Ints, a Text's bytes
+        if isinstance(t, str) and (self.inherits(t, "Range") or t == "String"):
+            return "Int"  # a Range's Ints, a String's bytes
         return None
 
     def field(self, t, name):
@@ -227,11 +227,11 @@ class Checker:
             if not any(n == name and self.classes.inherits(c, cls) for n, c in self.signatures):
                 nparams = len(block.val[0]) - 1
                 self.check_method(name, cls, [OBJECT] * nparams, block.line)
-        # A format block runs on the Text being built, with a value of its class.
+        # A format block runs on the String being built, with a value of its class.
         # Copies of the class share its layout, so one check covers them too.
         for cls, block in self.classes.formats:
             scope = Scope(self.home(block))
-            scope.vars.update(zip(block.val[0], ["Text", cls]))
+            scope.vars.update(zip(block.val[0], ["String", cls]))
             self.block_scopes.setdefault(id(block), []).append(scope)
             self.check_stmts(block.val[1], scope)
 
@@ -283,7 +283,7 @@ class Checker:
         if a.kind == "float":
             return "Float"
         if a.kind == "str":
-            return "Text"
+            return "String"
         if a.kind == "path":
             return self.path_type(a.val[0], a.val[1], scope, a.line)
         if a.kind == "block":
@@ -335,7 +335,7 @@ class Checker:
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]
-            elif t == "Text" and g == "length":
+            elif t == "String" and g == "length":
                 t = "Int"
             elif t == OBJECT:
                 return OBJECT
@@ -349,13 +349,13 @@ class Checker:
         if isinstance(t, tuple) and t[0] == "Frame":
             raise CompileError(line, f"{root} is a copy of the frame: read from it, change the variable itself")
 
-    def check_text_msg(self, name, t, args, line):
+    def check_string_msg(self, name, t, args, line):
         def text(a, what):
-            if a != OBJECT and a != "Text":
-                raise CompileError(line, f"{name}: {what} must be a Text, got {name_of(a)}")
+            if a != OBJECT and a != "String":
+                raise CompileError(line, f"{name}: {what} must be a String, got {name_of(a)}")
         if name == "split":
-            if not self.classes.is_array(t) or not self.fits(self.classes.element(t), "Text"):
-                raise CompileError(line, f"split: the receiver must be an array of Texts, got {name_of(t)}")
+            if not self.classes.is_array(t) or not self.fits(self.classes.element(t), "String"):
+                raise CompileError(line, f"split: the receiver must be an array of Strings, got {name_of(t)}")
             text(args[0], "the text")
             text(args[1], "the separator")
         elif name == "indexOf":
@@ -363,12 +363,12 @@ class Checker:
             text(args[0], "the text")
             text(args[1], "what to find")
         elif name == "slice":
-            self.expect("Text", t, line, "slice receiver")
+            self.expect("String", t, line, "slice receiver")
             text(args[0], "the text")
             self.expect("Int", args[1], line, "slice start")
             self.expect("Int", args[2], line, "slice end")
         elif name in ("toLowerCase", "trim"):
-            self.expect("Text", t, line, f"{name} receiver")
+            self.expect("String", t, line, f"{name} receiver")
         else:  # parse
             if t not in ("Int", "Float", OBJECT):
                 raise CompileError(line, f"parse: the receiver must be an Int or a Float, got {name_of(t)}")
@@ -526,7 +526,7 @@ class Checker:
                 raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
             self.check_function(args[0], [elem], line, "each")
         elif name in ("split", "indexOf", "slice", "toLowerCase", "trim", "parse"):
-            self.check_text_msg(name, t, args, line)
+            self.check_string_msg(name, t, args, line)
         elif name in ("from", "until", "by"):
             if not (t == OBJECT or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
@@ -571,9 +571,9 @@ class Checker:
             else:
                 self.check_function(args[0], [elem], line, "map")
         elif name == "append":
-            self.expect("Text", t, line, "append")
-        elif name in ("appendDecimal", "appendFloat", "appendText", "appendAddress", "appendFields"):
-            self.expect("Text", t, line, name)
+            self.expect("String", t, line, "append")
+        elif name in ("appendDecimal", "appendFloat", "appendString", "appendAddress", "appendFields"):
+            self.expect("String", t, line, name)
             a = args[0]
             if name == "appendDecimal":
                 self.expect("Int", a, line, name)
@@ -581,8 +581,8 @@ class Checker:
                 self.expect("Float", a, line, name)
             elif name == "appendAddress":
                 self.expect("Address", a, line, name)
-            elif name == "appendText":
-                self.expect("Text", a, line, name)
+            elif name == "appendString":
+                self.expect("String", a, line, name)
             elif name == "appendFields" and a != OBJECT and not self.classes.is_record(a):
                 raise CompileError(line, f"appendFields: expected a record, got {name_of(a)}")
         else:

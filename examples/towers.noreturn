@@ -48,6 +48,6 @@ frame for run runs [
     frame if [ answer f | answer == f.t.valid false ] [ allCorrect := false ]
 ]
 
-let line Text
+let line String
 line append "Towers: " append iterations append " runs, all made 8191 valid moves: " append allCorrect
 frame send console line

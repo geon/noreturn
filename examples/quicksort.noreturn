@@ -31,19 +31,19 @@ let limit 10
 let small numbers
 small filter [ answer n | answer < n limit ]   # the block captures a copy of limit
 
-let line Text
+let line String
 line
   append "before:   "
   append original
 frame send console line
 
-let line Text
+let line String
 line
   append "after:    "
   append numbers
 frame send console line
 
-let line Text
+let line String
 line
   append "below 10: "
   append small
@@ -77,7 +77,7 @@ frame if [ answer f | answer != f.descent -1 ] [ sorted := false ]
 let lowest random.0
 let highest random.lastRandom
 
-let line Text
+let line String
 line
   append "sorted "
   append random.length
@@ -85,7 +85,7 @@ line
   append sorted
 frame send console line
 
-let line Text
+let line String
 line
   append "min "
   append lowest

@@ -2,43 +2,43 @@
 
 import "files"
 
-let Texts Array of Text
+let Strings Array of String
 let path "/tmp/noreturn-files-example.txt"
 
-let note Text
+let note String
 note append "first line\n" append "second line\n"
 let written false
 written writeFile path note
-let line Text
+let line String
 line append "written: " append written
 frame send console line
 
-let contents Text
+let contents String
 contents readFile path
-let parts Texts
+let parts Strings
 parts split contents "\n"
-let line Text
+let line String
 line append "read " append contents.length append " bytes: " append parts
 frame send console line
 
 # Writing again replaces the file.
 written writeFile path "short"
-let again Text
+let again String
 again readFile path
-let line Text
+let line String
 line append "after replacing: " append again
 frame send console line
 
 # A file that can't be read leaves the receiver as it was.
-let missing Text
+let missing String
 missing append "(nothing)"
 missing readFile "/tmp/no/such/directory/file.txt"
-let line Text
+let line String
 line append "missing file: " append missing
 frame send console line
 
 let failed true
 failed writeFile "/tmp/no/such/directory/file.txt" "x"
-let line Text
+let line String
 line append "write into a missing directory: " append failed
 frame send console line

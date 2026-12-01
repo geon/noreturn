@@ -2,31 +2,31 @@
 #
 # How append writes the built-in classes. A program replaces any of these
 # with its own `format`, as with any class. The primitives appendDecimal,
-# appendFloat, appendText, appendAddress and appendFields write without dispatching.
+# appendFloat, appendString, appendAddress and appendFields write without dispatching.
 
 Object format [ text o | text appendFields o ]     # records: {x: 3, y: 4}
 
-Nil format [ text n | text appendText "nil" ]
+Nil format [ text n | text appendString "nil" ]
 
 Int format [ text n | text appendDecimal n ]
 
 Float format [ text x | text appendFloat x ]       # 2.0, 0.1, 6.02e+23
 
 Bool format [ text b |
-    frame ifElse b [ text appendText "true" ] [ text appendText "false" ]
+    frame ifElse b [ text appendString "true" ] [ text appendString "false" ]
 ]
 
-Text format [ text t | text appendText t ]
+String format [ text t | text appendString t ]
 
 Address format [ text a | text appendAddress a ]
 
 Array format [ text items |
-    text appendText "["
+    text appendString "["
     let index 0
     frame while [ answer f | answer < f.index f.items.length ] [
-        frame if [ answer f | answer > f.index 0 ] [ text appendText ", " ]
+        frame if [ answer f | answer > f.index 0 ] [ text appendString ", " ]
         text append items.index
         index + 1
     ]
-    text appendText "]"
+    text appendString "]"
 ]

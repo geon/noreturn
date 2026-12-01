@@ -9,7 +9,7 @@
 # A source is an array or a Range.
 
 let Ints Array of Int
-let Texts Array of Text
+let Strings Array of String
 let Point Object
     field x Int
     field y Int
@@ -17,7 +17,7 @@ let Points Array of Point
 
 let ten Range until 10                      # 0 to 9
 let squares Ints collect ten [ s i | s := i * i ]
-let line Text
+let line String
 line append "squares " append squares
 frame send console line
 
@@ -27,26 +27,26 @@ let small Ints
     collect squares [ n s | n := s ]
     filter [ keep n | keep < n limit ]
     map [ n | n + 1000 ]
-let line Text
+let line String
 line append "small squares, plus 1000 " append small
 frame send console line
 
-# fold: the receiver takes in each element. A sum, a maximum, a Text.
+# fold: the receiver takes in each element. A sum, a maximum, a String.
 let sum 0
 sum fold squares [ total s | total + s ]
 let largest 0
 largest fold squares [ m s | frame if [ answer f | answer > f.s f.m ] [ m := s ] ]
-let line Text
+let line String
 line append "sum " append sum append ", largest " append largest
 frame send console line
 
-# collect can change the class: Ints in, Texts out.
-let labels Texts collect squares [ t s | t append "#" append s ]
-let line Text
+# collect can change the class: Ints in, Strings out.
+let labels Strings collect squares [ t s | t append "#" append s ]
+let line String
 line append "labels " append labels
 frame send console line
 
-let joined Text
+let joined String
 joined fold labels [ out label |
     frame if [ answer f | answer > f.out.length 0 ] [ out append ", " ]
     out append label
@@ -62,7 +62,7 @@ diagonal
     filter [ keep p | keep < p.x 4 ]
     map [ p | p.y + 100 ]
 let ys Ints collect diagonal [ y p | y := p.y ]
-let line Text
+let line String
 line append "diagonal " append diagonal append ", ys " append ys
 frame send console line
 
@@ -72,7 +72,7 @@ let firstBig -1
 firstBig find squares [ answer s | answer > s 40 ]
 let missing -1
 missing find squares [ answer s | answer > s 1000 ]
-let line Text
+let line String
 line append "first square over 40: " append firstBig append ", over 1000: " append missing
 frame send console line
 
@@ -81,7 +81,7 @@ let odds Range from 1 until 10 by 2
 let countdown Range from 3 until 0 by -1
 let oddList Ints collect odds [ n i | n := i ]
 let downList Ints collect countdown [ n i | n := i ]
-let line Text
+let line String
 line append "odds " append oddList append ", countdown " append downList
 frame send console line
 let teens Range from 13 until 20
@@ -89,14 +89,14 @@ let count 0
 count fold teens [ c i | c + 1 ]
 let nothing Range from 5 until 5
 let none Ints collect nothing [ n i | n := i ]
-let line Text
+let line String
 line append "teens " append count append ", empty range gives " append none
 frame send console line
 
 # each runs on a copy: for sending, not for changing.
 let three Range from 1 until 4
 three each [ i |
-    let line Text
+    let line String
     line append "count " append i
     frame send console line
 ]

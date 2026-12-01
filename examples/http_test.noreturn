@@ -22,7 +22,7 @@ Response define route [ response request |
         ]
     ] [
     frame ifElse [ answer f | answer == f.request.path "/agent" ] [
-        let agent Text
+        let agent String
         agent append "unknown"
         agent headerFrom request "User-Agent"
         response.body append "you are " append agent append "\n"

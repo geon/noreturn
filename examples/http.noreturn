@@ -12,18 +12,18 @@ import "http" Request Response
 import "files"
 
 let Items Array of Object
-let Texts Array of Text
+let Strings Array of String
 let Addresses Array of Address
 
 let Room Object
-    field messages Texts
+    field messages Strings
     field waiting Addresses     # readers who have every message, waiting for the next
 
-# The room keeps every message. Send it a Text to say something, or an Int N
+# The room keeps every message. Send it a String to say something, or an Int N
 # to get its messages once it has more than N.
 let room Address
 room actor Room [ r message sender |
-    frame ifElse [ answer f | answer is f.message Text ] [
+    frame ifElse [ answer f | answer is f.message String ] [
         r.messages push message
         frame for reader r.waiting [ frame send reader r.messages ]
         r.waiting := Addresses
@@ -37,11 +37,11 @@ room actor Room [ r message sender |
 ]
 
 Response define route [ response request |
-    let parts Texts
+    let parts Strings
     parts split request.path "?"
     let path parts.0
     frame ifElse [ answer f | answer == f.path "/" ] [
-        let page Text
+        let page String
         page readFile "examples/http.html"
         frame ifElse [ answer f | answer > f.page.length 0 ] [
             response.type append "text/html; charset=utf-8"
@@ -61,7 +61,7 @@ Response define route [ response request |
         # after=N in the query: how many messages the reader has already.
         let after 0
         frame if [ answer f | answer == f.parts.length 2 ] [
-            let query Texts
+            let query Strings
             query split parts.1 "="
             frame if [ answer f | answer == f.query.length 2 ] [
                 frame if [ answer f | answer == f.query.0 "after" ] [ after parse query.1 ]

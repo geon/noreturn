@@ -27,10 +27,10 @@ ps push p push p
 let l Line
 l.end := p
 
-let line Text
+let line String
 line append "p " append p append ", r " append r
 frame send console line
-let line Text
+let line String
 line append "ps " append ps append ", l " append l
 frame send console line
 
@@ -46,6 +46,6 @@ Int format [ text n |
     text appendDecimal magnitude
 ]
 
-let line Text
+let line String
 line append "-7 is " append -7 append ", p is " append p append ", true is " append true
 frame send console line

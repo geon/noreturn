@@ -36,6 +36,6 @@ frame for run runs [
     frame if [ answer f | answer != f.p.count 8660 ] [ allCorrect := false ]
 ]
 
-let line Text
+let line String
 line append "Permute: " append iterations append " runs, all counted 8660: " append allCorrect
 frame send console line

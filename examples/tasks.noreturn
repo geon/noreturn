@@ -17,14 +17,14 @@ a actor 0 [ s msg sender |
     frame send relay 0
     frame send sender 1
     frame receive go
-    let line Text
+    let line String
     line append "a got go: " append go
     frame send console line
 ]
 
 frame send a 0
 frame receive one
-let line Text
+let line String
 line append "main resumed with " append one
 frame send console line
 frame send relay 2
@@ -32,7 +32,7 @@ frame send relay 2
 # 2. Fairness: an actor that keeps messaging itself doesn't starve one with a higher address.
 let spinner Address
 spinner actor 0 [ n self sender |
-    let line Text
+    let line String
     line append "spin " append n
     frame send console line
     n + 1

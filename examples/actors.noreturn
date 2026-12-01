@@ -14,7 +14,7 @@ frame send counter 7
 frame send counter 0
 frame receive total             # suspended until the counter replies
 
-let line Text
+let line String
 line
   append "total: "
   append total
@@ -22,7 +22,7 @@ frame send console line
 
 # Addresses are plain values: this block captures a copy of console.
 Int define report [ number |
-    let line Text
+    let line String
     line
       append "reported "
       append number
@@ -40,7 +40,7 @@ Int define fetchTotal [ number from |
 let fetched 0
 fetched fetchTotal counter
 
-let line Text
+let line String
 line
   append "fetched "
   append fetched

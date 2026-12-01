@@ -74,7 +74,7 @@ let Line Object
 
 A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
 
-Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `Text`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
+Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
 The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead.
 
@@ -95,7 +95,7 @@ whole fromFloat f   # f without its fraction; an error if it doesn't fit
 
 ## Arrays and ranges
 
-An array understands `push`, `pop` (drop the last element), `put`, `swap` and `filter`. A `Text` has a `length` too: `line.length`.
+An array understands `push`, `pop` (drop the last element), `put`, `swap` and `filter`. A `String` has a `length` too: `line.length`.
 
 To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:
 
@@ -109,10 +109,10 @@ squares each [ n | frame send console n ]        # on a copy: for sending, not c
 
 `find`'s block is a condition, like `filter`'s. The search stops at the first match; if there is none, the receiver keeps its value, so it can start as "not found", like `-1`.
 
-`collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Texts out. Messages chain on the receiver, so a pipeline reads left to right:
+`collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Strings out. Messages chain on the receiver, so a pipeline reads left to right:
 
 ```
-let names Texts
+let names Strings
     collect people [ t p | t append p.name ]
     filter [ keep t | keep != t.length 0 ]
 ```
@@ -139,9 +139,9 @@ frame for run runs [
 
 It steps through a copy of the source, so changing the array inside doesn't change the steps. `frame stop` ends the innermost `frame for` or `frame while`; it must be written inside that loop's body (or in an `if` there), not in a block stored elsewhere. A `Range` local that is only made with `let` and only used by `frame for` costs nothing: the compiler keeps it as three C integers, and the loop is a plain C `for`.
 
-## Texts
+## Strings
 
-A `Text` holds bytes, and a string literal is a Text: `let path "notes"` makes one, and `path append ".txt"` changes this copy only, as with any value. `==` compares two Texts by their bytes. Positions count bytes.
+A `String` is a sequence of bytes, not of characters: a literal holds its UTF-8 bytes, and `length` and positions count bytes. Like any value it is a copy: `let path "notes"` makes one, and `path append ".txt"` changes that copy only. `==` compares two Strings by their bytes.
 
 ```
 parts split line " "              # push the pieces between separators
@@ -152,11 +152,11 @@ value trim                        # drop spaces, tabs and line ends from both en
 size parse value                  # the Int (or Float) value spells; unchanged if it isn't one
 ```
 
-A Text is also a source of its bytes, as Ints, for `each`, `find`, `fold`, `collect` and `frame for`.
+A String is also a source of its bytes, as Ints, for `each`, `find`, `fold`, `collect` and `frame for`.
 
 ## Formatting
 
-`append` writes a value into a `Text`. A class says how its values are written with `format`, a block whose receiver is the `Text` being built:
+`append` writes a value into a `String`. A class says how its values are written with `format`, a block whose receiver is the `String` being built:
 
 ```
 Point format [ text p |
@@ -170,7 +170,7 @@ Line format [ text l |
 
 Copies of the class use it too, unless they have their own.
 
-Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendText` (a Text), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
+Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendString` (a String), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Object`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
 
 A program replaces a built-in class's format like any other. To write the number itself, the block uses the primitive, since `append` would ask Int's format again:
 
@@ -233,12 +233,12 @@ When a frame ends, or a connection closes, its address reaches nothing anymore: 
 `console` is the address of an actor that prints every message it gets:
 
 ```
-let line Text
+let line String
 line append "total: " append total
 frame send console line
 ```
 
-`files` is the address of the file system. Send it a path to read that file: the answer is a Text with its bytes, or `nil` if it can't be read. Send it `[ path text ]` to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
+`files` is the address of the file system. Send it a path to read that file: the answer is a String with its bytes, or `nil` if it can't be read. Send it `[ path text ]` to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
 
 ```
 import "files"
@@ -248,7 +248,7 @@ written writeFile "notes.txt" text     # true if the file was written
 
 See `examples/files.noreturn`.
 
-`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `Text` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one Text. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
+`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
 
 ## Modules
 

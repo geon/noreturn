@@ -71,6 +71,6 @@ frame for run runs [
     frame if [ answer f | answer != f.bounces 1331 ] [ allCorrect := false ]
 ]
 
-let line Text
+let line String
 line append "Bounce: " append iterations append " runs, all bounced 1331 times: " append allCorrect
 frame send console line

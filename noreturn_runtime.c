@@ -1,6 +1,6 @@
 /* noreturn runtime. Inlined verbatim into every compiled program.
  *
- * Every value is a tagged Value. Heap values (Array, Record, Text, Function,
+ * Every value is a tagged Value. Heap values (Array, Record, String, Function,
  * Frame) are reference counted. Arrays, records and texts are copy-on-write:
  * copying a Value only bumps the count, and the first mutation of a shared
  * value clones it. So everything behaves as if passed by value.
@@ -28,11 +28,11 @@
 #pragma GCC diagnostic ignored "-Wunused-const-variable"
 
 typedef enum {
-    T_NIL, T_INT, T_BOOL, T_ARRAY, T_TEXT, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
+    T_NIL, T_INT, T_BOOL, T_ARRAY, T_STRING, T_BLOCK, T_FUNCTION, T_FRAME, T_ADDRESS,
     T_RECORD, T_FLOAT, NR_NTAGS
 } Tag;
 static const char *nr_tag_names[] = {
-    "Nil", "Int", "Bool", "Array", "Text", "Block", "Function", "Frame", "Address", "Record", "Float"};
+    "Nil", "Int", "Bool", "Array", "String", "Block", "Function", "Frame", "Address", "Record", "Float"};
 
 /* Names used by methods and paths, filled in by the generated code.
  * The compiler always interns "length" first. */
@@ -48,7 +48,7 @@ typedef struct Snap Snap;
 typedef struct NrClass NrClass;
 /* An array knows its class; the class says which elements it holds. */
 typedef struct { long rc; long len, cap; NrClass *cls; Value *data; } Arr;
-typedef struct { long rc; long len, cap; char *data; } Txt;
+typedef struct { long rc; long len, cap; char *data; } Str;
 typedef struct Rec Rec;
 /* A block with parameters. recv is the first parameter, args the rest. */
 typedef void (*NrFn)(Value *recv, Value *args, Env *env);
@@ -60,7 +60,7 @@ struct Value {
         double d;
         Arr *a;
         Rec *r;
-        Txt *t;
+        Str *t;
         struct { void *label; void *frame; } b;      /* block without parameters: runs on its frame */
         struct { NrFn fn; Env *env; int nparams; } f; /* block with parameters */
         Snap *snap;                                    /* a copy of a frame's locals */
@@ -95,12 +95,12 @@ struct NrClass {
     Value format;     /* [ text value | ... ]: how append writes the class's values; nil to use the parent's */
 };
 
-/* The built-in prototypes. The empty Text keeps one reference forever, so
+/* The built-in prototypes. The empty String keeps one reference forever, so
  * the first change to a copy makes the copy its own. */
-static Txt nr_empty_text = {1, 0, 0, NULL};
+static Str nr_empty_string = {1, 0, 0, NULL};
 static Value nr_proto_nil = {T_NIL, {.i = 0}}, nr_proto_int = {T_INT, {.i = 0}},
     nr_proto_bool = {T_BOOL, {.i = 0}},
-    nr_proto_text = {T_TEXT, {.t = &nr_empty_text}},
+    nr_proto_string = {T_STRING, {.t = &nr_empty_string}},
     nr_proto_address = {T_ADDRESS, {.i = -1}}, /* nowhere: `actor` binds a copy to an actor */
     nr_proto_float = {T_FLOAT, {.d = 0.0}};
 
@@ -110,7 +110,7 @@ NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL, &nr_proto_nil);
 NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT, &nr_proto_int);
 NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL, &nr_proto_bool);
 NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY, NULL);
-NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT, &nr_proto_text);
+NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING, &nr_proto_string);
 NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
 NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION, NULL);
 NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME, NULL);
@@ -118,12 +118,12 @@ NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
 NR_BUILTIN_CLASS(nr_cls_float, "Float", T_FLOAT, &nr_proto_float);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
     *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool,
-    *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
+    *const nrc_Array = &nr_cls_array, *const nrc_String = &nr_cls_string, *const nrc_Block = &nr_cls_block,
     *const nrc_Function = &nr_cls_function, *const nrc_Frame = &nr_cls_frame,
     *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float;
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
-    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_array, &nr_cls_text,
+    &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_array, &nr_cls_string,
     &nr_cls_block, &nr_cls_function, &nr_cls_frame, &nr_cls_address, &nr_cls_object, &nr_cls_float};
 
 static NrClass *nr_class_of(Value v) {
@@ -184,9 +184,9 @@ static Value nr_bool(int b) { Value v; v.tag = T_BOOL; v.as.i = b != 0; return v
 /* A condition's answer: a Bool that is not set yet. */
 #define NR_UNSET (-1)
 static Value nr_ubool(void) { Value v; v.tag = T_BOOL; v.as.i = NR_UNSET; return v; }
-/* A literal: a Text the program holds one reference to forever, so it is never
+/* A literal: a String the program holds one reference to forever, so it is never
  * freed, and every holder's first change makes the holder a copy of its own. */
-static inline Value nr_lit(Txt *t) { t->rc++; Value v; v.tag = T_TEXT; v.as.t = t; return v; }
+static inline Value nr_lit(Str *t) { t->rc++; Value v; v.tag = T_STRING; v.as.t = t; return v; }
 static Value nr_block(void *label, void *frame) {
     Value v; v.tag = T_BLOCK; v.as.b.label = label; v.as.b.frame = frame; return v;
 }
@@ -195,10 +195,10 @@ static Value nr_new_array(NrClass *cls) {
     a->rc = 1; a->len = 0; a->cap = 0; a->cls = cls; a->data = NULL;
     Value v; v.tag = T_ARRAY; v.as.a = a; return v;
 }
-static Value nr_new_text(void) {
-    Txt *t = nr_alloc(sizeof *t);
+static Value nr_new_string(void) {
+    Str *t = nr_alloc(sizeof *t);
     t->rc = 1; t->len = 0; t->cap = 0; t->data = NULL;
-    Value v; v.tag = T_TEXT; v.as.t = t; return v;
+    Value v; v.tag = T_STRING; v.as.t = t; return v;
 }
 
 /* ---- reference counting ---- */
@@ -206,14 +206,14 @@ static Value nr_new_text(void) {
 static Value nr_retain(Value v) {
     if (v.tag == T_ARRAY) v.as.a->rc++;
     else if (v.tag == T_RECORD) v.as.r->rc++;
-    else if (v.tag == T_TEXT) v.as.t->rc++;
+    else if (v.tag == T_STRING) v.as.t->rc++;
     else if (v.tag == T_FUNCTION && v.as.f.env) v.as.f.env->rc++;
     else if (v.tag == T_FRAME) v.as.snap->rc++;
     return v;
 }
 
 /* Values that own heap memory. Everything else needs no reference counting. */
-#define NR_HEAP_TAGS ((1u << T_ARRAY) | (1u << T_RECORD) | (1u << T_TEXT) | (1u << T_FUNCTION) | (1u << T_FRAME))
+#define NR_HEAP_TAGS ((1u << T_ARRAY) | (1u << T_RECORD) | (1u << T_STRING) | (1u << T_FUNCTION) | (1u << T_FRAME))
 
 static void nr_release_heap(Value v);
 
@@ -236,7 +236,7 @@ static void nr_release_heap(Value v) {
             for (int k = 0; k < r->cls->nfields; k++) nr_release(r->f[k]);
             free(r);
         }
-    } else if (v.tag == T_TEXT) {
+    } else if (v.tag == T_STRING) {
         if (--v.as.t->rc == 0) { free(v.as.t->data); free(v.as.t); }
     } else if (v.tag == T_FUNCTION && v.as.f.env) {
         Env *e = v.as.f.env;
@@ -313,10 +313,10 @@ static void nr_arr_clone(Value *self) {
     self->as.a = c;
 }
 
-static void nr_txt_unique(Value *self) {
-    Txt *t = self->as.t;
+static void nr_str_unique(Value *self) {
+    Str *t = self->as.t;
     if (t->rc == 1) return;
-    Txt *c = nr_alloc(sizeof *c);
+    Str *c = nr_alloc(sizeof *c);
     c->rc = 1; c->len = t->len; c->cap = t->len;
     c->data = nr_alloc((size_t)t->len);
     if (t->len) memcpy(c->data, t->data, (size_t)t->len);
@@ -523,7 +523,7 @@ static Value nr_path_get(NrSlot *slots, int nslots, Value root, const NrSeg *seg
         } else if (cur.tag == T_RECORD) {
             if (s->is_int) nr_fail("path: a record has no field %lld", (long long)s->v);
             cur = cur.as.r->f[nr_field_slot(cur.as.r->cls, (int)s->v)];
-        } else if (cur.tag == T_TEXT && !s->is_int && s->v == NR_ID_LENGTH) {
+        } else if (cur.tag == T_STRING && !s->is_int && s->v == NR_ID_LENGTH) {
             cur = nr_int(cur.as.t->len);
         } else {
             nr_fail("path: cannot step into %s", nr_tag_names[cur.tag]);
@@ -650,7 +650,7 @@ static void nr_expect_unset(const Value *self, const char *op) {
 }
 
 /* == on values: records, arrays and texts compare what they hold. */
-static int nr_text_bytes(Value v, const char **data, long *len);
+static int nr_string_bytes(Value v, const char **data, long *len);
 
 static int nr_equal(Value a, Value b, const char *op) {
     if (nr_class_of(a) != nr_class_of(b))
@@ -659,7 +659,7 @@ static int nr_equal(Value a, Value b, const char *op) {
     case T_NIL: return 1;
     case T_INT: case T_BOOL: case T_ADDRESS: return a.as.i == b.as.i;
     case T_FLOAT: return a.as.d == b.as.d; /* NaN equals nothing, itself included */
-    case T_TEXT:
+    case T_STRING:
         return a.as.t == b.as.t || (a.as.t->len == b.as.t->len
                                     && (a.as.t->len == 0 || memcmp(a.as.t->data, b.as.t->data, (size_t)a.as.t->len) == 0));
     case T_ARRAY:
@@ -924,14 +924,14 @@ static int64_t nr_as_int(Value v, const char *name) {
 }
 
 static long nr_source_len_slow(Value src, const char *name) {
-    if (src.tag == T_TEXT) return src.as.t->len;
+    if (src.tag == T_STRING) return src.as.t->len;
     if (src.tag == T_RECORD && nr_inherits(src.as.r->cls, nrc_Range)) {
         int64_t from = src.as.r->f[0].as.i, until = src.as.r->f[1].as.i, step = src.as.r->f[2].as.i;
         if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
         if (step < 0) return from > until ? (long)((from - until - step - 1) / -step) : 0;
         nr_fail("%s: a Range's step cannot be 0", name);
     }
-    nr_fail("%s: expected an array, a Range or a Text to step through, got %s", name, nr_type_name(src));
+    nr_fail("%s: expected an array, a Range or a String to step through, got %s", name, nr_type_name(src));
     return 0;
 }
 
@@ -950,7 +950,7 @@ static inline long nr_source_len(Value src, const char *name) {
 static inline Value nr_source_at(Value src, long k) {
     switch (src.tag) {
     case T_ARRAY: return src.as.a->data[k];
-    case T_TEXT: return nr_int((unsigned char)src.as.t->data[k]);  /* a Text's bytes */
+    case T_STRING: return nr_int((unsigned char)src.as.t->data[k]);  /* a String's bytes */
     default: return nr_int(src.as.r->f[0].as.i + k * src.as.r->f[2].as.i);
     }
 }
@@ -1054,11 +1054,11 @@ static void nr_b_filter(Value *self, Value f) {
     nr_release(src);
 }
 
-/* ---- Text: a copy-on-write string builder ---- */
+/* ---- String: a copy-on-write string builder ---- */
 
-static void nr_txt_append(Value *self, const char *s, size_t n) {
-    nr_txt_unique(self);
-    Txt *t = self->as.t;
+static void nr_str_append(Value *self, const char *s, size_t n) {
+    nr_str_unique(self);
+    Str *t = self->as.t;
     if (t->len + (long)n > t->cap) {
         while (t->len + (long)n > t->cap) t->cap = t->cap ? t->cap * 2 : 64;
         t->data = realloc(t->data, (size_t)t->cap);
@@ -1072,7 +1072,7 @@ static void nr_txt_append(Value *self, const char *s, size_t n) {
  * the nearest one on the class or its parents. The prelude gives every
  * built-in class one, written with the primitives below. */
 static void nr_b_append(Value *self, Value v) {
-    nr_expect(self, T_TEXT, "append", "receiver");
+    nr_expect(self, T_STRING, "append", "receiver");
     NrClass *c = nr_class_of(v);
     while (c && c->format.tag != T_FUNCTION) c = c->parent;
     if (!c) nr_fail("append: %s has no format", nr_type_name(v));
@@ -1080,87 +1080,87 @@ static void nr_b_append(Value *self, Value v) {
     fn.as.f.fn(self, &arg, fn.as.f.env);
     nr_release(arg);
     nr_release(fn);
-    if (self->tag != T_TEXT) nr_fail("format: %s's block left its receiver %s", c->name, nr_type_name(*self));
+    if (self->tag != T_STRING) nr_fail("format: %s's block left its receiver %s", c->name, nr_type_name(*self));
 }
 
 /* ---- formatting primitives: they write, and never dispatch ---- */
 
 /* `text appendDecimal n` */
 static void nr_b_appendDecimal(Value *self, Value v) {
-    nr_expect(self, T_TEXT, "appendDecimal", "receiver");
+    nr_expect(self, T_STRING, "appendDecimal", "receiver");
     nr_expect(&v, T_INT, "appendDecimal", "argument");
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%lld", (long long)v.as.i);
-    nr_txt_append(self, buf, (size_t)n);
+    nr_str_append(self, buf, (size_t)n);
 }
 
 /* `text appendFloat x`: the shortest digits that read back as x, always
  * with a point or an exponent, so 2.0 doesn't look like an Int. */
 static void nr_b_appendFloat(Value *self, Value v) {
-    nr_expect(self, T_TEXT, "appendFloat", "receiver");
+    nr_expect(self, T_STRING, "appendFloat", "receiver");
     nr_expect(&v, T_FLOAT, "appendFloat", "argument");
     char buf[40];
     double d = v.as.d;
-    if (isnan(d)) { nr_txt_append(self, "nan", 3); return; }
-    if (isinf(d)) { nr_txt_append(self, d < 0 ? "-inf" : "inf", d < 0 ? 4 : 3); return; }
+    if (isnan(d)) { nr_str_append(self, "nan", 3); return; }
+    if (isinf(d)) { nr_str_append(self, d < 0 ? "-inf" : "inf", d < 0 ? 4 : 3); return; }
     int n = 0;
     for (int digits = 1; digits <= 17; digits++) {
         n = snprintf(buf, sizeof buf, "%.*g", digits, d);
         if (strtod(buf, NULL) == d) break;
     }
     if (!strpbrk(buf, ".e")) { buf[n++] = '.'; buf[n++] = '0'; buf[n] = 0; }
-    nr_txt_append(self, buf, (size_t)n);
+    nr_str_append(self, buf, (size_t)n);
 }
 
-/* `text appendText s`: the bytes of another Text. */
-static void nr_b_appendText(Value *self, Value v) {
-    nr_expect(self, T_TEXT, "appendText", "receiver");
-    nr_expect(&v, T_TEXT, "appendText", "argument");
-    nr_txt_append(self, v.as.t->data, (size_t)v.as.t->len);
+/* `text appendString s`: the bytes of another String. */
+static void nr_b_appendString(Value *self, Value v) {
+    nr_expect(self, T_STRING, "appendString", "receiver");
+    nr_expect(&v, T_STRING, "appendString", "argument");
+    nr_str_append(self, v.as.t->data, (size_t)v.as.t->len);
 }
 
 /* `text appendAddress a`: "nowhere", or "address 3". */
 static void nr_b_appendAddress(Value *self, Value v) {
-    nr_expect(self, T_TEXT, "appendAddress", "receiver");
+    nr_expect(self, T_STRING, "appendAddress", "receiver");
     nr_expect(&v, T_ADDRESS, "appendAddress", "argument");
     char buf[32];
     int64_t a = v.as.i;
     int n = a < 0 ? snprintf(buf, sizeof buf, "nowhere")
           : NR_GEN(a) == 0 ? snprintf(buf, sizeof buf, "address %lld", (long long)a)
           : snprintf(buf, sizeof buf, "address %lld.%lld", (long long)NR_SLOT(a), (long long)NR_GEN(a));
-    nr_txt_append(self, buf, (size_t)n);
+    nr_str_append(self, buf, (size_t)n);
 }
 
 /* `text appendFields r`: {x: 3, y: 4}, each field by its own format. */
 static void nr_b_appendFields(Value *self, Value v) {
-    nr_expect(self, T_TEXT, "appendFields", "receiver");
+    nr_expect(self, T_STRING, "appendFields", "receiver");
     if (v.tag != T_RECORD) nr_fail("appendFields: expected a record, got %s", nr_type_name(v));
-    nr_txt_append(self, "{", 1);
+    nr_str_append(self, "{", 1);
     for (int k = 0; k < v.as.r->cls->nfields; k++) {
         const char *name = nr_names[v.as.r->cls->field_names[k]];
-        if (k) nr_txt_append(self, ", ", 2);
-        nr_txt_append(self, name, strlen(name));
-        nr_txt_append(self, ": ", 2);
+        if (k) nr_str_append(self, ", ", 2);
+        nr_str_append(self, name, strlen(name));
+        nr_str_append(self, ": ", 2);
         nr_b_append(self, v.as.r->f[k]);
     }
-    nr_txt_append(self, "}", 1);
+    nr_str_append(self, "}", 1);
 }
 
-/* ---- reading Texts ----
+/* ---- reading Strings ----
  * Positions count bytes. */
 
-/* The bytes of a Text. 0 for any other value. */
-static int nr_text_bytes(Value v, const char **data, long *len) {
-    if (v.tag == T_TEXT) { *data = v.as.t->data; *len = v.as.t->len; return 1; }
+/* The bytes of a String. 0 for any other value. */
+static int nr_string_bytes(Value v, const char **data, long *len) {
+    if (v.tag == T_STRING) { *data = v.as.t->data; *len = v.as.t->len; return 1; }
     return 0;
 }
 
-static void nr_expect_text(Value v, const char *name, const char **data, long *len) {
-    if (!nr_text_bytes(v, data, len)) nr_fail("%s: expected a Text, got %s", name, nr_type_name(v));
+static void nr_expect_string(Value v, const char *name, const char **data, long *len) {
+    if (!nr_string_bytes(v, data, len)) nr_fail("%s: expected a String, got %s", name, nr_type_name(v));
 }
 
 /* Where needle first occurs in text at or after from, or -1. */
-static long nr_text_find(const char *text, long n, const char *needle, long m, long from) {
+static long nr_string_find(const char *text, long n, const char *needle, long m, long from) {
     for (long k = from; k + m <= n; k++)
         if (m == 0 || memcmp(text + k, needle, (size_t)m) == 0) return k;
     return -1;
@@ -1171,14 +1171,14 @@ static void nr_b_split(Value *self, Value text, Value sep) {
     nr_expect(self, T_ARRAY, "split", "receiver");
     const char *t, *p;
     long n, m;
-    nr_expect_text(text, "split", &t, &n);
-    nr_expect_text(sep, "split", &p, &m);
+    nr_expect_string(text, "split", &t, &n);
+    nr_expect_string(sep, "split", &p, &m);
     if (m == 0) nr_fail("split: the separator is empty");
     long start = 0;
     for (;;) {
-        long at = nr_text_find(t, n, p, m, start), end = at < 0 ? n : at;
-        Value part = nr_new_text();
-        if (end > start) nr_txt_append(&part, t + start, (size_t)(end - start));
+        long at = nr_string_find(t, n, p, m, start), end = at < 0 ? n : at;
+        Value part = nr_new_string();
+        if (end > start) nr_str_append(&part, t + start, (size_t)(end - start));
         nr_b_push(self, part);
         nr_release(part);
         if (at < 0) break;
@@ -1191,33 +1191,33 @@ static void nr_b_indexOf(Value *self, Value text, Value needle) {
     nr_expect(self, T_INT, "indexOf", "receiver");
     const char *t, *p;
     long n, m;
-    nr_expect_text(text, "indexOf", &t, &n);
-    nr_expect_text(needle, "indexOf", &p, &m);
-    long at = nr_text_find(t, n, p, m, 0);
+    nr_expect_string(text, "indexOf", &t, &n);
+    nr_expect_string(needle, "indexOf", &p, &m);
+    long at = nr_string_find(t, n, p, m, 0);
     if (at >= 0) self->as.i = at;
 }
 
 /* `part slice text from until`: part becomes the bytes from up to, not including, until. */
 static void nr_b_slice(Value *self, Value text, Value from, Value until) {
-    nr_expect(self, T_TEXT, "slice", "receiver");
+    nr_expect(self, T_STRING, "slice", "receiver");
     nr_expect(&from, T_INT, "slice", "start");
     nr_expect(&until, T_INT, "slice", "end");
     const char *t;
     long n;
-    nr_expect_text(text, "slice", &t, &n);
+    nr_expect_string(text, "slice", &t, &n);
     if (from.as.i < 0 || from.as.i > until.as.i || until.as.i > n)
         nr_fail("slice: %lld until %lld is outside 0 until %ld", (long long)from.as.i, (long long)until.as.i, n);
-    Value part = nr_new_text();
-    if (until.as.i > from.as.i) nr_txt_append(&part, t + from.as.i, (size_t)(until.as.i - from.as.i));
+    Value part = nr_new_string();
+    if (until.as.i > from.as.i) nr_str_append(&part, t + from.as.i, (size_t)(until.as.i - from.as.i));
     nr_assign(self, part);
     nr_release(part);
 }
 
 /* `text toLowerCase`: ASCII letters only; other bytes stay. */
 static void nr_b_toLowerCase(Value *self) {
-    nr_expect(self, T_TEXT, "toLowerCase", "receiver");
-    nr_txt_unique(self);
-    Txt *t = self->as.t;
+    nr_expect(self, T_STRING, "toLowerCase", "receiver");
+    nr_str_unique(self);
+    Str *t = self->as.t;
     for (long k = 0; k < t->len; k++)
         if (t->data[k] >= 'A' && t->data[k] <= 'Z') t->data[k] += 'a' - 'A';
 }
@@ -1226,13 +1226,13 @@ static int nr_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == 
 
 /* `text trim`: drop spaces, tabs, carriage returns and newlines from both ends. */
 static void nr_b_trim(Value *self) {
-    nr_expect(self, T_TEXT, "trim", "receiver");
-    Txt *t = self->as.t;
+    nr_expect(self, T_STRING, "trim", "receiver");
+    Str *t = self->as.t;
     long start = 0, end = t->len;
     while (start < end && nr_space(t->data[start])) start++;
     while (end > start && nr_space(t->data[end - 1])) end--;
     if (start == 0 && end == t->len) return;
-    nr_txt_unique(self);
+    nr_str_unique(self);
     t = self->as.t;
     memmove(t->data, t->data + start, (size_t)(end - start));
     t->len = end - start;
@@ -1243,7 +1243,7 @@ static void nr_b_trim(Value *self) {
 static void nr_b_parse(Value *self, Value text) {
     const char *t;
     long n;
-    nr_expect_text(text, "parse", &t, &n);
+    nr_expect_string(text, "parse", &t, &n);
     char buf[64];
     if (n == 0 || n >= (long)sizeof buf) return;
     memcpy(buf, t, (size_t)n);
@@ -1542,31 +1542,31 @@ static void nr_b_actor(Value *self, Value state, Value handler) {
     b->waiter = t;
 }
 
-/* Any value as text: a Text as it is, everything else as `append` shows it. */
-static Value nr_as_text(Value v) {
-    Value t = nr_new_text();
+/* Any value as text: a String as it is, everything else as `append` shows it. */
+static Value nr_as_string(Value v) {
+    Value t = nr_new_string();
     nr_b_append(&t, v);
     return t;
 }
 
 static void nr_console_print(Value v) {
-    Value t = nr_as_text(v);
-    nr_txt_append(&t, "\n", 1);
+    Value t = nr_as_string(v);
+    nr_str_append(&t, "\n", 1);
     fwrite(t.as.t->data, 1, (size_t)t.as.t->len, stdout);
     fflush(stdout);
     nr_release(t);
 }
 
 /* ---- files ----
- * Send files a path (a Text) to read that file: the answer is a
- * Text with its bytes, or nil if it can't be read. Send it [ path text ] to
+ * Send files a path (a String) to read that file: the answer is a
+ * String with its bytes, or nil if it can't be read. Send it [ path text ] to
  * write text to the file, replacing it: the answer is true if it was written.
  * Relative paths start from the working directory. */
 
 static char *nr_path_of(Value v) {
     const char *data;
     long n;
-    if (!nr_text_bytes(v, &data, &n)) return NULL;
+    if (!nr_string_bytes(v, &data, &n)) return NULL;
     char *path = nr_alloc((size_t)n + 1);
     memcpy(path, data, (size_t)n);
     path[n] = 0;
@@ -1576,10 +1576,10 @@ static char *nr_path_of(Value v) {
 static Value nr_file_read(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return nr_nil();
-    Value t = nr_new_text();
+    Value t = nr_new_string();
     char buf[65536];
     size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_txt_append(&t, buf, n);
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&t, buf, n);
     int failed = ferror(f);
     fclose(f);
     if (failed) { nr_release(t); return nr_nil(); }
@@ -1589,7 +1589,7 @@ static Value nr_file_read(const char *path) {
 static Value nr_file_write(const char *path, Value text) {
     const char *data;
     long n;
-    if (!nr_text_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a Text to write, got %s", nr_type_name(text));
+    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a String to write, got %s", nr_type_name(text));
     FILE *f = fopen(path, "wb");
     if (!f) return nr_bool(0);
     int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
@@ -1615,8 +1615,8 @@ static Value nr_files_request(Value body) {
 /* ---- the network ----
  * Send the network [ port listener ] to listen on 127.0.0.1:port. The
  * listener then gets: a connection's address when a client connects, each
- * line the client sends as Text (from the connection's address), and nil
- * when the client disconnects. Send a connection Text to write it, nil to
+ * line the client sends as String (from the connection's address), and nil
+ * when the client disconnects. Send a connection String to write it, nil to
  * close it, and its own address to attach it: from then on its lines and
  * its nil go to the sending frame instead of the listener. */
 
@@ -1657,7 +1657,7 @@ static void nr_socket_close(int64_t id) {
 
 static void nr_socket_write(int64_t id, Value body) {
     if (body.tag == T_NIL) { nr_socket_close(id); return; }
-    Value t = nr_as_text(body);
+    Value t = nr_as_string(body);
     long off = 0;
     while (off < t.as.t->len) {
         ssize_t n = write(NR_BOX(id)->fd, t.as.t->data + off, (size_t)(t.as.t->len - off));
@@ -1687,10 +1687,10 @@ static void nr_socket_read(int64_t id) {
     nr_socket_deliver(id);
 }
 
-/* Take n bytes off the front of a connection's buffer, as a Text. */
+/* Take n bytes off the front of a connection's buffer, as a String. */
 static Value nr_socket_take(NrMailbox *b, long n, long skip) {
-    Value t = nr_new_text();
-    if (n) nr_txt_append(&t, b->buf, (size_t)n);
+    Value t = nr_new_string();
+    if (n) nr_str_append(&t, b->buf, (size_t)n);
     memmove(b->buf, b->buf + n + skip, (size_t)(b->blen - n - skip));
     b->blen -= n + skip;
     return t;

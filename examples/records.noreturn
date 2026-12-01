@@ -11,7 +11,7 @@ let Points Array of Point
 let Line Object
     field start Point
     field end Point
-    field label Text
+    field label String
 
 Point define translate [ p dx dy |
     p.x + dx
@@ -26,14 +26,14 @@ p.y + 4
 let q p                             # a copy
 q translate 10 10
 
-let line Text
+let line String
 line append "p " append p append ", q " append q
 frame send console line
 
 let r Point3
 r.z := 7
 r translate 1 1                     # Point3 understands what Point does
-let line Text
+let line String
 line append "r " append r
 frame send console line
 
@@ -47,10 +47,10 @@ ps.1 translate -10 -10
 let i 1
 ps.i.y * 2
 
-let line Text
+let line String
 line append "ps    " append ps
 frame send console line
-let line Text
+let line String
 line append "saved " append saved
 frame send console line
 
@@ -58,7 +58,7 @@ let l Line
 l.label append "diagonal"
 l.end.x := 5
 l.end.y := 5
-let line Text
+let line String
 line append "l " append l append ", end.x " append l.end.x
 frame send console line
 
@@ -69,7 +69,7 @@ a.x := 13
 a.y := 14
 let same false
 frame if [ answer f | answer == f.a f.q ] [ same := true ]
-let line Text
+let line String
 line append "a == q: " append same
 frame send console line
 
@@ -83,7 +83,7 @@ things push p push 5
 things.0.x + 1                    # checked at runtime
 let isPoint false
 frame if [ answer f | answer is f.things.0 Point ] [ isPoint := true ]
-let line Text
+let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
 frame send console line
 
@@ -95,7 +95,7 @@ let tally Address
 tally actor Tally [ t amount sender |
     t.count + 1
     t.sum + amount
-    let line Text
+    let line String
     line append "tally " append t
     frame send console line
 ]

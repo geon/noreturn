@@ -6,7 +6,7 @@ import "./geometry" Point
 let tally Address
 tally actor 0 [ total p sender |
     total + p.x + p.y
-    let line Text
+    let line String
     line append "tally got " append p append ", total " append total
     frame send console line
 ]

@@ -15,18 +15,18 @@ a translate 3 4
 let path Points
 path push origin push a push unit
 
-let line Text
+let line String
 line append "path " append path      # Point's format came with the class
 frame send console line
 
 unit translate 10 10                 # changes this file's copy only
-let line Text
+let line String
 line append "unit here " append unit append ", origin " append origin
 frame send console line
 
 let b Board
 b.cells := 64
-let line Text
+let line String
 line append "board " append b
 frame send console line
 

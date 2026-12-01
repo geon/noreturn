@@ -11,14 +11,14 @@ let Items Array of Object        # holds values of any class
 
 # The room: the connections of everyone who has joined.
 #   an Address    joins that connection
-#   Text          is sent to everyone
+#   String          is sent to everyone
 #   [ connection ] leaves
 let room Address
 room actor AddressArray [ members message sender |
     frame ifElse [ answer f | answer is f.message Address ] [
         members push message
     ] [
-        frame ifElse [ answer f | answer is f.message Text ] [
+        frame ifElse [ answer f | answer is f.message String ] [
             members each [ member | frame send member message ]
         ] [
             let gone Items
@@ -39,15 +39,15 @@ lobby actor 0 [ s conn sender |
             frame send client client        # attach: client's lines now come to this frame
             frame send client "your name?\n"
             frame receive name
-            frame if [ answer f | answer is f.name Text ] [
+            frame if [ answer f | answer is f.name String ] [
                 frame send room client
-                let hello Text
+                let hello String
                 hello append "welcome to the room, " append name append "\n"
                 frame send client hello
 
                 frame receive line              # nil when the client disconnects
-                frame while [ answer f | answer is f.line Text ] [
-                    let said Text
+                frame while [ answer f | answer is f.line String ] [
+                    let said String
                     said append name append ": " append line append "\n"
                     frame send room said
                     frame receive line
@@ -56,7 +56,7 @@ lobby actor 0 [ s conn sender |
                 let left Items
                 left push client
                 frame send room left
-                let bye Text
+                let bye String
                 bye append name append " left\n"
                 frame send room bye
             ]

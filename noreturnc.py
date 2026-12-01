@@ -14,8 +14,7 @@ See README.md for the language. In short:
 
     import "./lib/geometry" Point as Vec origin classes and values from another file
     import "math"                              a library: from -I dirs, NORETURN_PATH, std/
-    parts split line " "                       Texts: split indexOf slice toLowerCase trim parse
-                                               a string literal is a Text
+    parts split line " "                       Strings: split indexOf slice toLowerCase trim parse
     import "./lib/shapes"                      ./ and ../: relative to this file
 
 prelude.noreturn is compiled ahead of every program: the format blocks of
@@ -68,7 +67,7 @@ BUILTINS = {
     # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
     #   let r Range from 2 until 10 by 2     2, 4, 6, 8
     "from": 1, "until": 1, "by": 1,
-    # Reading Texts. Positions count bytes.
+    # Reading Strings. Positions count bytes.
     "split": 2,        # parts split text separator: push the pieces between separators
     "indexOf": 2,      # position indexOf text needle: where needle first is; unchanged if nowhere
     "slice": 3,        # part slice text from until: the bytes from up to, not including, until
@@ -78,7 +77,7 @@ BUILTINS = {
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
-    "appendDecimal": 1, "appendFloat": 1, "appendText": 1, "appendAddress": 1, "appendFields": 1,
+    "appendDecimal": 1, "appendFloat": 1, "appendString": 1, "appendAddress": 1, "appendFields": 1,
     "actor": 2,  # address actor state [ state message sender | ... ]
 }
 # Messages understood by `frame`, with their arity.
@@ -91,7 +90,7 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "Text", "Address", "Range",
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "String", "Address", "Range",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Comparisons: messages to an answer, and the C names of their builtins.
@@ -768,7 +767,7 @@ class Frame:
             elif classes.is_record(t):
                 slot, t = classes.field(t, g)
                 expr = f"{expr}.as.r->f[{slot}]"
-            elif t == "Text" and g == "length" and k == len(segs) - 1:
+            elif t == "String" and g == "length" and k == len(segs) - 1:
                 return "Int", f"nr_int({expr}.as.t->len)"
             else:
                 return None
@@ -984,7 +983,7 @@ class Frame:
         if a.kind == "float":
             return "Float"
         if a.kind == "str":
-            return "Text"
+            return "String"
         if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
             return self.stype(a.val) if self.resolve(a.val, a.line, soft=True) else None
         if a.kind == "path":
@@ -995,12 +994,12 @@ class Frame:
     def append_primitive(self, m, ttype):
         """`text append x`, where x's class still has the prelude's format: the
         primitive that format block calls, without the dispatch."""
-        if m.name != "append" or ttype != "Text":
+        if m.name != "append" or ttype != "String":
             return None
         t = self.static_type(m.args[0])
         if t in self.comp.custom_formats:
             return None
-        return {"Int": "appendDecimal", "Float": "appendFloat", "Text": "appendText"}.get(t)
+        return {"Int": "appendDecimal", "Float": "appendFloat", "String": "appendString"}.get(t)
 
     def gen_send(self, target, m, ttype=None, ref=None):
         """Send m to the Value *target. ref, if given, declares target: it runs
@@ -1064,7 +1063,7 @@ class Frame:
         elif classes.inherits(stype, "Range"):
             self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
             self.emit("  for (long k = 0; k < n; k++, x += step) { Value el = nr_int(x);")
-        else:  # a Text: its bytes
+        else:  # a String: its bytes
             self.emit("  for (long k = 0; k < n; k++) { Value el = nr_source_at(src, k);")
         if m.name == "find":
             self.emit(f"    Value answer = nr_ubool(); {fn}(&answer, &el, env);")
@@ -1277,15 +1276,15 @@ class Compiler:
         self.counter = 0
         self.names = ["length", "from", "until", "step"]  # the runtime expects these first: NR_ID_*
         self.globals = []
-        self.literals = {}  # text -> the name of its static Txt
+        self.literals = {}  # text -> the name of its static Str
         self.functions = []
 
     def literal(self, text):
-        """The static Txt holding a string literal, one per distinct text."""
+        """The static Str holding a string literal, one per distinct text."""
         if text not in self.literals:
             name = f"nr_lit{len(self.literals)}"
             n = len(text.encode("utf-8"))
-            self.globals.append(f"static Txt {name} = {{1, {n}, {n}, (char *){c_string(text)}}};")
+            self.globals.append(f"static Str {name} = {{1, {n}, {n}, (char *){c_string(text)}}};")
             self.literals[text] = name
         return self.literals[text]
 

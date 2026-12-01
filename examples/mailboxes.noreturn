@@ -33,6 +33,6 @@ let frames Range until 100000
 frame for k frames [ k tick ]
 let probe Address
 probe actor 0 [ s msg sender | ]
-let line Text
+let line String
 line append "after 100000 frames, a new actor is " append probe
 frame send console line

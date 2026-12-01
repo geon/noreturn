@@ -64,6 +64,6 @@ frame for run runs [
     ]
 ]
 
-let line Text
+let line String
 line append "Queens: " append iterations append " runs, all solved: " append allCorrect
 frame send console line

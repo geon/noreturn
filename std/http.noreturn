@@ -3,7 +3,7 @@
 #
 #     let request Request
 #     request readFrom connection          request line, headers, then body
-#     let agent Text
+#     let agent String
 #     agent headerFrom request "User-Agent"
 #     let response Response
 #     response.status := 404               200 unless set
@@ -11,26 +11,26 @@
 #     response.body append "not here"
 #     response sendTo connection           then the connection is closed
 
-let Texts Array of Text
+let Strings Array of String
 
 let Header Object
-    field name Text       # lower case: header names are case-insensitive
-    field value Text
+    field name String       # lower case: header names are case-insensitive
+    field value String
 let Headers Array of Header
 
 let Request Object
-    field method Text
-    field path Text
-    field version Text
+    field method String
+    field path String
+    field version String
     field headers Headers
-    field body Text
+    field body String
     field complete Bool   # false if the request was malformed or the client left
 
 Request define readFrom [ request connection |
     frame send connection 0
     frame receive first
-    frame if [ answer f | answer is f.first Text ] [
-        let parts Texts
+    frame if [ answer f | answer is f.first String ] [
+        let parts Strings
         parts split first " "
         frame if [ answer f | answer == f.parts.length 3 ] [
             request.method := parts.0
@@ -45,7 +45,7 @@ Request define readFrom [ request connection |
     frame while [ answer f | answer == f.reading true ] [
         frame send connection 0
         frame receive line
-        frame ifElse [ answer f | answer is f.line Text ] [
+        frame ifElse [ answer f | answer is f.line String ] [
             frame ifElse [ answer f | answer == f.line.length 0 ] [ reading := false ] [
                 let colon -1
                 colon indexOf line ":"
@@ -74,7 +74,7 @@ Request define readFrom [ request connection |
         frame if [ answer f | answer == f.request.complete true ] [
             frame send connection size
             frame receive body
-            frame ifElse [ answer f | answer is f.body Text ]
+            frame ifElse [ answer f | answer is f.body String ]
                 [ request.body := body ]
                 [ request.complete := false ]
         ]
@@ -83,8 +83,8 @@ Request define readFrom [ request connection |
 
 # The value of a request's header, by any capitalization of its name.
 # Unchanged if the request has no such header.
-Text define headerFrom [ value request name |
-    let key Text
+String define headerFrom [ value request name |
+    let key String
     key append name toLowerCase
     let found Header
     found.name append key
@@ -95,7 +95,7 @@ Text define headerFrom [ value request name |
 
 let Reason Object
     field code Int
-    field text Text
+    field text String
 let Reasons Array of Reason
 
 Reasons define entry [ table code text |
@@ -118,9 +118,9 @@ reasons
 
 let Response Object
     field status Int      # 200 unless set
-    field type Text       # text/plain unless set
+    field type String       # text/plain unless set
     field headers Headers # any others
-    field body Text
+    field body String
 
 Response define header [ response name value |
     let header Header
@@ -138,7 +138,7 @@ Response define sendTo [ response connection |
     let type response.type
     frame if [ answer f | answer == f.type.length 0 ] [ type append "text/plain; charset=utf-8" ]
 
-    let out Text
+    let out String
     out append "HTTP/1.1 " append status append " " append reason.text append "\r\n"
     out append "Content-Type: " append type append "\r\n"
     frame for header response.headers [

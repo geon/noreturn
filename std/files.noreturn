@@ -5,10 +5,10 @@
 
 let Items Array of Object
 
-Text define readFile [ contents path |
+String define readFile [ contents path |
     frame send files path
     frame receive reply
-    frame if [ answer f | answer is f.reply Text ] [ contents := reply ]
+    frame if [ answer f | answer is f.reply String ] [ contents := reply ]
 ]
 
 Bool define writeFile [ written path text |

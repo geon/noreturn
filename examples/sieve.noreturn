@@ -36,7 +36,7 @@ frame for run runs [
     frame if [ answer f | answer != f.count 669 ] [ allCorrect := false ]
 ]
 
-let line Text
+let line String
 line
   append "Sieve: "
   append iterations

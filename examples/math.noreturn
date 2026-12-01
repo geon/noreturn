@@ -1,6 +1,6 @@
 # math.noreturn: the math library's abs, neg, min and max.
 
-import "lib/math"
+import "math"
 
 let a -7
 a abs

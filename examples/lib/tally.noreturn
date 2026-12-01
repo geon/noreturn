@@ -1,7 +1,7 @@
 # tally.noreturn: a module holding an actor. Its address is a value like any
 # other, so every file that imports it talks to the same actor.
 
-import "geometry" Point
+import "./geometry" Point
 
 let tally Address
 tally actor 0 [ total p sender |

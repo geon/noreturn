@@ -230,15 +230,18 @@ frame send console line
 A file can import classes and values from another file:
 
 ```
-import "lib/geometry" Point as Vec Points origin
-import "lib/tally" tally
+import "./lib/geometry" Point as Vec Points origin
+import "./lib/tally" tally
+import "math"
 ```
 
-The path is relative to the importing file, with `.noreturn` implied. Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `math` (`abs`, `neg`, `min` and `max` for Ints and Floats) and `quicksort` (for arrays).
+
+Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 
 An imported value is a copy, like any value. An imported `Address` reaches the same actor, so a module-level actor is how files share a service.
 
-A module runs once, before any file that imports it, however many files do. `import "lib/geometry"` with no names just makes sure it has run. Imports can't form a cycle.
+A module runs once, before any file that imports it, however many files do. `import "math"` with no names just makes sure it has run: that is how a library that only adds methods is used. Imports can't form a cycle.
 
 Methods and formats belong to their class, not to a file: once a module has run, its `Int define double` works everywhere. The number of arguments a method takes is program-wide too, by name.
 
@@ -248,6 +251,7 @@ The whole program is still checked and compiled together, into one C file. See `
 
 ```
 python3 noreturnc.py examples/quicksort.noreturn --run
+python3 noreturnc.py program.noreturn -I my-libraries --run
 ./run_tests.sh
 benchmarks/run.py
 ```

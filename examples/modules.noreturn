@@ -5,8 +5,8 @@
 # The path is relative to this file. Capitalized names are classes, lowercase
 # names are values: an imported value is a copy, like any value.
 
-import "lib/geometry" Point as Vec Points origin unit
-import "lib/tally" tally
+import "./lib/geometry" Point as Vec Points origin unit
+import "./lib/tally" tally
 
 let Board Object field cells Int    # geometry has a Board too; each file sees its own
 

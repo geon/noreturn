@@ -12,7 +12,9 @@ See README.md for the language. In short:
     Array define name [ items a b | ... ]      a method is a block; 1st param is the receiver
     Point format [ text p | text append p.x ]  how append writes a class's values
 
-    import "lib/geometry" Point as Vec origin   classes and values from another file
+    import "./lib/geometry" Point as Vec origin classes and values from another file
+    import "math"                              a library: from -I dirs, NORETURN_PATH, std/
+    import "./lib/shapes"                      ./ and ../: relative to this file
 
 prelude.noreturn is compiled ahead of every program: the format blocks of
 the built-in classes.
@@ -73,6 +75,9 @@ BUILTINS = {
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receive": 1,
                   "for": 3,   # frame for name source [ ... ]: the block runs on this frame, per element
                   "stop": 0}  # end the innermost frame while or frame for
+# The standard library: where an import is looked for last.
+STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
+
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
@@ -1270,6 +1275,24 @@ class Compiler:
 
     # -- modules
 
+    def find(self, ipath, here, line):
+        """Where an import's file is. "./x" and "../x" are relative to the importing
+        file; anything else is a library: the first of the -I directories,
+        NORETURN_PATH and std/ that has it."""
+        target = ipath if ipath.endswith(".noreturn") else ipath + ".noreturn"
+        relative = ipath.startswith("./") or ipath.startswith("../")
+        places = [here] if relative else self.path
+        for d in places:
+            candidate = os.path.join(d, target)
+            if os.path.isfile(candidate):
+                return candidate
+        if relative:
+            raise CompileError(line, f"cannot import {ipath}: no such file next to this one")
+        def shown(d):  # inside the program's directory: relative; elsewhere: absolute
+            rel = os.path.relpath(d, self.base)
+            return d if rel.startswith("..") else rel
+        raise CompileError(line, f"cannot import {ipath}: no {target} in {', '.join(map(shown, places))}")
+
     def load(self, path, chain, line, src=None):
         """Load a file and, first, everything it imports. chain: the files importing it."""
         real = os.path.realpath(path)
@@ -1288,8 +1311,7 @@ class Compiler:
         toks = lex(src, label if chain else None)
         deps = []
         for ipath, pairs, iline in scan_imports(toks):
-            target = ipath if ipath.endswith(".noreturn") else ipath + ".noreturn"
-            deps.append((self.load(os.path.join(os.path.dirname(real), target), chain + [real], iline), pairs, iline))
+            deps.append((self.load(self.find(ipath, os.path.dirname(real), iline), chain + [real], iline), pairs, iline))
         module = self.add_module(toks, deps, chain, main=not chain)
         self.by_path[real] = module
         return module
@@ -1327,8 +1349,11 @@ class Compiler:
         self.modules.append(module)
         return module
 
-    def compile(self, src, runtime, prelude="", path=None):
+    def compile(self, src, runtime, prelude="", path=None, lib_dirs=()):
         self.base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
+        # Where imports are looked for after the importing file's own directory.
+        env = [d for d in os.environ.get("NORETURN_PATH", "").split(os.pathsep) if d]
+        self.path = [os.path.abspath(d) for d in list(lib_dirs) + env] + [STD_DIR]
         self.modules = []   # in the order they run: the prelude, dependencies, the main file last
         self.by_path = {}
         self.display = {}   # program-wide class name -> the name it was written with
@@ -1365,14 +1390,21 @@ class Compiler:
 
 
 def main(argv):
-    args = [a for a in argv[1:] if not a.startswith("-")]
-    run = "--run" in argv
-    out_path = None
-    if "-o" in argv:
-        out_path = argv[argv.index("-o") + 1]
-        args.remove(out_path)
-    if len(args) != 1:
-        print("usage: noreturnc.py program.noreturn [-o program.c] [--run]", file=sys.stderr)
+    args, lib_dirs, out_path, run = [], [], None, False
+    rest = iter(argv[1:])
+    for a in rest:
+        if a == "-o":
+            out_path = next(rest, None)
+        elif a == "-I":
+            lib_dirs.append(next(rest, ""))
+        elif a.startswith("-I"):
+            lib_dirs.append(a[2:])
+        elif a == "--run":
+            run = True
+        else:
+            args.append(a)
+    if len(args) != 1 or "" in lib_dirs:
+        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run]", file=sys.stderr)
         return 2
     src_path = args[0]
     out_path = out_path or os.path.splitext(src_path)[0] + ".c"
@@ -1389,7 +1421,7 @@ def main(argv):
         src = f.read()
     comp = Compiler()
     try:
-        c = comp.compile(src, runtime, prelude, src_path)
+        c = comp.compile(src, runtime, prelude, src_path, lib_dirs)
     except CompileError as e:
         where = os.path.join(os.path.dirname(src_path), e.file) if e.file and e.file != "prelude.noreturn" else (e.file or src_path)
         msg = str(e)

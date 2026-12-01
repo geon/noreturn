@@ -62,10 +62,12 @@ struct Value {
 };
 
 /* ---- classes ----
- * Classes are objects: a name, a parent, a method table, and for arrays the
- * class of their elements. The built-in classes below say how instances are
- * stored. Capitalized names are classes; the program creates its own at the
- * top level by copying Array: `let IntArray Array of Int`. */
+ * Classes are objects: a name, a parent, a method table, a prototype, and for
+ * arrays the class of their elements. A class used as a value is a copy of its
+ * prototype. A class without one (Object, Array) is abstract: it has no
+ * instance to copy. Capitalized names are classes; the program creates its own
+ * at the top level by copying Array: `let IntArray Array of Int`. `of` gives
+ * the copy an element class and an empty array as its prototype. */
 
 typedef struct NrMethod NrMethod;
 struct NrClass {
@@ -75,20 +77,29 @@ struct NrClass {
     NrClass *elem;    /* arrays: the class of the elements; NULL for any */
     NrMethod *methods;
     int scalar_elems; /* the elements are Ints, Bools or Addresses: no reference counting */
+    Value *prototype; /* what a class used as a value copies; NULL for an abstract class */
 };
 
-static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0};
-#define NR_BUILTIN_CLASS(var, name, tag) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL, 0}
-NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL);
-NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT);
-NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL);
-NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING);
-NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY);
-NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT);
-NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK);
-NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION);
-NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME);
-NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS);
+/* The built-in prototypes. The empty Text keeps one reference forever, so
+ * the first change to a copy makes the copy its own. */
+static Txt nr_empty_text = {1, 0, 0, NULL};
+static Value nr_proto_nil = {T_NIL, {.i = 0}}, nr_proto_int = {T_INT, {.i = 0}},
+    nr_proto_bool = {T_BOOL, {.i = 0}}, nr_proto_string = {T_STRING, {.s = ""}},
+    nr_proto_text = {T_TEXT, {.t = &nr_empty_text}},
+    nr_proto_address = {T_ADDRESS, {.i = -1}}; /* nowhere: `actor` binds a copy to an actor */
+
+static NrClass nr_cls_object = {"Object", NULL, T_NIL, NULL, NULL, 0, NULL};
+#define NR_BUILTIN_CLASS(var, name, tag, proto) static NrClass var = {name, &nr_cls_object, tag, NULL, NULL, 0, proto}
+NR_BUILTIN_CLASS(nr_cls_nil, "Nil", T_NIL, &nr_proto_nil);
+NR_BUILTIN_CLASS(nr_cls_int, "Int", T_INT, &nr_proto_int);
+NR_BUILTIN_CLASS(nr_cls_bool, "Bool", T_BOOL, &nr_proto_bool);
+NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING, &nr_proto_string);
+NR_BUILTIN_CLASS(nr_cls_array, "Array", T_ARRAY, NULL);
+NR_BUILTIN_CLASS(nr_cls_text, "Text", T_TEXT, &nr_proto_text);
+NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
+NR_BUILTIN_CLASS(nr_cls_function, "Function", T_FUNCTION, NULL);
+NR_BUILTIN_CLASS(nr_cls_frame, "Frame", T_FRAME, NULL);
+NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
     *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_String = &nr_cls_string,
     *const nrc_Array = &nr_cls_array, *const nrc_Text = &nr_cls_text, *const nrc_Block = &nr_cls_block,
@@ -294,6 +305,11 @@ static NrClass *nr_subclass(const char *name, NrClass *parent) {
     NrClass *c = nr_alloc(sizeof *c);
     c->name = name; c->parent = parent; c->tag = parent->tag; c->elem = parent->elem; c->methods = NULL;
     c->scalar_elems = parent->scalar_elems;
+    c->prototype = NULL;
+    if (parent->prototype) {  /* a copy of a concrete array class: its own empty array */
+        c->prototype = nr_alloc(sizeof *c->prototype);
+        *c->prototype = nr_new_array(c);
+    }
     return c;
 }
 
@@ -303,23 +319,14 @@ static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
     if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
     cls->elem = elem;
     cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address;
+    cls->prototype = nr_alloc(sizeof *cls->prototype);
+    *cls->prototype = nr_new_array(cls);
 }
 
-/* A class used as a value: a new, empty instance. */
-static Value nr_new_address(void);
+/* A class used as a value: a copy of its prototype. */
 static Value nr_new_instance(NrClass *cls) {
-    switch (cls->tag) {
-    case T_ARRAY: return nr_new_array(cls);
-    case T_TEXT: return nr_new_text();
-    case T_ADDRESS: return nr_new_address();
-    case T_INT: return nr_int(0);
-    case T_BOOL: return nr_bool(0);
-    case T_STRING: return nr_str("");
-    default:
-        if (cls == nrc_Nil) return nr_nil();
-        nr_fail("cannot create an instance of %s", cls->name);
-        return nr_nil();
-    }
+    if (!cls->prototype) nr_fail("%s is abstract: it has no instance to copy", cls->name);
+    return nr_retain(*cls->prototype);
 }
 
 /* `Class define name block`: mutates the class. */
@@ -713,7 +720,8 @@ static void nr_b_append(Value *self, Value v) {
         nr_txt_append(self, "]", 1);
         break;
     case T_ADDRESS:
-        snprintf(buf, sizeof buf, "address %lld", (long long)v.as.i);
+        if (v.as.i < 0) snprintf(buf, sizeof buf, "nowhere");
+        else snprintf(buf, sizeof buf, "address %lld", (long long)v.as.i);
         nr_txt_append(self, buf, strlen(buf));
         break;
     default: nr_fail("append: cannot append %s", nr_tag_names[v.tag]);
@@ -800,16 +808,18 @@ static void nr_frame_exit(int64_t addr) {
 /* frame send address message */
 static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
     nr_expect(&to, T_ADDRESS, "send", "address");
+    if (to.as.i < 0) nr_fail("send: this address is nowhere; bind it with actor first");
     nr_enqueue(to.as.i, body, nr_frame_address(self_addr));
 }
 
-/* frame actor address state [ state message sender | ... ] */
-static void nr_spawn(Value addr, Value state, Value handler) {
-    nr_expect(&addr, T_ADDRESS, "actor", "address");
+/* address actor state [ state message sender | ... ]
+ * The receiver becomes a new address, bound to a new actor. */
+static void nr_b_actor(Value *self, Value state, Value handler) {
+    nr_expect(self, T_ADDRESS, "actor", "receiver");
     if (handler.tag != T_FUNCTION || handler.as.f.nparams != 3)
         nr_fail("actor: the handler must be a block [ state message sender | ... ]");
-    NrMailbox *b = &nr_boxes[addr.as.i];
-    if (b->kind != NR_PLAIN || b->dead) nr_fail("actor: this address is already in use");
+    *self = nr_new_address();
+    NrMailbox *b = &nr_boxes[self->as.i];
     b->kind = NR_ACTOR;
     b->state = nr_retain(state);
     b->handler = nr_retain(handler);
@@ -1014,7 +1024,8 @@ static void nr_finish(void) {
 
 
 static NrClass *nrc_AddressArray;
-static const char *const nr_name_list[] = {"length", "member", "sender", "answer", "line", "message", "members", "console", "network", "AddressArray", "room", "listen"};
+static NrClass *nrc_Items;
+static const char *const nr_name_list[] = {"length", "member", "sender", "answer", "line", "message", "members", "console", "network", "AddressArray", "Items", "room", "listen"};
 static void fn5(Value *recv, Value *args, Env *env);
 static void fn7(Value *recv, Value *args, Env *env);
 static void fn1(Value *recv, Value *args, Env *env);
@@ -1028,7 +1039,7 @@ static void fn5(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Bool, "answer");
     nr_guard(v_member, nrc_Address, "member");
     nr_guard(v_sender, nrc_Address, "sender");
-    /* line 18 */
+    /* line 19 */
     { Value a0 = nr_retain(v_member); Value a1 = nr_retain(v_sender); nr_b_ne(recv, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -1044,7 +1055,7 @@ static void fn7(Value *recv, Value *args, Env *env) {
     Value v_line = nr_retain(env->v[0]);
     nr_guard((*recv), nrc_Address, "member");
     nr_guard(v_line, nrc_Text, "line");
-    /* line 26 */
+    /* line 27 */
     { Value a0 = nr_retain((*recv)); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -1061,26 +1072,26 @@ static void fn1(Value *recv, Value *args, Env *env) {
     Value v_line = nr_nil();
     nr_guard((*recv), nrc_AddressArray, "members");
     nr_guard(v_sender, nrc_Address, "sender");
-    /* line 13 */
-    if (nr_test_is(nr_retain(v_message), nrc_Address)) {
     /* line 14 */
-    { Value a0 = nr_retain(v_message); nr_b_push(recv, a0); nr_release(a0); }
+    if (nr_test_is(nr_retain(v_message), nrc_Address)) {
     /* line 15 */
+    { Value a0 = nr_retain(v_message); nr_b_push(recv, a0); nr_release(a0); }
+    /* line 16 */
     { Value a0 = nr_retain(v_message); Value a1 = nr_str("welcome to the room\n"); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     } else {
-    /* line 17 */
-    if (nr_test_is(nr_retain(v_message), nrc_Nil)) {
     /* line 18 */
+    if (nr_test_is(nr_retain(v_message), nrc_Nil)) {
+    /* line 19 */
     { Value a0 = nr_closure(fn5, 2, 1, v_sender); nr_b_filter(recv, a0); nr_release(a0); }
     } else {
-    /* line 20 */
-    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
     /* line 21 */
+    { Value a0 = nr_new_instance(nrc_Text); nr_let(&v_line, a0, "line"); nr_release(a0); }
+    /* line 22 */
     { Value a0 = nr_retain(v_sender); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str(": "); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_message); nr_b_append(&v_line, a0); nr_release(a0); }
     { Value a0 = nr_str("\n"); nr_b_append(&v_line, a0); nr_release(a0); }
-    /* line 26 */
+    /* line 27 */
     { Value a0 = nr_closure(fn7, 1, 1, v_line); nr_b_each(recv, a0); nr_release(a0); }
     }
     }
@@ -1098,23 +1109,27 @@ static void nr_main(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_AddressArray = nr_nil();
+    Value v_Items = nr_nil();
     Value v_room = nr_nil();
     Value v_listen = nr_nil();
     /* line 9 */
     nrc_AddressArray = nr_subclass("AddressArray", nrc_Array);
     nr_class_of_elements(nrc_AddressArray, nrc_Address);
-    /* line 11 */
-    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_room, a0, "room"); nr_release(a0); }
+    /* line 10 */
+    nrc_Items = nr_subclass("Items", nrc_Array);
+    nr_class_of_elements(nrc_Items, nrc_Object);
     /* line 12 */
-    { Value a0 = nr_retain(v_room); Value a1 = nr_new_instance(nrc_AddressArray); Value a2 = nr_closure(fn1, 3, 0); nr_spawn(a0, a1, a2); nr_release(a0); nr_release(a1); nr_release(a2); }
-    /* line 31 */
-    { Value a0 = nr_new_instance(nrc_Array); nr_let(&v_listen, a0, "listen"); nr_release(a0); }
+    { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_room, a0, "room"); nr_release(a0); }
+    /* line 13 */
+    { Value a0 = nr_new_instance(nrc_AddressArray); Value a1 = nr_closure(fn1, 3, 0); nr_b_actor(&v_room, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 32 */
+    { Value a0 = nr_new_instance(nrc_Items); nr_let(&v_listen, a0, "listen"); nr_release(a0); }
+    /* line 33 */
     { Value a0 = nr_int(8080LL); nr_b_push(&v_listen, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_room); nr_b_push(&v_listen, a0); nr_release(a0); }
-    /* line 35 */
+    /* line 36 */
     { Value a0 = nr_retain(v_network); Value a1 = nr_retain(v_listen); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 37 */
+    /* line 38 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_str("chat server on port 8080; connect with: nc localhost 8080"); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -1123,6 +1138,7 @@ nr_exit: ;
     nr_release(v_console);
     nr_release(v_network);
     nr_release(v_AddressArray);
+    nr_release(v_Items);
     nr_release(v_room);
     nr_release(v_listen);
 }

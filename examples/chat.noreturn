@@ -7,9 +7,10 @@
 # The network sends it a connection's address when a client connects,
 # each line the client types as Text, and nil when the client leaves.
 let AddressArray Array of Address
+let Items Array of Object        # holds values of any class
 
 let room Address
-frame actor room AddressArray [ members message sender |
+room actor AddressArray [ members message sender |
     frame ifElse [ answer f | answer is f.message Address ] [
         members push message
         frame send message "welcome to the room\n"
@@ -28,7 +29,7 @@ frame actor room AddressArray [ members message sender |
     ]
 ]
 
-let listen Array               # a plain Array holds anything
+let listen Items
 listen
   push 8080
   push room

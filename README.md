@@ -40,12 +40,12 @@ Capitalized names are classes. A program makes its own at the top level, by copy
 
 ```
 let IntArray Array of Int
-let numbers IntArray       # a class used as a value is a new, empty instance
+let numbers IntArray       # a class used as a value is a copy of its prototype
 ```
 
-`IntArray` inherits everything defined on `Array`. A plain `Array` holds values of any class.
+`IntArray` inherits everything defined on `Array`. Every class holds a prototype: `0` for `Int`, `false` for `Bool`, empty for `Text`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object` and `Array` are abstract; an array of anything is `Array of Object`. `Address`'s prototype is nowhere; `actor` binds an address to an actor.
 
-The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and plain `Array` elements are `Object`s, which the runtime checks instead.
+The compiler checks classes before the program runs. A method is checked once per receiver class, and every call must pass the same argument classes. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, which the runtime checks instead.
 
 Where the classes are proven, the compiler emits plain C: Int and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `frame while` with a block written in place.
 
@@ -77,11 +77,11 @@ A condition is a block. Its receiver is an unset `Bool`, which `<`, `>`, `<=`, `
 
 ## Actors
 
-An address is a plain value you can pass around. An actor is bound to one with an initial state and a handler. The handler's receiver is the actor's state:
+An address is a plain value you can pass around. A new one is nowhere. `actor` makes its receiver the address of a new actor, with an initial state and a handler. The handler's receiver is the actor's state:
 
 ```
 let counter Address
-frame actor counter 0 [ total amount sender | total add amount ]
+counter actor 0 [ total amount sender | total add amount ]
 
 frame send counter 5        # the sending frame's address goes along as sender
 frame receive reply         # suspends this frame until a message arrives

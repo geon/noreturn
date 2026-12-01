@@ -3,7 +3,7 @@
 # A counter actor. Its state is the running total.
 # A nonzero message adds to it; 0 asks for the total.
 let counter Address
-frame actor counter 0 [ total amount sender |
+counter actor 0 [ total amount sender |
     frame ifElse [ answer f | answer == f.amount 0 ]
         [ frame send sender total ]
         [ total add amount ]

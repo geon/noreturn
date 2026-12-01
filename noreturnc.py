@@ -12,8 +12,8 @@ See README.md for the language. In short:
     frame while [ answer f | answer < f.index f.last ] [ ... ]
         a condition is a block: its receiver is a fresh UninitializedBool,
         f is a copy of the frame taken at each test
-    let printer Address                        a fresh address
-    frame actor printer state [ state message sender | ... ]
+    let printer Address                        an address that is nowhere yet
+    printer actor state [ state message sender | ... ]   now a new actor's address
     frame send printer "hello"                 queue a message (the sender goes along)
     frame receive reply                        suspend until a message arrives
 
@@ -39,9 +39,10 @@ BUILTINS = {
     "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1,
     "is": 2,  # answer is value Class
     "append": 1,
+    "actor": 2,  # address actor state [ state message sender | ... ]
 }
 # Messages understood by `frame`, with their arity.
-FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "actor": 3, "send": 2, "receive": 1}
+FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receive": 1}
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Bool", "String", "Array", "Text", "Address",
@@ -723,10 +724,6 @@ class Frame:
                       " nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }")
         elif m.name == "receive":
             self.emit(f"nr_receive(&my_addr, {self.ptr(m.args[0].val, m.line)});")
-        elif m.name == "actor":
-            temps = [self.arg_expr(a) for a in m.args]
-            self.emit(f"{{ Value a0 = {temps[0]}; Value a1 = {temps[1]}; Value a2 = {temps[2]};"
-                      " nr_spawn(a0, a1, a2); nr_release(a0); nr_release(a1); nr_release(a2); }")
         elif m.name == "if":
             self.emit(f"if ({self.gen_test(m.args[0])}) {{")
             self.gen_run(m.args[1], 2)

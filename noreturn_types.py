@@ -10,7 +10,7 @@ Types are class names ("Int", "IntArray", ...), or one of
     ("Frame", scope)            the f of a condition block
 
 "Object" is dynamic: the compiler accepts it anywhere and the runtime checks
-it. Messages, plain Array elements and received values are Objects.
+it. Messages, the elements of an Array of Object and received values are Objects.
 
 A method is checked once per receiver class (as the Self compiler did),
 with its parameter classes taken from the first call. A later call with
@@ -81,6 +81,13 @@ class Classes:
 
     def element(self, t):
         return self.elem.get(t, OBJECT)
+
+    def has_prototype(self, cls):
+        """Whether a class used as a value has an instance to copy. Object, Array
+        until `of`, and the classes only syntax creates have none: they are abstract."""
+        if self.is_array(cls):
+            return cls in self.elem
+        return cls not in (OBJECT, "Block", "Function", "Frame")
 
     def find_method(self, cls, name):
         c = cls
@@ -187,8 +194,11 @@ class Checker:
         name = a.val
         if name in LITERALS:
             return {"true": "Bool", "false": "Bool", "nil": "Nil"}[name]
-        if name[0].isupper():
-            return name  # a class used as a value: a new instance
+        if name[0].isupper():  # a class used as a value: a copy of its prototype
+            if name in self.classes.parent and not self.classes.has_prototype(name):
+                hint = f"; give a copy an element class, as in: let Items {name} of Object" if name == "Array" else ""
+                raise CompileError(a.line, f"{name} is abstract: it has no instance to copy{hint}")
+            return name
         t = scope.lookup(name)
         if t is None:
             raise CompileError(a.line, f"'{name}' is used before its let")
@@ -287,10 +297,6 @@ class Checker:
             name = a[0].val
             if name not in scope.vars:
                 scope.vars[name] = OBJECT  # messages are dynamic
-        elif m.name == "actor":
-            self.expect("Address", self.type_of(a[0], scope), m.line, "actor")
-            state = self.type_of(a[1], scope)
-            self.check_function(self.type_of(a[2], scope), [state, OBJECT, "Address"], m.line, "actor handler")
 
     def check_msg(self, t, m, scope):
         name, line = m.name, m.line
@@ -321,6 +327,9 @@ class Checker:
         elif name in ("and", "or"):
             self.expect("Bool", t, line, name)
             self.expect("Bool", args[0], line, name)
+        elif name == "actor":
+            self.expect("Address", t, line, "actor receiver")
+            self.check_function(args[1], [args[0], OBJECT, "Address"], line, "actor handler")
         elif name in ("push", "put", "swap", "filter", "each"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")

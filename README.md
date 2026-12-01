@@ -87,6 +87,8 @@ frame send counter 5        # the sending frame's address goes along as sender
 frame receive reply         # suspends this frame until a message arrives
 ```
 
+Every actor runs as a coroutine with its own stack, so a handler may `receive` too. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and a busy actor gets one message per turn. See `examples/tasks.noreturn`.
+
 `console` is the address of an actor that prints every message it gets:
 
 ```

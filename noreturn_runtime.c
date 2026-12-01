@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -134,13 +135,9 @@ typedef struct { int is_int; int64_t v; } NrSeg; /* v: an integer, or a name id 
 /* Depth of the per-frame return-address stack used to run blocks. */
 #define NR_KMAX 256
 
-/* Set once mailboxes exist: prints console output still waiting in the queue. */
-static void (*nr_before_fail)(void);
-
 static void nr_fail(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    if (nr_before_fail) { void (*f)(void) = nr_before_fail; nr_before_fail = NULL; f(); }
     fflush(stdout);
     fprintf(stderr, "noreturn runtime error: ");
     vfprintf(stderr, fmt, ap);
@@ -730,21 +727,34 @@ static void nr_b_append(Value *self, Value v) {
 /* ---- mailboxes ----
  * Every address names a mailbox. An actor's mailbox has a handler block
  * [ state message sender | ... ] that runs once per message, on the
- * actor's state. A frame gets a mailbox when it first sends or receives;
- * a frame that receives is suspended while the scheduler runs actors,
- * until a message for it arrives.
+ * actor's state. A frame gets a mailbox when it first sends or receives.
+ *
+ * Every actor is a task: a coroutine with its own stack. A task that
+ * receives on an empty mailbox yields to the scheduler and is woken when a
+ * message arrives, so any number of tasks can wait at once, and they resume
+ * in whatever order their messages come. The main program runs on the
+ * process stack, and the scheduler runs there too: while main waits, or
+ * after it ends.
  *
  * Built-in mailboxes: address 0 is the console, address 1 the network,
- * and every client connection gets an address of its own. */
+ * and every client connection gets an address of its own. Messages to them
+ * are handled at once, when they are sent. */
 
 typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
+
+typedef struct NrTask {
+    mco_coro *co;
+    int64_t addr;        /* the actor's address */
+    int queued;          /* in the run queue */
+    struct NrTask *next; /* run queue */
+} NrTask;
 
 typedef struct NrMsg { Value body; int64_t sender; struct NrMsg *next; } NrMsg;
 typedef struct {
     NrMsg *head, *tail;
     NrKind kind;
     int dead;            /* finished frame or closed socket: messages to it are dropped */
-    int busy;            /* the handler is running, so don't start it again */
+    NrTask *waiter;      /* the task blocked until this mailbox gets a message */
     Value state, handler;
     int fd;              /* socket */
     int64_t owner;       /* socket: who receives its lines */
@@ -770,6 +780,35 @@ static Value nr_new_address(void) {
     return nr_address(nr_nboxes++);
 }
 
+/* ---- the run queue: tasks ready to continue, in the order they became ready ---- */
+
+static NrTask *nr_runq_head, *nr_runq_tail;
+static NrTask *nr_current; /* the running task; NULL on the main program's stack */
+
+static void nr_runq_push(NrTask *t) {
+    if (t->queued) return;
+    t->queued = 1;
+    t->next = NULL;
+    if (nr_runq_tail) nr_runq_tail->next = t; else nr_runq_head = t;
+    nr_runq_tail = t;
+}
+
+static NrTask *nr_runq_pop(void) {
+    NrTask *t = nr_runq_head;
+    if (t) {
+        nr_runq_head = t->next;
+        if (!nr_runq_head) nr_runq_tail = NULL;
+        t->queued = 0;
+    }
+    return t;
+}
+
+/* Suspend the running task until mailbox id gets a message. */
+static void nr_block_on(int64_t id) {
+    nr_boxes[id].waiter = nr_current;
+    if (mco_yield(nr_current->co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+}
+
 static void nr_enqueue(int64_t to, Value body, int64_t sender) {
     if (nr_boxes[to].dead) return;
     NrMsg *m = nr_alloc(sizeof *m);
@@ -777,6 +816,7 @@ static void nr_enqueue(int64_t to, Value body, int64_t sender) {
     NrMailbox *b = &nr_boxes[to];
     if (b->tail) b->tail->next = m; else b->head = m;
     b->tail = m;
+    if (b->waiter) { NrTask *t = b->waiter; b->waiter = NULL; nr_runq_push(t); }
 }
 
 static NrMsg *nr_dequeue(int64_t id) {
@@ -804,11 +844,72 @@ static void nr_frame_exit(int64_t addr) {
     if (addr >= 0) nr_kill(addr);
 }
 
+static void nr_console_print(Value v);
+static void nr_net_listen(Value req);
+static void nr_socket_write(int64_t id, Value body);
+
 /* frame send address message */
 static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
     nr_expect(&to, T_ADDRESS, "send", "address");
-    if (to.as.i < 0) nr_fail("send: this address is nowhere; bind it with actor first");
-    nr_enqueue(to.as.i, body, nr_frame_address(self_addr));
+    int64_t id = to.as.i;
+    if (id < 0) nr_fail("send: this address is nowhere; bind it with actor first");
+    if (nr_boxes[id].dead) return;
+    switch (nr_boxes[id].kind) {
+    case NR_CONSOLE: nr_console_print(body); return;
+    case NR_NETWORK: nr_net_listen(body); return;
+    case NR_SOCKET:  nr_socket_write(id, body); return;
+    default: nr_enqueue(id, body, nr_frame_address(self_addr));
+    }
+}
+
+/* Size of each actor's stack, the same as the main thread's. It is only
+ * reserved: pages get memory once the actor's frames reach them. */
+#define NR_ACTOR_STACK (8 * 1024 * 1024)
+
+/* minicoro puts its own bookkeeping (saved registers included) at the low end
+ * of the allocation, right below the stack. A no-access guard page under it
+ * makes an overflow fault at once instead of silently corrupting a task. */
+static size_t nr_page_size(void) {
+    static size_t page;
+    if (!page) page = (size_t)sysconf(_SC_PAGESIZE);
+    return page;
+}
+
+static void *nr_stack_alloc(size_t size, void *data) {
+    (void)data;
+    size_t page = nr_page_size();
+    char *p = mmap(NULL, size + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    if (mprotect(p, page, PROT_NONE) != 0) { munmap(p, size + page); return NULL; }
+    return p + page;
+}
+
+static void nr_stack_free(void *ptr, size_t size, void *data) {
+    (void)data;
+    size_t page = nr_page_size();
+    munmap((char *)ptr - page, size + page);
+}
+
+/* An actor's task: run the handler once per message, forever. */
+static void nr_actor_main(mco_coro *co) {
+    NrTask *t = mco_get_user_data(co);
+    for (;;) {
+        NrMsg *m = nr_dequeue(t->addr);
+        if (!m) { nr_block_on(t->addr); continue; }
+        Value handler = nr_retain(nr_boxes[t->addr].handler);
+        Value args[2] = {m->body, nr_address(m->sender)};
+        Value state = nr_boxes[t->addr].state; /* moved out while the handler runs */
+        nr_boxes[t->addr].state = nr_nil();
+        handler.as.f.fn(&state, args, handler.as.f.env);
+        nr_boxes[t->addr].state = state; /* index again: nr_boxes may have moved */
+        nr_release(handler);
+        nr_drop(m);
+        /* One message per turn, so a busy actor can't starve the others. */
+        if (nr_boxes[t->addr].head) {
+            nr_runq_push(t);
+            if (mco_yield(co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+        }
+    }
 }
 
 /* address actor state [ state message sender | ... ]
@@ -822,6 +923,17 @@ static void nr_b_actor(Value *self, Value state, Value handler) {
     b->kind = NR_ACTOR;
     b->state = nr_retain(state);
     b->handler = nr_retain(handler);
+
+    NrTask *t = nr_alloc(sizeof *t);
+    memset(t, 0, sizeof *t);
+    t->addr = self->as.i;
+    mco_desc desc = mco_desc_init(nr_actor_main, NR_ACTOR_STACK);
+    desc.alloc_cb = nr_stack_alloc;
+    desc.dealloc_cb = nr_stack_free;
+    desc.user_data = t;
+    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("actor: cannot create its task");
+    /* Not queued: it starts on its first message. */
+    b->waiter = t;
 }
 
 /* Any value as text: Text and String as they are, everything else as `append` shows it. */
@@ -959,61 +1071,68 @@ static int nr_net_poll(void) {
     return 1;
 }
 
-/* ---- the scheduler ---- */
+/* ---- the scheduler ----
+ * Runs only on the main program's stack: it resumes tasks, and tasks yield
+ * back to it. */
 
-/* Deliver one message. Returns 0 if no message could be delivered. */
-static int nr_deliver_one(void) {
-    for (int64_t id = 0; id < nr_nboxes; id++) {
-        NrKind kind = nr_boxes[id].kind;
-        if (!nr_boxes[id].head || nr_boxes[id].busy || kind == NR_PLAIN) continue;
-        NrMsg *m = nr_dequeue(id);
-        if (kind == NR_CONSOLE) nr_console_print(m->body);
-        else if (kind == NR_NETWORK) nr_net_listen(m->body);
-        else if (kind == NR_SOCKET) nr_socket_write(id, m->body);
-        else {
-            Value handler = nr_retain(nr_boxes[id].handler);
-            Value args[2] = {m->body, nr_address(m->sender)};
-            Value state = nr_boxes[id].state; /* moved out while the handler runs */
-            nr_boxes[id].state = nr_nil();
-            nr_boxes[id].busy = 1;
-            handler.as.f.fn(&state, args, handler.as.f.env);
-            nr_boxes[id].busy = 0;
-            nr_boxes[id].state = state;
-            nr_release(handler);
-        }
-        nr_drop(m);
+/* Run one ready task until it blocks or yields, or wait for the network.
+ * Returns 0 if nothing can ever happen again. */
+static int nr_step(void) {
+    NrTask *t = nr_runq_pop();
+    if (t) {
+        nr_current = t;
+        if (mco_resume(t->co) != MCO_SUCCESS) nr_fail("internal: cannot resume a task");
+        nr_current = NULL;
         return 1;
     }
-    return 0;
+    return nr_net_poll();
 }
 
-/* Deliver a message, or wait for the network. Returns 0 if nothing can ever happen. */
-static int nr_step(void) {
-    return nr_deliver_one() || nr_net_poll();
-}
-
-/* frame receive name: suspend this frame until a message arrives. */
+/* frame receive name: wait until a message for this frame arrives. */
 static void nr_receive(int64_t *self_addr, Value *into) {
     int64_t me = nr_frame_address(self_addr);
     NrMsg *m;
-    while (!(m = nr_dequeue(me)))
-        if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
+    if (nr_current) {
+        /* In an actor: hand the thread back to the scheduler until woken. */
+        while (!(m = nr_dequeue(me))) nr_block_on(me);
+    } else {
+        /* In the main program: run the scheduler right here until our message comes. */
+        while (!(m = nr_dequeue(me)))
+            if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
+    }
     nr_assign(into, m->body);
     nr_drop(m);
 }
 
-static void nr_flush_console(void) {
-    NrMsg *m;
-    while ((m = nr_dequeue(NR_CONSOLE_ADDR))) { nr_console_print(m->body); nr_drop(m); }
+/* A fault in the running actor's guard page is a stack overflow: say so.
+ * Runs on its own stack, since the faulting one is full. */
+static void nr_on_fault(int sig, siginfo_t *info, void *uc) {
+    (void)uc;
+    char *addr = info->si_addr, *co = nr_current ? (char *)nr_current->co : NULL;
+    if (co && addr < co && addr >= co - nr_page_size()) {
+        static const char msg[] = "noreturn runtime error: stack overflow in an actor\n";
+        fflush(stdout); /* not async-signal-safe, but we are exiting anyway */
+        write(2, msg, sizeof msg - 1);
+        _exit(1);
+    }
+    signal(sig, SIG_DFL); /* anything else: crash as usual */
 }
 
 static void nr_start(void) {
     signal(SIGPIPE, SIG_IGN); /* a client that disconnects must not kill the server */
+    static char altstack[64 * 1024];
+    stack_t ss = {.ss_sp = altstack, .ss_size = sizeof altstack};
+    sigaltstack(&ss, NULL);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = nr_on_fault;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
     nr_new_address();
     nr_boxes[NR_CONSOLE_ADDR].kind = NR_CONSOLE;
     nr_new_address();
     nr_boxes[NR_NETWORK_ADDR].kind = NR_NETWORK;
-    nr_before_fail = nr_flush_console;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */

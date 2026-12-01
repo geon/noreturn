@@ -11,7 +11,6 @@
 import "http" Request Response
 import "files"
 
-let Items Array of Object
 let Strings Array of String
 let Addresses Array of Address
 
@@ -101,7 +100,8 @@ server actor 0 [ s connection sender |
     ]
 ]
 
-let listen Items
-listen push 8081 push server
+let listen Listen
+listen.port := 8081
+listen.listener := server
 frame send network listen
 frame send console "chat on http://localhost:8081"

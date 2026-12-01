@@ -41,6 +41,10 @@ static const char *const *nr_names;
 #define NR_ID_FROM 1   /* Range's fields: the compiler interns these next */
 #define NR_ID_UNTIL 2
 #define NR_ID_STEP 3
+#define NR_ID_PORT 4      /* Listen's fields */
+#define NR_ID_LISTENER 5
+#define NR_ID_PATH 6      /* FileWrite's fields */
+#define NR_ID_TEXT 7
 
 typedef struct Value Value;
 typedef struct Env Env;
@@ -907,6 +911,8 @@ static void nr_b_swap(Value *self, Value i, Value j) {
  * start-up, with step 1; the prelude gives it its messages. */
 
 static NrClass *nrc_Range;
+/* Requests to the network and to files: records, made at start-up like Range. */
+static NrClass *nrc_Listen, *nrc_FileWrite;
 
 /* How many Ints a Range has, from its three fields. */
 static inline long nr_range_len(int64_t from, int64_t until, int64_t step) {
@@ -1559,8 +1565,8 @@ static void nr_console_print(Value v) {
 
 /* ---- files ----
  * Send files a path (a String) to read that file: the answer is a
- * String with its bytes, or nil if it can't be read. Send it [ path text ] to
- * write text to the file, replacing it: the answer is true if it was written.
+ * String with its bytes, or nil if it can't be read. Send it a FileWrite to
+ * write its text to its path, replacing the file: the answer is true if it was written.
  * Relative paths start from the working directory. */
 
 static char *nr_path_of(Value v) {
@@ -1589,7 +1595,7 @@ static Value nr_file_read(const char *path) {
 static Value nr_file_write(const char *path, Value text) {
     const char *data;
     long n;
-    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a String to write, got %s", nr_type_name(text));
+    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: needs a String to write, got %s", nr_type_name(text));
     FILE *f = fopen(path, "wb");
     if (!f) return nr_bool(0);
     int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
@@ -1598,22 +1604,21 @@ static Value nr_file_write(const char *path, Value text) {
 }
 
 static Value nr_files_request(Value body) {
-    if (body.tag == T_ARRAY && body.as.a->len == 2) {
-        char *path = nr_path_of(body.as.a->data[0]);
-        if (!path) nr_fail("files: [ path text ] needs a path, got %s", nr_type_name(body.as.a->data[0]));
-        Value reply = nr_file_write(path, body.as.a->data[1]);
+    if (body.tag == T_RECORD && nr_inherits(body.as.r->cls, nrc_FileWrite)) {
+        char *path = nr_path_of(body.as.r->f[0]);
+        Value reply = nr_file_write(path, body.as.r->f[1]);
         free(path);
         return reply;
     }
     char *path = nr_path_of(body);
-    if (!path) nr_fail("files: expected a path to read, or [ path text ] to write, got %s", nr_type_name(body));
+    if (!path) nr_fail("files: expected a path to read, or a FileWrite, got %s", nr_type_name(body));
     Value reply = nr_file_read(path);
     free(path);
     return reply;
 }
 
 /* ---- the network ----
- * Send the network [ port listener ] to listen on 127.0.0.1:port. The
+ * Send the network a Listen, with a port and a listener, to listen on 127.0.0.1:port. The
  * listener then gets: a connection's address when a client connects, each
  * line the client sends as String (from the connection's address), and nil
  * when the client disconnects. Send a connection String to write it, nil to
@@ -1625,10 +1630,12 @@ static NrListen *nr_listens;
 static int nr_nlistens;
 
 static void nr_net_listen(Value req) {
-    if (req.tag != T_ARRAY || req.as.a->len != 2 || req.as.a->data[0].tag != T_INT
-        || req.as.a->data[1].tag != T_ADDRESS)
-        nr_fail("network: expected [ port listener ], an Array of Object with an Int and an Address");
-    int port = (int)req.as.a->data[0].as.i;
+    if (req.tag != T_RECORD || !nr_inherits(req.as.r->cls, nrc_Listen))
+        nr_fail("network: expected a Listen, got %s", nr_type_name(req));
+    int64_t requested = req.as.r->f[0].as.i, listener = req.as.r->f[1].as.i;
+    if (requested < 1 || requested > 65535) nr_fail("network: port %lld is not a port", (long long)requested);
+    if (listener < 0) nr_fail("network: the Listen's listener is nowhere");
+    int port = (int)requested;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -1642,7 +1649,7 @@ static void nr_net_listen(Value req) {
     nr_listens = realloc(nr_listens, sizeof(NrListen) * (size_t)(nr_nlistens + 1));
     if (!nr_listens) nr_fail("out of memory");
     nr_listens[nr_nlistens].fd = fd;
-    nr_listens[nr_nlistens].listener = req.as.a->data[1].as.i;
+    nr_listens[nr_nlistens].listener = listener;
     nr_nlistens++;
 }
 
@@ -1826,6 +1833,12 @@ static void nr_start(void) {
     nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_STEP, nrc_Int);
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
+    nrc_Listen = nr_subclass("Listen", nrc_Object);
+    nr_add_field(nrc_Listen, NR_ID_PORT, nrc_Int);
+    nr_add_field(nrc_Listen, NR_ID_LISTENER, nrc_Address);
+    nrc_FileWrite = nr_subclass("FileWrite", nrc_Object);
+    nr_add_field(nrc_FileWrite, NR_ID_PATH, nrc_String);
+    nr_add_field(nrc_FileWrite, NR_ID_TEXT, nrc_String);
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
     nr_new_address();

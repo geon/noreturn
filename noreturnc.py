@@ -90,7 +90,7 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "String", "Address", "Range",
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "String", "Address", "Range", "Listen", "FileWrite",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Comparisons: messages to an answer, and the C names of their builtins.
@@ -1274,7 +1274,8 @@ class Module:
 class Compiler:
     def __init__(self):
         self.counter = 0
-        self.names = ["length", "from", "until", "step"]  # the runtime expects these first: NR_ID_*
+        # The runtime expects these first, as NR_ID_*: length, then the fields of Range, Listen and FileWrite.
+        self.names = ["length", "from", "until", "step", "port", "listener", "path", "text"]
         self.globals = []
         self.literals = {}  # text -> the name of its static Str
         self.functions = []

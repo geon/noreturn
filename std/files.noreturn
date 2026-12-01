@@ -3,8 +3,6 @@
 #     contents readFile "notes.txt"          the file's bytes; unchanged if it can't be read
 #     written writeFile "notes.txt" text     true if the file was written, replacing it
 
-let Items Array of Object
-
 String define readFile [ contents path |
     frame send files path
     frame receive reply
@@ -12,8 +10,9 @@ String define readFile [ contents path |
 ]
 
 Bool define writeFile [ written path text |
-    let request Items
-    request push path push text
+    let request FileWrite
+    request.path := path
+    request.text := text
     frame send files request
     frame receive reply
     written := reply

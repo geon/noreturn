@@ -2077,6 +2077,10 @@ static const char *const *nr_names;
 #define NR_ID_FROM 1   /* Range's fields: the compiler interns these next */
 #define NR_ID_UNTIL 2
 #define NR_ID_STEP 3
+#define NR_ID_PORT 4      /* Listen's fields */
+#define NR_ID_LISTENER 5
+#define NR_ID_PATH 6      /* FileWrite's fields */
+#define NR_ID_TEXT 7
 
 typedef struct Value Value;
 typedef struct Env Env;
@@ -2943,6 +2947,8 @@ static void nr_b_swap(Value *self, Value i, Value j) {
  * start-up, with step 1; the prelude gives it its messages. */
 
 static NrClass *nrc_Range;
+/* Requests to the network and to files: records, made at start-up like Range. */
+static NrClass *nrc_Listen, *nrc_FileWrite;
 
 /* How many Ints a Range has, from its three fields. */
 static inline long nr_range_len(int64_t from, int64_t until, int64_t step) {
@@ -3595,8 +3601,8 @@ static void nr_console_print(Value v) {
 
 /* ---- files ----
  * Send files a path (a String) to read that file: the answer is a
- * String with its bytes, or nil if it can't be read. Send it [ path text ] to
- * write text to the file, replacing it: the answer is true if it was written.
+ * String with its bytes, or nil if it can't be read. Send it a FileWrite to
+ * write its text to its path, replacing the file: the answer is true if it was written.
  * Relative paths start from the working directory. */
 
 static char *nr_path_of(Value v) {
@@ -3625,7 +3631,7 @@ static Value nr_file_read(const char *path) {
 static Value nr_file_write(const char *path, Value text) {
     const char *data;
     long n;
-    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a String to write, got %s", nr_type_name(text));
+    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: needs a String to write, got %s", nr_type_name(text));
     FILE *f = fopen(path, "wb");
     if (!f) return nr_bool(0);
     int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
@@ -3634,22 +3640,21 @@ static Value nr_file_write(const char *path, Value text) {
 }
 
 static Value nr_files_request(Value body) {
-    if (body.tag == T_ARRAY && body.as.a->len == 2) {
-        char *path = nr_path_of(body.as.a->data[0]);
-        if (!path) nr_fail("files: [ path text ] needs a path, got %s", nr_type_name(body.as.a->data[0]));
-        Value reply = nr_file_write(path, body.as.a->data[1]);
+    if (body.tag == T_RECORD && nr_inherits(body.as.r->cls, nrc_FileWrite)) {
+        char *path = nr_path_of(body.as.r->f[0]);
+        Value reply = nr_file_write(path, body.as.r->f[1]);
         free(path);
         return reply;
     }
     char *path = nr_path_of(body);
-    if (!path) nr_fail("files: expected a path to read, or [ path text ] to write, got %s", nr_type_name(body));
+    if (!path) nr_fail("files: expected a path to read, or a FileWrite, got %s", nr_type_name(body));
     Value reply = nr_file_read(path);
     free(path);
     return reply;
 }
 
 /* ---- the network ----
- * Send the network [ port listener ] to listen on 127.0.0.1:port. The
+ * Send the network a Listen, with a port and a listener, to listen on 127.0.0.1:port. The
  * listener then gets: a connection's address when a client connects, each
  * line the client sends as String (from the connection's address), and nil
  * when the client disconnects. Send a connection String to write it, nil to
@@ -3661,10 +3666,12 @@ static NrListen *nr_listens;
 static int nr_nlistens;
 
 static void nr_net_listen(Value req) {
-    if (req.tag != T_ARRAY || req.as.a->len != 2 || req.as.a->data[0].tag != T_INT
-        || req.as.a->data[1].tag != T_ADDRESS)
-        nr_fail("network: expected [ port listener ], an Array of Object with an Int and an Address");
-    int port = (int)req.as.a->data[0].as.i;
+    if (req.tag != T_RECORD || !nr_inherits(req.as.r->cls, nrc_Listen))
+        nr_fail("network: expected a Listen, got %s", nr_type_name(req));
+    int64_t requested = req.as.r->f[0].as.i, listener = req.as.r->f[1].as.i;
+    if (requested < 1 || requested > 65535) nr_fail("network: port %lld is not a port", (long long)requested);
+    if (listener < 0) nr_fail("network: the Listen's listener is nowhere");
+    int port = (int)requested;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -3678,7 +3685,7 @@ static void nr_net_listen(Value req) {
     nr_listens = realloc(nr_listens, sizeof(NrListen) * (size_t)(nr_nlistens + 1));
     if (!nr_listens) nr_fail("out of memory");
     nr_listens[nr_nlistens].fd = fd;
-    nr_listens[nr_nlistens].listener = req.as.a->data[1].as.i;
+    nr_listens[nr_nlistens].listener = listener;
     nr_nlistens++;
 }
 
@@ -3862,6 +3869,12 @@ static void nr_start(void) {
     nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_STEP, nrc_Int);
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
+    nrc_Listen = nr_subclass("Listen", nrc_Object);
+    nr_add_field(nrc_Listen, NR_ID_PORT, nrc_Int);
+    nr_add_field(nrc_Listen, NR_ID_LISTENER, nrc_Address);
+    nrc_FileWrite = nr_subclass("FileWrite", nrc_Object);
+    nr_add_field(nrc_FileWrite, NR_ID_PATH, nrc_String);
+    nr_add_field(nrc_FileWrite, NR_ID_TEXT, nrc_String);
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
     nr_new_address();
@@ -3877,7 +3890,7 @@ static void nr_finish(void) {
 static NrClass *nrc_Pile;
 static NrClass *nrc_Piles;
 static NrClass *nrc_Towers;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "piles", "moves", "valid", "moveTopDisk", "to", "top", "disk", "below", "moveDisks", "disks", "other", "fewer", "Pile", "Piles", "Towers", "iterations", "allCorrect", "run", "line"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "o", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "piles", "moves", "valid", "moveTopDisk", "to", "top", "disk", "below", "moveDisks", "disks", "other", "fewer", "Pile", "Piles", "Towers", "iterations", "allCorrect", "run", "line"};
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
@@ -3963,7 +3976,7 @@ static void fn5(Value *recv, Value *args, Env *env) {
     Value v_b = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_b, nrc_Bool, "b");
-    NrSlot slots[] = {{5, recv}, {8, &v_b}}; int nslots = 2;
+    NrSlot slots[] = {{7, recv}, {11, &v_b}}; int nslots = 2;
     /* line 16 */
     if (nr_test(nr_retain(v_b), slots, nslots)) {
     /* line 16 */
@@ -4137,7 +4150,7 @@ static void fn16(Value *recv, Value *args, Env *env) {
     /* line 27 */
     if (v_disks.as.i == nr_int(1LL).as.i) {
     /* line 27 */
-    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 19, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 22, 2, args); nr_release(a0); nr_release(a1); }
     } else {
     /* line 28 */
     v_other = nr_int(3LL);
@@ -4148,11 +4161,11 @@ static void fn16(Value *recv, Value *args, Env *env) {
     v_fewer = v_disks;
     v_fewer.as.i -= nr_int(1LL).as.i;
     /* line 31 */
-    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_from); Value a2 = nr_retain(v_other); Value args[] = {a0, a1, a2}; nr_send(recv, 24, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_from); Value a2 = nr_retain(v_other); Value args[] = {a0, a1, a2}; nr_send(recv, 27, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     /* line 32 */
-    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 19, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 22, 2, args); nr_release(a0); nr_release(a1); }
     /* line 33 */
-    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_other); Value a2 = nr_retain(v_to); Value args[] = {a0, a1, a2}; nr_send(recv, 24, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_other); Value a2 = nr_retain(v_to); Value args[] = {a0, a1, a2}; nr_send(recv, 27, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     }
     goto nr_exit;
 nr_exit: ;
@@ -4190,13 +4203,13 @@ static void nr_main(void) {
     nr_class_of_elements(nrc_Piles, nrc_Pile);
     /* line 9 */
     nrc_Towers = nr_subclass("Towers", nrc_Object);
-    nr_add_field(nrc_Towers, 16, nrc_Piles);
-    nr_add_field(nrc_Towers, 17, nrc_Int);
-    nr_add_field(nrc_Towers, 18, nrc_Bool);
+    nr_add_field(nrc_Towers, 19, nrc_Piles);
+    nr_add_field(nrc_Towers, 20, nrc_Int);
+    nr_add_field(nrc_Towers, 21, nrc_Bool);
     /* line 14 */
-    { Value a0 = nr_closure(fn13, 3, 0); nr_define(nrc_Towers, 19, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn13, 3, 0); nr_define(nrc_Towers, 22, a0); nr_release(a0); }
     /* line 26 */
-    { Value a0 = nr_closure(fn16, 4, 0); nr_define(nrc_Towers, 24, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn16, 4, 0); nr_define(nrc_Towers, 27, a0); nr_release(a0); }
     /* line 37 */
     v_iterations = nr_int(300LL);
     /* line 38 */
@@ -4233,7 +4246,7 @@ static void nr_main(void) {
     }
       } }
     /* line 46 */
-    { Value a0 = nr_int(13LL); Value a1 = nr_int(0LL); Value a2 = nr_int(1LL); Value args[] = {a0, a1, a2}; nr_send(&v_t, 24, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_int(13LL); Value a1 = nr_int(0LL); Value a2 = nr_int(1LL); Value args[] = {a0, a1, a2}; nr_send(&v_t, 27, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     /* line 47 */
     if (v_t.as.r->f[1].as.i != nr_int(8191LL).as.i) {
     /* line 47 */

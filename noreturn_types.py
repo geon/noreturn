@@ -46,7 +46,9 @@ class Classes:
         self.parent[OBJECT] = None
         self.elem = {}
         # record class -> [(field name, class)], inherited fields first. Range is built in.
-        self.fields = {"Range": [("from", "Int"), ("until", "Int"), ("step", "Int")]}
+        self.fields = {"Range": [("from", "Int"), ("until", "Int"), ("step", "Int")],
+                       "Listen": [("port", "Int"), ("listener", "Address")],
+                       "FileWrite": [("path", "String"), ("text", "String")]}
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
         for s in program:

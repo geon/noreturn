@@ -2077,6 +2077,10 @@ static const char *const *nr_names;
 #define NR_ID_FROM 1   /* Range's fields: the compiler interns these next */
 #define NR_ID_UNTIL 2
 #define NR_ID_STEP 3
+#define NR_ID_PORT 4      /* Listen's fields */
+#define NR_ID_LISTENER 5
+#define NR_ID_PATH 6      /* FileWrite's fields */
+#define NR_ID_TEXT 7
 
 typedef struct Value Value;
 typedef struct Env Env;
@@ -2943,6 +2947,8 @@ static void nr_b_swap(Value *self, Value i, Value j) {
  * start-up, with step 1; the prelude gives it its messages. */
 
 static NrClass *nrc_Range;
+/* Requests to the network and to files: records, made at start-up like Range. */
+static NrClass *nrc_Listen, *nrc_FileWrite;
 
 /* How many Ints a Range has, from its three fields. */
 static inline long nr_range_len(int64_t from, int64_t until, int64_t step) {
@@ -3595,8 +3601,8 @@ static void nr_console_print(Value v) {
 
 /* ---- files ----
  * Send files a path (a String) to read that file: the answer is a
- * String with its bytes, or nil if it can't be read. Send it [ path text ] to
- * write text to the file, replacing it: the answer is true if it was written.
+ * String with its bytes, or nil if it can't be read. Send it a FileWrite to
+ * write its text to its path, replacing the file: the answer is true if it was written.
  * Relative paths start from the working directory. */
 
 static char *nr_path_of(Value v) {
@@ -3625,7 +3631,7 @@ static Value nr_file_read(const char *path) {
 static Value nr_file_write(const char *path, Value text) {
     const char *data;
     long n;
-    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a String to write, got %s", nr_type_name(text));
+    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: needs a String to write, got %s", nr_type_name(text));
     FILE *f = fopen(path, "wb");
     if (!f) return nr_bool(0);
     int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
@@ -3634,22 +3640,21 @@ static Value nr_file_write(const char *path, Value text) {
 }
 
 static Value nr_files_request(Value body) {
-    if (body.tag == T_ARRAY && body.as.a->len == 2) {
-        char *path = nr_path_of(body.as.a->data[0]);
-        if (!path) nr_fail("files: [ path text ] needs a path, got %s", nr_type_name(body.as.a->data[0]));
-        Value reply = nr_file_write(path, body.as.a->data[1]);
+    if (body.tag == T_RECORD && nr_inherits(body.as.r->cls, nrc_FileWrite)) {
+        char *path = nr_path_of(body.as.r->f[0]);
+        Value reply = nr_file_write(path, body.as.r->f[1]);
         free(path);
         return reply;
     }
     char *path = nr_path_of(body);
-    if (!path) nr_fail("files: expected a path to read, or [ path text ] to write, got %s", nr_type_name(body));
+    if (!path) nr_fail("files: expected a path to read, or a FileWrite, got %s", nr_type_name(body));
     Value reply = nr_file_read(path);
     free(path);
     return reply;
 }
 
 /* ---- the network ----
- * Send the network [ port listener ] to listen on 127.0.0.1:port. The
+ * Send the network a Listen, with a port and a listener, to listen on 127.0.0.1:port. The
  * listener then gets: a connection's address when a client connects, each
  * line the client sends as String (from the connection's address), and nil
  * when the client disconnects. Send a connection String to write it, nil to
@@ -3661,10 +3666,12 @@ static NrListen *nr_listens;
 static int nr_nlistens;
 
 static void nr_net_listen(Value req) {
-    if (req.tag != T_ARRAY || req.as.a->len != 2 || req.as.a->data[0].tag != T_INT
-        || req.as.a->data[1].tag != T_ADDRESS)
-        nr_fail("network: expected [ port listener ], an Array of Object with an Int and an Address");
-    int port = (int)req.as.a->data[0].as.i;
+    if (req.tag != T_RECORD || !nr_inherits(req.as.r->cls, nrc_Listen))
+        nr_fail("network: expected a Listen, got %s", nr_type_name(req));
+    int64_t requested = req.as.r->f[0].as.i, listener = req.as.r->f[1].as.i;
+    if (requested < 1 || requested > 65535) nr_fail("network: port %lld is not a port", (long long)requested);
+    if (listener < 0) nr_fail("network: the Listen's listener is nowhere");
+    int port = (int)requested;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -3678,7 +3685,7 @@ static void nr_net_listen(Value req) {
     nr_listens = realloc(nr_listens, sizeof(NrListen) * (size_t)(nr_nlistens + 1));
     if (!nr_listens) nr_fail("out of memory");
     nr_listens[nr_nlistens].fd = fd;
-    nr_listens[nr_nlistens].listener = req.as.a->data[1].as.i;
+    nr_listens[nr_nlistens].listener = listener;
     nr_nlistens++;
 }
 
@@ -3862,6 +3869,12 @@ static void nr_start(void) {
     nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_STEP, nrc_Int);
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
+    nrc_Listen = nr_subclass("Listen", nrc_Object);
+    nr_add_field(nrc_Listen, NR_ID_PORT, nrc_Int);
+    nr_add_field(nrc_Listen, NR_ID_LISTENER, nrc_Address);
+    nrc_FileWrite = nr_subclass("FileWrite", nrc_Object);
+    nr_add_field(nrc_FileWrite, NR_ID_PATH, nrc_String);
+    nr_add_field(nrc_FileWrite, NR_ID_TEXT, nrc_String);
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
     nr_new_address();
@@ -3878,7 +3891,7 @@ static NrClass *nrc_Point_m1;
 static NrClass *nrc_Points_m1;
 static NrClass *nrc_Board_m1;
 static NrClass *nrc_Board;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "y", "translate", "dx", "dy", "p", "width", "Point_m1", "Points_m1", "origin", "unit", "Board_m1", "sender", "line", "total", "tally", "cells", "Board", "path"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "o", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "y", "translate", "dx", "dy", "p", "width", "Point_m1", "Points_m1", "origin", "unit", "Board_m1", "sender", "line", "total", "tally", "cells", "Board"};
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
@@ -3889,8 +3902,8 @@ static Value nr_exports1[5];
 static Str nr_lit6 = {1, 1, 1, (char *)"("};
 static Str nr_lit7 = {1, 1, 1, (char *)")"};
 static Value nr_exports2[1];
-static const NrSeg path16[] = {{0, 7}};
-static const NrSeg path17[] = {{0, 16}};
+static const NrSeg path16[] = {{0, 10}};
+static const NrSeg path17[] = {{0, 19}};
 static Str nr_lit8 = {1, 10, 10, (char *)"tally got "};
 static Str nr_lit9 = {1, 8, 8, (char *)", total "};
 static Str nr_lit10 = {1, 5, 5, (char *)"path "};
@@ -3975,7 +3988,7 @@ static void fn5(Value *recv, Value *args, Env *env) {
     Value v_b = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_b, nrc_Bool, "b");
-    NrSlot slots[] = {{5, recv}, {8, &v_b}}; int nslots = 2;
+    NrSlot slots[] = {{7, recv}, {11, &v_b}}; int nslots = 2;
     /* line 16 */
     if (nr_test(nr_retain(v_b), slots, nslots)) {
     /* line 16 */
@@ -4139,13 +4152,13 @@ static void nr_module1(void) {
     Value v_Board_m1 = nr_nil();
     /* line 3 */
     nrc_Point_m1 = nr_subclass("Point", nrc_Object);
-    nr_add_field(nrc_Point_m1, 7, nrc_Int);
-    nr_add_field(nrc_Point_m1, 16, nrc_Int);
+    nr_add_field(nrc_Point_m1, 10, nrc_Int);
+    nr_add_field(nrc_Point_m1, 19, nrc_Int);
     /* line 6 */
     nrc_Points_m1 = nr_subclass("Points", nrc_Array);
     nr_class_of_elements(nrc_Points_m1, nrc_Point_m1);
     /* line 8 */
-    { Value a0 = nr_closure(fn13, 3, 0); nr_define(nrc_Point_m1, 17, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn13, 3, 0); nr_define(nrc_Point_m1, 20, a0); nr_release(a0); }
     /* line 14 */
     { Value a0 = nr_closure(fn14, 2, 0); nr_set_format(nrc_Point_m1, a0); nr_release(a0); }
     /* line 16 */
@@ -4162,7 +4175,7 @@ static void nr_module1(void) {
     }
     /* line 22 */
     nrc_Board_m1 = nr_subclass("Board", nrc_Object);
-    nr_add_field(nrc_Board_m1, 21, nrc_Int);
+    nr_add_field(nrc_Board_m1, 24, nrc_Int);
     goto nr_exit;
 nr_exit: ;
     nr_assign(&nr_exports1[0], v_Point_m1);
@@ -4192,7 +4205,7 @@ static void fn15(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Int, "total");
     nr_guard(v_sender, nrc_Address, "sender");
     nr_guard(v_console, nrc_Address, "console");
-    NrSlot slots[] = {{29, recv}, {20, &v_p}, {27, &v_sender}, {13, &v_console}, {28, &v_line}}; int nslots = 5;
+    NrSlot slots[] = {{32, recv}, {23, &v_p}, {30, &v_sender}, {16, &v_console}, {31, &v_line}}; int nslots = 5;
     /* line 8 */
     { Value a0 = nr_path1(slots, nslots, v_p, path16, nr_nil()); nr_b_add(recv, a0); nr_release(a0); }
     { Value a0 = nr_path1(slots, nslots, v_p, path17, nr_nil()); nr_b_add(recv, a0); nr_release(a0); }
@@ -4260,11 +4273,11 @@ static void nr_main(void) {
     nr_assign(&v_tally, nr_exports2[0]);
     /* line 11 */
     nrc_Board = nr_subclass("Board", nrc_Object);
-    nr_add_field(nrc_Board, 31, nrc_Int);
+    nr_add_field(nrc_Board, 34, nrc_Int);
     /* line 13 */
     nr_let_new(&v_a, nrc_Point_m1, "a");
     /* line 14 */
-    { Value a0 = nr_int(3LL); Value a1 = nr_int(4LL); Value args[] = {a0, a1}; nr_send(&v_a, 17, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(3LL); Value a1 = nr_int(4LL); Value args[] = {a0, a1}; nr_send(&v_a, 20, 2, args); nr_release(a0); nr_release(a1); }
     /* line 15 */
     { Value a0 = nr_new_instance(nrc_Points_m1); nr_let(&v_path, a0, "path"); nr_release(a0); }
     /* line 16 */
@@ -4279,7 +4292,7 @@ static void nr_main(void) {
     /* line 20 */
     { Value a0 = nr_retain(v_console); Value a1 = nr_retain(v_line); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 22 */
-    { Value a0 = nr_int(10LL); Value a1 = nr_int(10LL); Value args[] = {a0, a1}; nr_send(&v_unit, 17, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(10LL); Value a1 = nr_int(10LL); Value args[] = {a0, a1}; nr_send(&v_unit, 20, 2, args); nr_release(a0); nr_release(a1); }
     /* line 23 */
     { Value a0 = nr_new_instance(nrc_String); nr_let(&v_line, a0, "line"); nr_release(a0); }
     /* line 24 */

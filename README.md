@@ -238,7 +238,7 @@ line append "total: " append total
 frame send console line
 ```
 
-`files` is the address of the file system. Send it a path to read that file: the answer is a String with its bytes, or `nil` if it can't be read. Send it `[ path text ]` to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
+`files` is the address of the file system. Send it a path to read that file: the answer is a String with its bytes, or `nil` if it can't be read. Send it a `FileWrite`, a built-in record with a `path` and a `text`, to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
 
 ```
 import "files"
@@ -248,7 +248,16 @@ written writeFile "notes.txt" text     # true if the file was written
 
 See `examples/files.noreturn`.
 
-`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
+`network` is the address of the network. Send it a `Listen`, a built-in record, to listen on `127.0.0.1` at its `port`:
+
+```
+let listen Listen
+listen.port := 8080
+listen.listener := lobby
+frame send network listen
+```
+
+The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
 
 ## Modules
 

@@ -6,7 +6,6 @@
 
 import "http" Request Response
 
-let Items Array of Object
 
 # Fill in the response for a request.
 Response define route [ response request |
@@ -53,7 +52,8 @@ server actor 0 [ s connection sender |
     ]
 ]
 
-let listen Items
-listen push 8082 push server
+let listen Listen
+listen.port := 8082
+listen.listener := server
 frame send network listen
 frame send console "http test server on port 8082"

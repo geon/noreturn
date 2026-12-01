@@ -7,12 +7,12 @@
 # whole conversation as straight-line code, waiting for that client's lines.
 
 let AddressArray Array of Address
-let Items Array of Object        # holds values of any class
+let Leave Object field connection Address
 
 # The room: the connections of everyone who has joined.
 #   an Address    joins that connection
-#   String          is sent to everyone
-#   [ connection ] leaves
+#   a String      is sent to everyone
+#   a Leave       its connection leaves
 let room Address
 room actor AddressArray [ members message sender |
     frame ifElse [ answer f | answer is f.message Address ] [
@@ -21,11 +21,9 @@ room actor AddressArray [ members message sender |
         frame ifElse [ answer f | answer is f.message String ] [
             members each [ member | frame send member message ]
         ] [
-            let gone Items
+            let gone Leave
             gone := message
-            let conn Address
-            conn := gone.0
-            members filter [ answer member | answer != member conn ]
+            members filter [ answer member | answer != member gone.connection ]
         ]
     ]
 ]
@@ -53,8 +51,8 @@ lobby actor 0 [ s conn sender |
                     frame receive line
                 ]
 
-                let left Items
-                left push client
+                let left Leave
+                left.connection := client
                 frame send room left
                 let bye String
                 bye append name append " left\n"
@@ -65,10 +63,9 @@ lobby actor 0 [ s conn sender |
     ]
 ]
 
-let listen Items
-listen
-  push 8080
-  push lobby
+let listen Listen
+listen.port := 8080
+listen.listener := lobby
 frame send network listen
 
 frame send console "chat server on port 8080; connect with: nc localhost 8080"

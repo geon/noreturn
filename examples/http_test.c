@@ -2077,6 +2077,10 @@ static const char *const *nr_names;
 #define NR_ID_FROM 1   /* Range's fields: the compiler interns these next */
 #define NR_ID_UNTIL 2
 #define NR_ID_STEP 3
+#define NR_ID_PORT 4      /* Listen's fields */
+#define NR_ID_LISTENER 5
+#define NR_ID_PATH 6      /* FileWrite's fields */
+#define NR_ID_TEXT 7
 
 typedef struct Value Value;
 typedef struct Env Env;
@@ -2943,6 +2947,8 @@ static void nr_b_swap(Value *self, Value i, Value j) {
  * start-up, with step 1; the prelude gives it its messages. */
 
 static NrClass *nrc_Range;
+/* Requests to the network and to files: records, made at start-up like Range. */
+static NrClass *nrc_Listen, *nrc_FileWrite;
 
 /* How many Ints a Range has, from its three fields. */
 static inline long nr_range_len(int64_t from, int64_t until, int64_t step) {
@@ -3595,8 +3601,8 @@ static void nr_console_print(Value v) {
 
 /* ---- files ----
  * Send files a path (a String) to read that file: the answer is a
- * String with its bytes, or nil if it can't be read. Send it [ path text ] to
- * write text to the file, replacing it: the answer is true if it was written.
+ * String with its bytes, or nil if it can't be read. Send it a FileWrite to
+ * write its text to its path, replacing the file: the answer is true if it was written.
  * Relative paths start from the working directory. */
 
 static char *nr_path_of(Value v) {
@@ -3625,7 +3631,7 @@ static Value nr_file_read(const char *path) {
 static Value nr_file_write(const char *path, Value text) {
     const char *data;
     long n;
-    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: [ path text ] needs a String to write, got %s", nr_type_name(text));
+    if (!nr_string_bytes(text, &data, &n)) nr_fail("files: needs a String to write, got %s", nr_type_name(text));
     FILE *f = fopen(path, "wb");
     if (!f) return nr_bool(0);
     int ok = fwrite(data, 1, (size_t)n, f) == (size_t)n;
@@ -3634,22 +3640,21 @@ static Value nr_file_write(const char *path, Value text) {
 }
 
 static Value nr_files_request(Value body) {
-    if (body.tag == T_ARRAY && body.as.a->len == 2) {
-        char *path = nr_path_of(body.as.a->data[0]);
-        if (!path) nr_fail("files: [ path text ] needs a path, got %s", nr_type_name(body.as.a->data[0]));
-        Value reply = nr_file_write(path, body.as.a->data[1]);
+    if (body.tag == T_RECORD && nr_inherits(body.as.r->cls, nrc_FileWrite)) {
+        char *path = nr_path_of(body.as.r->f[0]);
+        Value reply = nr_file_write(path, body.as.r->f[1]);
         free(path);
         return reply;
     }
     char *path = nr_path_of(body);
-    if (!path) nr_fail("files: expected a path to read, or [ path text ] to write, got %s", nr_type_name(body));
+    if (!path) nr_fail("files: expected a path to read, or a FileWrite, got %s", nr_type_name(body));
     Value reply = nr_file_read(path);
     free(path);
     return reply;
 }
 
 /* ---- the network ----
- * Send the network [ port listener ] to listen on 127.0.0.1:port. The
+ * Send the network a Listen, with a port and a listener, to listen on 127.0.0.1:port. The
  * listener then gets: a connection's address when a client connects, each
  * line the client sends as String (from the connection's address), and nil
  * when the client disconnects. Send a connection String to write it, nil to
@@ -3661,10 +3666,12 @@ static NrListen *nr_listens;
 static int nr_nlistens;
 
 static void nr_net_listen(Value req) {
-    if (req.tag != T_ARRAY || req.as.a->len != 2 || req.as.a->data[0].tag != T_INT
-        || req.as.a->data[1].tag != T_ADDRESS)
-        nr_fail("network: expected [ port listener ], an Array of Object with an Int and an Address");
-    int port = (int)req.as.a->data[0].as.i;
+    if (req.tag != T_RECORD || !nr_inherits(req.as.r->cls, nrc_Listen))
+        nr_fail("network: expected a Listen, got %s", nr_type_name(req));
+    int64_t requested = req.as.r->f[0].as.i, listener = req.as.r->f[1].as.i;
+    if (requested < 1 || requested > 65535) nr_fail("network: port %lld is not a port", (long long)requested);
+    if (listener < 0) nr_fail("network: the Listen's listener is nowhere");
+    int port = (int)requested;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -3678,7 +3685,7 @@ static void nr_net_listen(Value req) {
     nr_listens = realloc(nr_listens, sizeof(NrListen) * (size_t)(nr_nlistens + 1));
     if (!nr_listens) nr_fail("out of memory");
     nr_listens[nr_nlistens].fd = fd;
-    nr_listens[nr_nlistens].listener = req.as.a->data[1].as.i;
+    nr_listens[nr_nlistens].listener = listener;
     nr_nlistens++;
 }
 
@@ -3862,6 +3869,12 @@ static void nr_start(void) {
     nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
     nr_add_field(nrc_Range, NR_ID_STEP, nrc_Int);
     nrc_Range->prototype->as.r->f[2] = nr_int(1); /* a new Range counts up by 1 */
+    nrc_Listen = nr_subclass("Listen", nrc_Object);
+    nr_add_field(nrc_Listen, NR_ID_PORT, nrc_Int);
+    nr_add_field(nrc_Listen, NR_ID_LISTENER, nrc_Address);
+    nrc_FileWrite = nr_subclass("FileWrite", nrc_Object);
+    nr_add_field(nrc_FileWrite, NR_ID_PATH, nrc_String);
+    nr_add_field(nrc_FileWrite, NR_ID_TEXT, nrc_String);
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
     nr_new_address();
@@ -3881,8 +3894,7 @@ static NrClass *nrc_Request_m1;
 static NrClass *nrc_Reason_m1;
 static NrClass *nrc_Reasons_m1;
 static NrClass *nrc_Response_m1;
-static NrClass *nrc_Items;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "o", "text", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "name", "value", "method", "path", "version", "headers", "body", "complete", "readFrom", "h", "answer", "connection", "first", "parts", "reading", "line", "colon", "header", "start", "size", "found", "request", "headerFrom", "key", "code", "entry", "reason", "table", "status", "type", "response", "sendTo", "r", "reasons", "out", "Strings_m1", "Header_m1", "Headers_m1", "Request_m1", "Reason_m1", "Reasons_m1", "Response_m1", "route", "agent", "sender", "client", "session", "s", "Items", "server", "listen"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "o", "n", "x", "b", "t", "a", "items", "index", "console", "network", "files", "name", "value", "method", "version", "headers", "body", "complete", "readFrom", "h", "answer", "connection", "first", "parts", "reading", "line", "colon", "header", "start", "size", "found", "request", "headerFrom", "key", "code", "entry", "reason", "table", "status", "type", "response", "sendTo", "r", "reasons", "out", "Strings_m1", "Header_m1", "Headers_m1", "Request_m1", "Reason_m1", "Reasons_m1", "Response_m1", "route", "agent", "sender", "client", "session", "s", "server", "listen"};
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
@@ -3911,15 +3923,15 @@ static Str nr_lit21 = {1, 14, 14, (char *)"Content-Type: "};
 static Str nr_lit22 = {1, 2, 2, (char *)": "};
 static Str nr_lit23 = {1, 16, 16, (char *)"Content-Length: "};
 static Str nr_lit24 = {1, 21, 21, (char *)"Connection: close\015\n\015\n"};
-static const NrSeg path39[] = {{0, 19}};
+static const NrSeg path39[] = {{0, 6}};
 static Str nr_lit25 = {1, 1, 1, (char *)"/"};
 static Str nr_lit26 = {1, 20, 20, (char *)"hello from noreturn\n"};
-static const NrSeg path42[] = {{0, 19}};
+static const NrSeg path42[] = {{0, 6}};
 static Str nr_lit27 = {1, 5, 5, (char *)"/echo"};
-static const NrSeg path44[] = {{0, 18}};
+static const NrSeg path44[] = {{0, 21}};
 static Str nr_lit28 = {1, 4, 4, (char *)"POST"};
 static Str nr_lit29 = {1, 23, 23, (char *)"POST something to echo\n"};
-static const NrSeg path48[] = {{0, 19}};
+static const NrSeg path48[] = {{0, 6}};
 static Str nr_lit30 = {1, 6, 6, (char *)"/agent"};
 static Str nr_lit31 = {1, 7, 7, (char *)"unknown"};
 static Str nr_lit32 = {1, 10, 10, (char *)"User-Agent"};
@@ -4014,7 +4026,7 @@ static void fn5(Value *recv, Value *args, Env *env) {
     Value v_b = nr_retain(args[0]);
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_b, nrc_Bool, "b");
-    NrSlot slots[] = {{5, recv}, {8, &v_b}}; int nslots = 2;
+    NrSlot slots[] = {{7, recv}, {11, &v_b}}; int nslots = 2;
     /* line 16 */
     if (nr_test(nr_retain(v_b), slots, nslots)) {
     /* line 16 */
@@ -4153,7 +4165,7 @@ static void fn13(Value *recv, Value *args, Env *env) {
     Value v_found = nr_nil();
     Value v_body = nr_nil();
     nr_guard((*recv), nrc_Request_m1, "request");
-    NrSlot slots[] = {{37, recv}, {27, &v_connection}, {28, &v_first}, {29, &v_parts}, {30, &v_reading}, {31, &v_line}, {32, &v_colon}, {33, &v_header}, {34, &v_start}, {35, &v_size}, {36, &v_found}, {22, &v_body}}; int nslots = 12;
+    NrSlot slots[] = {{39, recv}, {29, &v_connection}, {30, &v_first}, {31, &v_parts}, {32, &v_reading}, {33, &v_line}, {34, &v_colon}, {35, &v_header}, {36, &v_start}, {37, &v_size}, {38, &v_found}, {24, &v_body}}; int nslots = 12;
     /* line 30 */
     { Value a0 = nr_retain(v_connection); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 31 */
@@ -4490,53 +4502,53 @@ static void nr_module1(void) {
     nr_class_of_elements(nrc_Strings_m1, nrc_String);
     /* line 16 */
     nrc_Header_m1 = nr_subclass("Header", nrc_Object);
-    nr_add_field(nrc_Header_m1, 16, nrc_String);
-    nr_add_field(nrc_Header_m1, 17, nrc_String);
+    nr_add_field(nrc_Header_m1, 19, nrc_String);
+    nr_add_field(nrc_Header_m1, 20, nrc_String);
     /* line 19 */
     nrc_Headers_m1 = nr_subclass("Headers", nrc_Array);
     nr_class_of_elements(nrc_Headers_m1, nrc_Header_m1);
     /* line 21 */
     nrc_Request_m1 = nr_subclass("Request", nrc_Object);
-    nr_add_field(nrc_Request_m1, 18, nrc_String);
-    nr_add_field(nrc_Request_m1, 19, nrc_String);
-    nr_add_field(nrc_Request_m1, 20, nrc_String);
-    nr_add_field(nrc_Request_m1, 21, nrc_Headers_m1);
+    nr_add_field(nrc_Request_m1, 21, nrc_String);
+    nr_add_field(nrc_Request_m1, 6, nrc_String);
     nr_add_field(nrc_Request_m1, 22, nrc_String);
-    nr_add_field(nrc_Request_m1, 23, nrc_Bool);
+    nr_add_field(nrc_Request_m1, 23, nrc_Headers_m1);
+    nr_add_field(nrc_Request_m1, 24, nrc_String);
+    nr_add_field(nrc_Request_m1, 25, nrc_Bool);
     /* line 29 */
-    { Value a0 = nr_closure(fn13, 2, 0); nr_define(nrc_Request_m1, 24, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn13, 2, 0); nr_define(nrc_Request_m1, 26, a0); nr_release(a0); }
     /* line 86 */
-    { Value a0 = nr_closure(fn29, 3, 0); nr_define(nrc_String, 38, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn29, 3, 0); nr_define(nrc_String, 40, a0); nr_release(a0); }
     /* line 96 */
     nrc_Reason_m1 = nr_subclass("Reason", nrc_Object);
-    nr_add_field(nrc_Reason_m1, 40, nrc_Int);
-    nr_add_field(nrc_Reason_m1, 5, nrc_String);
+    nr_add_field(nrc_Reason_m1, 42, nrc_Int);
+    nr_add_field(nrc_Reason_m1, 7, nrc_String);
     /* line 99 */
     nrc_Reasons_m1 = nr_subclass("Reasons", nrc_Array);
     nr_class_of_elements(nrc_Reasons_m1, nrc_Reason_m1);
     /* line 101 */
-    { Value a0 = nr_closure(fn31, 3, 0); nr_define(nrc_Reasons_m1, 41, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn31, 3, 0); nr_define(nrc_Reasons_m1, 43, a0); nr_release(a0); }
     /* line 108 */
     { Value a0 = nr_new_instance(nrc_Reasons_m1); nr_let(&v_reasons, a0, "reasons"); nr_release(a0); }
     /* line 109 */
-    { Value a0 = nr_int(200LL); Value a1 = nr_lit(&nr_lit9); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(201LL); Value a1 = nr_lit(&nr_lit10); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(204LL); Value a1 = nr_lit(&nr_lit11); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(303LL); Value a1 = nr_lit(&nr_lit12); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(400LL); Value a1 = nr_lit(&nr_lit13); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(404LL); Value a1 = nr_lit(&nr_lit14); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(405LL); Value a1 = nr_lit(&nr_lit15); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(500LL); Value a1 = nr_lit(&nr_lit16); Value args[] = {a0, a1}; nr_send(&v_reasons, 41, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(200LL); Value a1 = nr_lit(&nr_lit9); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(201LL); Value a1 = nr_lit(&nr_lit10); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(204LL); Value a1 = nr_lit(&nr_lit11); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(303LL); Value a1 = nr_lit(&nr_lit12); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(400LL); Value a1 = nr_lit(&nr_lit13); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(404LL); Value a1 = nr_lit(&nr_lit14); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(405LL); Value a1 = nr_lit(&nr_lit15); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(500LL); Value a1 = nr_lit(&nr_lit16); Value args[] = {a0, a1}; nr_send(&v_reasons, 43, 2, args); nr_release(a0); nr_release(a1); }
     /* line 119 */
     nrc_Response_m1 = nr_subclass("Response", nrc_Object);
-    nr_add_field(nrc_Response_m1, 44, nrc_Int);
-    nr_add_field(nrc_Response_m1, 45, nrc_String);
-    nr_add_field(nrc_Response_m1, 21, nrc_Headers_m1);
-    nr_add_field(nrc_Response_m1, 22, nrc_String);
+    nr_add_field(nrc_Response_m1, 46, nrc_Int);
+    nr_add_field(nrc_Response_m1, 47, nrc_String);
+    nr_add_field(nrc_Response_m1, 23, nrc_Headers_m1);
+    nr_add_field(nrc_Response_m1, 24, nrc_String);
     /* line 125 */
-    { Value a0 = nr_closure(fn32, 3, 0); nr_define(nrc_Response_m1, 33, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn32, 3, 0); nr_define(nrc_Response_m1, 35, a0); nr_release(a0); }
     /* line 132 */
-    { Value a0 = nr_closure(fn33, 2, 1, v_reasons); nr_define(nrc_Response_m1, 47, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn33, 2, 1, v_reasons); nr_define(nrc_Response_m1, 49, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_assign(&nr_exports1[0], v_Strings_m1);
@@ -4569,45 +4581,45 @@ static void fn38(Value *recv, Value *args, Env *env) {
     Value v_agent = nr_nil();
     nr_guard((*recv), nrc_Response_m1, "response");
     nr_guard(v_request, nrc_Request_m1, "request");
-    NrSlot slots[] = {{46, recv}, {37, &v_request}, {59, &v_agent}}; int nslots = 3;
-    /* line 13 */
+    NrSlot slots[] = {{48, recv}, {39, &v_request}, {61, &v_agent}}; int nslots = 3;
+    /* line 12 */
     if (nr_test_cmp(4, nr_path1(slots, nslots, v_request, path39, nr_nil()), nr_lit(&nr_lit25))) {
-    /* line 14 */
+    /* line 13 */
     { Value a0 = nr_lit(&nr_lit26); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     } else {
-    /* line 16 */
+    /* line 15 */
     if (nr_test_cmp(4, nr_path1(slots, nslots, v_request, path42, nr_nil()), nr_lit(&nr_lit27))) {
-    /* line 17 */
+    /* line 16 */
     if (nr_test_cmp(4, nr_path1(slots, nslots, v_request, path44, nr_nil()), nr_lit(&nr_lit28))) {
-    /* line 18 */
+    /* line 17 */
     { Value a0 = nr_retain(v_request.as.r->f[4]); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     } else {
-    /* line 20 */
+    /* line 19 */
     { Value *pe = recv; pe = nr_field_ref(pe, 0);
     (*pe) = nr_int(405LL);
     }
-    /* line 21 */
+    /* line 20 */
     { Value a0 = nr_lit(&nr_lit29); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     }
     } else {
-    /* line 24 */
+    /* line 23 */
     if (nr_test_cmp(4, nr_path1(slots, nslots, v_request, path48, nr_nil()), nr_lit(&nr_lit30))) {
-    /* line 25 */
+    /* line 24 */
     { Value a0 = nr_new_instance(nrc_String); nr_let(&v_agent, a0, "agent"); nr_release(a0); }
-    /* line 26 */
+    /* line 25 */
     { Value a0 = nr_lit(&nr_lit31); nr_b_appendString(&v_agent, a0); nr_release(a0); }
+    /* line 26 */
+    { Value a0 = nr_retain(v_request); Value a1 = nr_lit(&nr_lit32); Value args[] = {a0, a1}; nr_send(&v_agent, 40, 2, args); nr_release(a0); nr_release(a1); }
     /* line 27 */
-    { Value a0 = nr_retain(v_request); Value a1 = nr_lit(&nr_lit32); Value args[] = {a0, a1}; nr_send(&v_agent, 38, 2, args); nr_release(a0); nr_release(a1); }
-    /* line 28 */
     { Value a0 = nr_lit(&nr_lit33); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_agent); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit34); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     } else {
-    /* line 30 */
+    /* line 29 */
     { Value *pe = recv; pe = nr_field_ref(pe, 0);
     (*pe) = nr_int(404LL);
     }
-    /* line 31 */
+    /* line 30 */
     { Value a0 = nr_lit(&nr_lit35); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_request.as.r->f[1]); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit34); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
@@ -4630,26 +4642,26 @@ static void fn53(Value *recv, Value *args, Env *env) {
     Value v_request = nr_nil();
     Value v_response = nr_nil();
     nr_guard(v_sender, nrc_Address, "sender");
-    /* line 41 */
+    /* line 40 */
     nr_let_new(&v_request, nrc_Request_m1, "request");
+    /* line 41 */
+    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_request, 26, 1, args); nr_release(a0); }
     /* line 42 */
-    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_request, 24, 1, args); nr_release(a0); }
-    /* line 43 */
     nr_let_new(&v_response, nrc_Response_m1, "response");
-    /* line 44 */
+    /* line 43 */
     if (v_request.as.r->f[5].as.i == nr_bool(1).as.i) {
-    /* line 45 */
-    { Value a0 = nr_retain(v_request); Value args[] = {a0}; nr_send(&v_response, 58, 1, args); nr_release(a0); }
+    /* line 44 */
+    { Value a0 = nr_retain(v_request); Value args[] = {a0}; nr_send(&v_response, 60, 1, args); nr_release(a0); }
     } else {
-    /* line 47 */
+    /* line 46 */
     { Value *pe = &v_response; pe = nr_field_ref(pe, 0);
     (*pe) = nr_int(400LL);
     }
-    /* line 48 */
+    /* line 47 */
     { Value a0 = nr_lit(&nr_lit36); Value *pe = &v_response; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     }
-    /* line 50 */
-    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_response, 47, 1, args); nr_release(a0); }
+    /* line 49 */
+    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; nr_send(&v_response, 49, 1, args); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
@@ -4668,13 +4680,13 @@ static void fn51(Value *recv, Value *args, Env *env) {
     Value v_session = nr_nil();
     nr_guard((*recv), nrc_Int, "s");
     nr_guard(v_sender, nrc_Address, "sender");
-    /* line 38 */
+    /* line 37 */
     if (nr_test_is(nr_retain(v_connection), nrc_Address)) {
-    /* line 39 */
+    /* line 38 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
-    /* line 40 */
+    /* line 39 */
     { Value a0 = nr_retain(v_connection); Value a1 = nr_closure(fn53, 3, 0); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 52 */
+    /* line 51 */
     { Value a0 = nr_retain(v_session); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
     goto nr_exit;
@@ -4691,26 +4703,27 @@ static void nr_main(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
-    Value v_Items = nr_nil();
     Value v_server = nr_nil();
     Value v_listen = nr_nil();
     nr_module0();
     nr_module1();
     /* line 7 */
-    /* line 9 */
-    nrc_Items = nr_subclass("Items", nrc_Array);
-    nr_class_of_elements(nrc_Items, nrc_Object);
-    /* line 12 */
-    { Value a0 = nr_closure(fn38, 2, 0); nr_define(nrc_Response_m1, 58, a0); nr_release(a0); }
-    /* line 36 */
+    /* line 11 */
+    { Value a0 = nr_closure(fn38, 2, 0); nr_define(nrc_Response_m1, 60, a0); nr_release(a0); }
+    /* line 35 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_server, a0, "server"); nr_release(a0); }
-    /* line 37 */
+    /* line 36 */
     { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn51, 3, 0); nr_b_actor(&v_server, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 55 */
+    nr_let_new(&v_listen, nrc_Listen, "listen");
     /* line 56 */
-    { Value a0 = nr_new_instance(nrc_Items); nr_let(&v_listen, a0, "listen"); nr_release(a0); }
+    { Value *pe = &v_listen; pe = nr_field_ref(pe, 0);
+    (*pe) = nr_int(8082LL);
+    }
     /* line 57 */
-    { Value a0 = nr_int(8082LL); nr_b_push(&v_listen, a0); nr_release(a0); }
-    { Value a0 = nr_retain(v_server); nr_b_push(&v_listen, a0); nr_release(a0); }
+    { Value *pe = &v_listen; pe = nr_field_ref(pe, 1);
+    (*pe) = v_server;
+    }
     /* line 58 */
     { Value a0 = nr_retain(v_network); Value a1 = nr_retain(v_listen); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 59 */
@@ -4722,7 +4735,6 @@ nr_exit: ;
     nr_release(v_console);
     nr_release(v_network);
     nr_release(v_files);
-    nr_release(v_Items);
     nr_release(v_server);
     nr_release(v_listen);
 }

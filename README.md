@@ -151,6 +151,8 @@ frame receive reply         # suspends this frame until a message arrives
 
 Every actor runs as a coroutine with its own stack, so a handler may `receive` too. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and a busy actor gets one message per turn. See `examples/tasks.noreturn`.
 
+When a frame ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
+
 `console` is the address of an actor that prints every message it gets:
 
 ```

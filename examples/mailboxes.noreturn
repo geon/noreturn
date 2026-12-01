@@ -1,0 +1,41 @@
+# mailboxes.noreturn: a finished frame's mailbox is reused, and old addresses
+# of it reach nothing.
+
+# keeper remembers who sent it 0. On any other message it answers twice: to
+# the frame it remembered, and to the sender.
+let keeper Address
+keeper actor console [ saved msg sender |
+    frame ifElse [ answer f | answer == f.msg 0 ]
+        [ saved := sender ]
+        [
+            frame send saved "stale: sent to a finished frame"
+            frame send sender "fresh"
+        ]
+]
+
+Int define register [ n | frame send keeper 0 ]    # this frame ends right after
+
+Int define ask [ n |
+    frame send keeper 1         # this frame's mailbox reuses register's slot
+    frame receive reply
+    frame send console reply
+]
+
+let n 0
+n register
+n ask                           # must print "fresh" only
+
+# 100000 frames that each get a mailbox: their slots are reused, so the table stays small.
+let counter Address
+counter actor 0 [ total amount sender | total add amount ]
+Int define tick [ n | frame send counter 1 ]
+let k 0
+frame while [ answer f | answer < f.k 100000 ] [
+    k tick
+    k add 1
+]
+let probe Address
+probe actor 0 [ s msg sender | ]
+let line Text
+line append "after 100000 frames, a new actor is " append probe
+frame send console line

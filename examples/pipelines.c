@@ -3900,7 +3900,6 @@ static void fn3(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_n);
 }
 
 static void fn4(Value *recv, Value *args, Env *env) {
@@ -3914,7 +3913,6 @@ static void fn4(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_x);
 }
 
 static void fn5(Value *recv, Value *args, Env *env) {
@@ -3934,7 +3932,6 @@ static void fn5(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_b);
 }
 
 static void fn6(Value *recv, Value *args, Env *env) {
@@ -3962,16 +3959,15 @@ static void fn7(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_a);
 }
 
 static void fn8(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_items = nr_retain(args[0]);
-    Value v_index = nr_int(0);
-    Value v_more = nr_bool(0);
-    Value v_later = nr_bool(0);
+    Value v_index = nr_int(0); (void)v_index;
+    Value v_more = nr_bool(0); (void)v_more;
+    Value v_later = nr_bool(0); (void)v_later;
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_items, nrc_Array, "items");
     /* line 27 */
@@ -4007,9 +4003,6 @@ static void fn8(Value *recv, Value *args, Env *env) {
 nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_items);
-    nr_release(v_index);
-    nr_release(v_more);
-    nr_release(v_later);
 }
 
 static void nr_module0(void) {
@@ -4017,6 +4010,7 @@ static void nr_module0(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
+    (void)v_console; (void)v_network; (void)v_files;
     /* line 8 */
     /* line 10 */
     { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
@@ -4037,9 +4031,6 @@ static void nr_module0(void) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_console);
-    nr_release(v_network);
-    nr_release(v_files);
 }
 
 static void fn9(Value *recv, Value *args, Env *env) {
@@ -4054,7 +4045,6 @@ static void fn9(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_i);
 }
 
 static void fn10(Value *recv, Value *args, Env *env) {
@@ -4068,7 +4058,6 @@ static void fn10(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_s);
 }
 
 static void fn11(Value *recv, Value *args, Env *env) {
@@ -4084,8 +4073,6 @@ static void fn11(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_n);
-    nr_release(v_limit);
 }
 
 static void fn12(Value *recv, Value *args, Env *env) {
@@ -4110,14 +4097,13 @@ static void fn13(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_s);
 }
 
 static void fn14(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_s = nr_retain(args[0]);
-    Value v_larger = nr_bool(0);
+    Value v_larger = nr_bool(0); (void)v_larger;
     nr_guard((*recv), nrc_Int, "m");
     nr_guard(v_s, nrc_Int, "s");
     /* line 38 */
@@ -4131,8 +4117,6 @@ static void fn14(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_s);
-    nr_release(v_larger);
 }
 
 static void fn15(Value *recv, Value *args, Env *env) {
@@ -4147,14 +4131,13 @@ static void fn15(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_s);
 }
 
 static void fn16(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_label = nr_retain(args[0]);
-    Value v_notFirst = nr_bool(0);
+    Value v_notFirst = nr_bool(0); (void)v_notFirst;
     nr_guard((*recv), nrc_String, "out");
     nr_guard(v_label, nrc_String, "label");
     /* line 51 */
@@ -4171,7 +4154,6 @@ static void fn16(Value *recv, Value *args, Env *env) {
 nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_label);
-    nr_release(v_notFirst);
 }
 
 static void fn17(Value *recv, Value *args, Env *env) {
@@ -4194,7 +4176,6 @@ static void fn17(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_i);
 }
 
 static void fn18(Value *recv, Value *args, Env *env) {
@@ -4249,7 +4230,6 @@ static void fn21(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_s);
 }
 
 static void fn22(Value *recv, Value *args, Env *env) {
@@ -4263,7 +4243,6 @@ static void fn22(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_s);
 }
 
 static void fn23(Value *recv, Value *args, Env *env) {
@@ -4277,7 +4256,6 @@ static void fn23(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_i);
 }
 
 static void fn24(Value *recv, Value *args, Env *env) {
@@ -4291,7 +4269,6 @@ static void fn24(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_i);
 }
 
 static void fn25(Value *recv, Value *args, Env *env) {
@@ -4305,7 +4282,6 @@ static void fn25(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_i);
 }
 
 static void fn26(Value *recv, Value *args, Env *env) {
@@ -4319,14 +4295,13 @@ static void fn26(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_i);
 }
 
 static void fn27(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_retain(env->v[0]);
-    Value v_line = nr_nil();
+    Value v_line = nr_nil(); (void)v_line;
     nr_guard((*recv), nrc_Int, "i");
     nr_guard(v_console, nrc_Address, "console");
     /* line 100 */
@@ -4339,7 +4314,6 @@ static void fn27(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_console);
     nr_release(v_line);
 }
 
@@ -4348,32 +4322,33 @@ static void nr_main(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
-    Value v_Ints = nr_nil();
-    Value v_Strings = nr_nil();
-    Value v_Point = nr_nil();
-    Value v_Points = nr_nil();
-    Value v_ten = nr_nil();
-    Value v_squares = nr_nil();
-    Value v_line = nr_nil();
-    Value v_limit = nr_int(0);
-    Value v_small = nr_nil();
-    Value v_sum = nr_int(0);
-    Value v_largest = nr_int(0);
-    Value v_labels = nr_nil();
-    Value v_joined = nr_nil();
-    Value v_diagonal = nr_nil();
-    Value v_ys = nr_nil();
-    Value v_firstBig = nr_int(0);
-    Value v_missing = nr_int(0);
-    Value v_odds = nr_nil();
-    Value v_countdown = nr_nil();
-    Value v_oddList = nr_nil();
-    Value v_downList = nr_nil();
-    Value v_teens = nr_nil();
-    Value v_count = nr_int(0);
-    Value v_nothing = nr_nil();
-    Value v_none = nr_nil();
-    Value v_three = nr_nil();
+    (void)v_console; (void)v_network; (void)v_files;
+    Value v_Ints = nr_nil(); (void)v_Ints;
+    Value v_Strings = nr_nil(); (void)v_Strings;
+    Value v_Point = nr_nil(); (void)v_Point;
+    Value v_Points = nr_nil(); (void)v_Points;
+    Value v_ten = nr_nil(); (void)v_ten;
+    Value v_squares = nr_nil(); (void)v_squares;
+    Value v_line = nr_nil(); (void)v_line;
+    Value v_limit = nr_int(0); (void)v_limit;
+    Value v_small = nr_nil(); (void)v_small;
+    Value v_sum = nr_int(0); (void)v_sum;
+    Value v_largest = nr_int(0); (void)v_largest;
+    Value v_labels = nr_nil(); (void)v_labels;
+    Value v_joined = nr_nil(); (void)v_joined;
+    Value v_diagonal = nr_nil(); (void)v_diagonal;
+    Value v_ys = nr_nil(); (void)v_ys;
+    Value v_firstBig = nr_int(0); (void)v_firstBig;
+    Value v_missing = nr_int(0); (void)v_missing;
+    Value v_odds = nr_nil(); (void)v_odds;
+    Value v_countdown = nr_nil(); (void)v_countdown;
+    Value v_oddList = nr_nil(); (void)v_oddList;
+    Value v_downList = nr_nil(); (void)v_downList;
+    Value v_teens = nr_nil(); (void)v_teens;
+    Value v_count = nr_int(0); (void)v_count;
+    Value v_nothing = nr_nil(); (void)v_nothing;
+    Value v_none = nr_nil(); (void)v_none;
+    Value v_three = nr_nil(); (void)v_three;
     nr_module0();
     /* line 11 */
     nrc_Ints = nr_subclass("Ints", nrc_Array);
@@ -4620,9 +4595,6 @@ static void nr_main(void) {
 nr_exit: ;
     nr_finish();
     nr_frame_exit(my_addr);
-    nr_release(v_console);
-    nr_release(v_network);
-    nr_release(v_files);
     nr_release(v_Ints);
     nr_release(v_Strings);
     nr_release(v_Point);
@@ -4630,22 +4602,16 @@ nr_exit: ;
     nr_release(v_ten);
     nr_release(v_squares);
     nr_release(v_line);
-    nr_release(v_limit);
     nr_release(v_small);
-    nr_release(v_sum);
-    nr_release(v_largest);
     nr_release(v_labels);
     nr_release(v_joined);
     nr_release(v_diagonal);
     nr_release(v_ys);
-    nr_release(v_firstBig);
-    nr_release(v_missing);
     nr_release(v_odds);
     nr_release(v_countdown);
     nr_release(v_oddList);
     nr_release(v_downList);
     nr_release(v_teens);
-    nr_release(v_count);
     nr_release(v_nothing);
     nr_release(v_none);
     nr_release(v_three);

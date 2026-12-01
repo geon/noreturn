@@ -880,7 +880,8 @@ class Frame:
     def closure(self, a):
         """A block with parameters: (C expression creating it, its Frame)."""
         params, stmts = a.val
-        child = Frame(self.comp, params, stmts, self, self.comp.checker.scope_for(a))
+        scope = self.comp.checker.scope_for(a, self.scope) if self.scope else None
+        child = Frame(self.comp, params, stmts, self, scope)
         child.generate()
         caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
         return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})", child
@@ -915,6 +916,10 @@ class Frame:
         if s.let and kind == "class":
             name, parent = s.let
             self.emit(f"nrc_{name} = nr_subclass({c_string(self.comp.display.get(name, name))}, nrc_{parent.val});")
+            # Methods defined before this class was: their versions for it.
+            self.comp.created.add(name)
+            for ident, closure in self.comp.pending.pop(name, []):
+                self.emit(f"nr_define(nrc_{name}, {ident}, {closure});")
         elif s.let:
             name, value = s.let
             f = self.fast(value)
@@ -958,8 +963,7 @@ class Frame:
                     fexpr = "NULL" if classes.is_param(s.target[1], fcls) else f"nrc_{fcls}"
                     self.emit(f"nr_add_field({cls}, {ident}, {fexpr});")
                     continue
-                ident = self.comp.intern(m.args[0].val)
-                self.emit(f"{{ Value a0 = {self.arg_expr(m.args[1])}; nr_define({cls}, {ident}, a0); nr_release(a0); }}")
+                self.gen_define(m)
         elif kind == "var":
             target = self.ptr(s.target[1], s.line)
             for m in s.msgs:
@@ -998,6 +1002,36 @@ class Frame:
             return None
         return {"Int": "appendDecimal", "Float": "appendFloat", "String": "appendString"}.get(t)
 
+    def method_version(self, name, cls):
+        """The static closure holding a method's version for cls, if cls is known and
+        the method is defined only once, so the version can't change."""
+        classes = self.comp.checker.classes
+        if not cls or cls == "Object" or not isinstance(cls, str):
+            return None
+        block = classes.find_method(cls, name)
+        if block is None or name in self.comp.redefined:
+            return None
+        return self.comp.method_globals.get((id(block), cls))
+
+    def gen_define(self, m):
+        """Class define name [ ... ]: the method compiled once per class it was checked
+        for, each version registered on its class. A class created later gets its
+        version when it is created."""
+        block = m.args[1]
+        ident = self.comp.intern(m.args[0].val)
+        params, stmts = block.val
+        for cls, scope in self.comp.checker.method_instances[id(block)]:
+            child = Frame(self.comp, params, stmts, self, scope)
+            child.generate()
+            caps = "".join(f", {self.val(c, block.line)}" for c in child.captures)
+            closure = self.comp.method_globals[(id(block), cls)]
+            self.emit(f"{{ Value a0 = nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps});"
+                      f" nr_assign(&{closure}, a0); nr_release(a0); }}")
+            if cls in self.comp.created:
+                self.emit(f"nr_define(nrc_{cls}, {ident}, {closure});")
+            else:
+                self.comp.pending.setdefault(cls, []).append((ident, closure))
+
     def gen_send(self, target, m, ttype=None, ref=None):
         """Send m to the Value *target. ref, if given, declares target: it runs
         after the arguments are evaluated, just before the call."""
@@ -1021,7 +1055,14 @@ class Frame:
             call = f"nr_b_{cname}({', '.join([target] + temps)});"
         else:
             arr = f"Value args[] = {{{', '.join(temps)}}}; " if temps else ""
-            call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {'args' if temps else 'NULL'});"
+            args = "args" if temps else "NULL"
+            call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {args});"
+            direct = self.method_version(m.name, ttype)
+            if direct:
+                # The receiver's class is known, so is the method's version for it: call it,
+                # unless its define hasn't run yet.
+                call = (f"{arr}if ({direct}.tag == T_BLOCK) {direct}.as.f.fn({target}, {args}, {direct}.as.f.env);"
+                        f" else nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {args});")
         rel = " ".join(f"nr_release({t});" for t in temps)
         self.emit(" ".join(p for p in ["{", decls, ref, call, rel, "}"] if p))
 
@@ -1033,7 +1074,7 @@ class Frame:
         block = m.args[-1]
         if target == "pe" or block.kind != "block" or block.val[0] is None:
             return False  # a path receiver: its pointer must not outlive the source's copy
-        if self.comp.checker.scope_for(block) is None:
+        if not self.scope or self.comp.checker.scope_for(block, self.scope) is None:
             return False
         source = m.args[0] if m.name in ("collect", "fold") else None
         stype = self.static_type(source) if source else ttype
@@ -1215,13 +1256,14 @@ class Frame:
             out.append("    Value v_console = nr_address(NR_CONSOLE_ADDR);")
             out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
             out.append("    Value v_files = nr_address(NR_FILES_ADDR);")
+            out.append("    (void)v_console; (void)v_network; (void)v_files;")
             owned += list(WELL_KNOWN)
         for name in self.locals:
             if name in self.ranges:
                 out.append(f"    int64_t r_{name}_from = 0, r_{name}_until = 0, r_{name}_step = 1;")
                 continue
             init = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
-            out.append(f"    Value v_{name} = {init};")
+            out.append(f"    Value v_{name} = {init}; (void)v_{name};")
             owned.append(name)
         if self.is_main:
             for k in range(self.comp.entry):  # the modules, dependencies first
@@ -1247,7 +1289,8 @@ class Frame:
                 out.append(f"    nr_assign(&nr_exports{self.module}[{k}], v_{name});")
         out.append("    nr_frame_exit(my_addr);")
         for name in owned:
-            out.append(f"    nr_release(v_{name});")
+            if self.stype(name) not in SCALARS:  # a proven number or Bool holds nothing to free
+                out.append(f"    nr_release(v_{name});")
         out.append("}")
         self.comp.functions.append((self.fn, self.top, out))
 
@@ -1379,11 +1422,28 @@ class Compiler:
         self.arity = dict(BUILTINS)
         self.param_names = set()
         self.entry = None
+        self.created = set(BUILTIN_CLASSES)  # classes whose creation has been generated
+        self.pending = {}  # class -> [(method name id, closure)] to register when it is created
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False)
         self.load(path or "main.noreturn", [], None, src)
         self.entry = len(self.modules) - 1
         import noreturn_types
         self.checker = noreturn_types.check(self.modules)
+        # A static closure for each version of each method, named before any code is
+        # generated, so a call can name the version it runs.
+        self.method_globals = {}
+        defined = {}
+        for module in self.modules:
+            for s in module.stmts:
+                for msg in s.msgs if s.target[0] == "class" else []:
+                    if msg.name == "define":
+                        key = (s.target[1], msg.args[0].val)
+                        defined[key] = defined.get(key, 0) + 1
+                        for cls, _ in self.checker.method_instances.get(id(msg.args[1]), []):
+                            name = self.new_name("nr_method")
+                            self.method_globals[(id(msg.args[1]), cls)] = name
+                            self.globals.append(f"static Value {name};")
+        self.redefined = {name for (_, name), count in defined.items() if count > 1}
         # Classes whose format block the program replaced: append dispatches for them.
         ours = {id(m.args[0]) for s in self.modules[0].stmts for m in s.msgs if m.name == "format"}
         self.custom_formats = {c for c, block in self.checker.classes.formats if id(block) not in ours}

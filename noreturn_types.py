@@ -250,15 +250,20 @@ class Checker:
                             self.block_module[id(msg.args[-1])] = k
         self.checked_methods = set()  # (method name, receiver class): bodies already checked
         self.checked_blocks = set()
-        self.block_scopes = {}  # id of a block Arg with parameters -> every scope it was checked in
+        # (id of a block Arg, id of the scope it is written in) -> every scope it was
+        # checked in. A block inside a method is checked once per class the method is.
+        self.block_scopes = {}
+        # id of a method's block -> [(class, scope)]: the method is compiled once per class.
+        self.method_instances = {}
         # How many frame while / frame for bodies, written in place, enclose the
         # statement being checked: where frame stop may go.
         self.loops = 0
 
-    def scope_for(self, block):
-        """The scope a block with parameters was checked in, if there is exactly one.
-        The code generator compiles such a block with static types."""
-        scopes = self.block_scopes.get(id(block), [])
+    def scope_for(self, block, creator):
+        """The scope a block with parameters was checked in, written in the scope
+        creator, if there is exactly one. The code generator compiles such a block
+        with static types."""
+        scopes = self.block_scopes.get((id(block), id(creator)), [])
         return scopes[0] if len(scopes) == 1 else None
 
     # -- compatibility
@@ -304,7 +309,7 @@ class Checker:
         for cls, block in self.classes.formats:
             scope = Scope(self.home(block))
             scope.vars.update(zip(block.val[0], ["String", cls]))
-            self.block_scopes.setdefault(id(block), []).append(scope)
+            self.block_scopes.setdefault((id(block), id(self.home(block))), []).append(scope)
             self.check_stmts(block.val[1], scope)
 
     def check_stmts(self, stmts, scope):
@@ -447,13 +452,13 @@ class Checker:
         for p, declared, given in zip(params, arg.param_classes or [], param_types):
             if declared and declared != name_of(given):
                 raise CompileError(line, f"{what}: {p} is declared {declared}, but here it is {name_of(given)}")
-        key = (id(arg), tuple(map(name_of, param_types)))
+        key = (id(arg), id(creator), tuple(map(name_of, param_types)))
         if key in self.checked_blocks:
             return
         self.checked_blocks.add(key)
         scope = Scope(creator)
         scope.vars.update(zip(params, param_types))
-        self.block_scopes.setdefault(id(arg), []).append(scope)
+        self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
         loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
         self.check_stmts(stmts, scope)
         self.loops = loops
@@ -476,7 +481,7 @@ class Checker:
         self.checked_methods.add(key)
         scope = Scope(self.home(block))
         scope.vars.update(zip(params, [cls] + declared))
-        self.block_scopes.setdefault(id(block), []).append(scope)
+        self.method_instances.setdefault(id(block), []).append((cls, scope))
         loops, self.loops = self.loops, 0
         self.check_stmts(stmts, scope)
         self.loops = loops

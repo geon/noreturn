@@ -3811,6 +3811,8 @@ static NrClass *nrc_Pile;
 static NrClass *nrc_Piles;
 static NrClass *nrc_Towers;
 static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "r", "n", "x", "b", "t", "a", "items", "index", "more", "later", "console", "network", "files", "piles", "moves", "valid", "moveTopDisk", "to", "top", "disk", "below", "occupied", "tooBig", "moveDisks", "disks", "single", "other", "fewer", "Pile", "Piles", "Towers", "iterations", "allCorrect", "run", "wrong", "line"};
+static Value nr_method1;
+static Value nr_method2;
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
@@ -3819,8 +3821,6 @@ static Str nr_lit4 = {1, 2, 2, (char *)", "};
 static Str nr_lit5 = {1, 1, 1, (char *)"]"};
 static Str nr_lit6 = {1, 8, 8, (char *)"Towers: "};
 static Str nr_lit7 = {1, 34, 34, (char *)" runs, all made 8191 valid moves: "};
-static void fn1(Value *recv, Value *args, Env *env);
-static void fn2(Value *recv, Value *args, Env *env);
 static void fn3(Value *recv, Value *args, Env *env);
 static void fn4(Value *recv, Value *args, Env *env);
 static void fn5(Value *recv, Value *args, Env *env);
@@ -3829,8 +3829,10 @@ static void fn7(Value *recv, Value *args, Env *env);
 static void fn8(Value *recv, Value *args, Env *env);
 static void fn9(Value *recv, Value *args, Env *env);
 static void fn10(Value *recv, Value *args, Env *env);
+static void fn11(Value *recv, Value *args, Env *env);
+static void fn12(Value *recv, Value *args, Env *env);
 
-static void fn1(Value *recv, Value *args, Env *env) {
+static void fn3(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_r = nr_retain(args[0]);
@@ -3844,7 +3846,7 @@ nr_exit: ;
     nr_release(v_r);
 }
 
-static void fn2(Value *recv, Value *args, Env *env) {
+static void fn4(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_n = nr_retain(args[0]);
@@ -3858,7 +3860,7 @@ nr_exit: ;
     nr_release(v_n);
 }
 
-static void fn3(Value *recv, Value *args, Env *env) {
+static void fn5(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_n = nr_retain(args[0]);
@@ -3869,10 +3871,9 @@ static void fn3(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_n);
 }
 
-static void fn4(Value *recv, Value *args, Env *env) {
+static void fn6(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_x = nr_retain(args[0]);
@@ -3883,10 +3884,9 @@ static void fn4(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_x);
 }
 
-static void fn5(Value *recv, Value *args, Env *env) {
+static void fn7(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_b = nr_retain(args[0]);
@@ -3903,10 +3903,9 @@ static void fn5(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_b);
 }
 
-static void fn6(Value *recv, Value *args, Env *env) {
+static void fn8(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_t = nr_retain(args[0]);
@@ -3920,7 +3919,7 @@ nr_exit: ;
     nr_release(v_t);
 }
 
-static void fn7(Value *recv, Value *args, Env *env) {
+static void fn9(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_a = nr_retain(args[0]);
@@ -3931,16 +3930,15 @@ static void fn7(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_a);
 }
 
-static void fn8(Value *recv, Value *args, Env *env) {
+static void fn10(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_items = nr_retain(args[0]);
-    Value v_index = nr_int(0);
-    Value v_more = nr_bool(0);
-    Value v_later = nr_bool(0);
+    Value v_index = nr_int(0); (void)v_index;
+    Value v_more = nr_bool(0); (void)v_more;
+    Value v_later = nr_bool(0); (void)v_later;
     nr_guard((*recv), nrc_String, "text");
     nr_guard(v_items, nrc_Array, "items");
     /* line 27 */
@@ -3976,9 +3974,6 @@ static void fn8(Value *recv, Value *args, Env *env) {
 nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_items);
-    nr_release(v_index);
-    nr_release(v_more);
-    nr_release(v_later);
 }
 
 static void nr_module0(void) {
@@ -3986,41 +3981,39 @@ static void nr_module0(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
+    (void)v_console; (void)v_network; (void)v_files;
     /* line 8 */
     /* line 10 */
-    { Value a0 = nr_closure(fn1, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
     /* line 12 */
-    { Value a0 = nr_closure(fn2, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
     /* line 14 */
-    { Value a0 = nr_closure(fn3, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
     /* line 16 */
-    { Value a0 = nr_closure(fn4, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn6, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
     /* line 18 */
-    { Value a0 = nr_closure(fn5, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn7, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
     /* line 22 */
-    { Value a0 = nr_closure(fn6, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
     /* line 24 */
-    { Value a0 = nr_closure(fn7, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
     /* line 26 */
-    { Value a0 = nr_closure(fn8, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_console);
-    nr_release(v_network);
-    nr_release(v_files);
 }
 
-static void fn9(Value *recv, Value *args, Env *env) {
+static void fn11(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_from = nr_retain(args[0]);
     Value v_to = nr_retain(args[1]);
-    Value v_top = nr_int(0);
-    Value v_disk = nr_int(0);
-    Value v_below = nr_int(0);
-    Value v_occupied = nr_bool(0);
-    Value v_tooBig = nr_bool(0);
+    Value v_top = nr_int(0); (void)v_top;
+    Value v_disk = nr_int(0); (void)v_disk;
+    Value v_below = nr_int(0); (void)v_below;
+    Value v_occupied = nr_bool(0); (void)v_occupied;
+    Value v_tooBig = nr_bool(0); (void)v_tooBig;
     nr_guard((*recv), nrc_Towers, "t");
     nr_guard(v_from, nrc_Int, "from");
     nr_guard(v_to, nrc_Int, "to");
@@ -4061,24 +4054,17 @@ static void fn9(Value *recv, Value *args, Env *env) {
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_from);
-    nr_release(v_to);
-    nr_release(v_top);
-    nr_release(v_disk);
-    nr_release(v_below);
-    nr_release(v_occupied);
-    nr_release(v_tooBig);
 }
 
-static void fn10(Value *recv, Value *args, Env *env) {
+static void fn12(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_disks = nr_retain(args[0]);
     Value v_from = nr_retain(args[1]);
     Value v_to = nr_retain(args[2]);
-    Value v_single = nr_bool(0);
-    Value v_other = nr_int(0);
-    Value v_fewer = nr_int(0);
+    Value v_single = nr_bool(0); (void)v_single;
+    Value v_other = nr_int(0); (void)v_other;
+    Value v_fewer = nr_int(0); (void)v_fewer;
     nr_guard((*recv), nrc_Towers, "t");
     nr_guard(v_disks, nrc_Int, "disks");
     nr_guard(v_from, nrc_Int, "from");
@@ -4089,7 +4075,7 @@ static void fn10(Value *recv, Value *args, Env *env) {
     /* line 30 */
     if (v_single.as.i) {
     /* line 30 */
-    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 24, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(recv, args, nr_method1.as.f.env); else nr_send(recv, 24, 2, args); nr_release(a0); nr_release(a1); }
     } else {
     /* line 31 */
     v_other = nr_int(3LL);
@@ -4100,21 +4086,15 @@ static void fn10(Value *recv, Value *args, Env *env) {
     v_fewer = v_disks;
     v_fewer.as.i -= nr_int(1LL).as.i;
     /* line 34 */
-    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_from); Value a2 = nr_retain(v_other); Value args[] = {a0, a1, a2}; nr_send(recv, 31, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_from); Value a2 = nr_retain(v_other); Value args[] = {a0, a1, a2}; if (nr_method2.tag == T_BLOCK) nr_method2.as.f.fn(recv, args, nr_method2.as.f.env); else nr_send(recv, 31, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     /* line 35 */
-    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; nr_send(recv, 24, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_from); Value a1 = nr_retain(v_to); Value args[] = {a0, a1}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(recv, args, nr_method1.as.f.env); else nr_send(recv, 24, 2, args); nr_release(a0); nr_release(a1); }
     /* line 36 */
-    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_other); Value a2 = nr_retain(v_to); Value args[] = {a0, a1, a2}; nr_send(recv, 31, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_retain(v_fewer); Value a1 = nr_retain(v_other); Value a2 = nr_retain(v_to); Value args[] = {a0, a1, a2}; if (nr_method2.tag == T_BLOCK) nr_method2.as.f.fn(recv, args, nr_method2.as.f.env); else nr_send(recv, 31, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
-    nr_release(v_disks);
-    nr_release(v_from);
-    nr_release(v_to);
-    nr_release(v_single);
-    nr_release(v_other);
-    nr_release(v_fewer);
 }
 
 static void nr_main(void) {
@@ -4122,18 +4102,19 @@ static void nr_main(void) {
     Value v_console = nr_address(NR_CONSOLE_ADDR);
     Value v_network = nr_address(NR_NETWORK_ADDR);
     Value v_files = nr_address(NR_FILES_ADDR);
-    Value v_Pile = nr_nil();
-    Value v_Piles = nr_nil();
-    Value v_Towers = nr_nil();
-    Value v_iterations = nr_int(0);
+    (void)v_console; (void)v_network; (void)v_files;
+    Value v_Pile = nr_nil(); (void)v_Pile;
+    Value v_Piles = nr_nil(); (void)v_Piles;
+    Value v_Towers = nr_nil(); (void)v_Towers;
+    Value v_iterations = nr_int(0); (void)v_iterations;
     int64_t r_runs_from = 0, r_runs_until = 0, r_runs_step = 1;
     int64_t r_disks_from = 0, r_disks_until = 0, r_disks_step = 1;
-    Value v_allCorrect = nr_bool(0);
-    Value v_run = nr_int(0);
-    Value v_t = nr_nil();
-    Value v_disk = nr_int(0);
-    Value v_wrong = nr_bool(0);
-    Value v_line = nr_nil();
+    Value v_allCorrect = nr_bool(0); (void)v_allCorrect;
+    Value v_run = nr_int(0); (void)v_run;
+    Value v_t = nr_nil(); (void)v_t;
+    Value v_disk = nr_int(0); (void)v_disk;
+    Value v_wrong = nr_bool(0); (void)v_wrong;
+    Value v_line = nr_nil(); (void)v_line;
     nr_module0();
     /* line 7 */
     nrc_Pile = nr_subclass("Pile", nrc_Array);
@@ -4147,9 +4128,11 @@ static void nr_main(void) {
     nr_add_field(nrc_Towers, 22, nrc_Int);
     nr_add_field(nrc_Towers, 23, nrc_Bool);
     /* line 14 */
-    { Value a0 = nr_closure(fn9, 3, 0); nr_define(nrc_Towers, 24, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn11, 3, 0); nr_assign(&nr_method1, a0); nr_release(a0); }
+    nr_define(nrc_Towers, 24, nr_method1);
     /* line 28 */
-    { Value a0 = nr_closure(fn10, 4, 0); nr_define(nrc_Towers, 31, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn12, 4, 0); nr_assign(&nr_method2, a0); nr_release(a0); }
+    nr_define(nrc_Towers, 31, nr_method2);
     /* line 40 */
     v_iterations = nr_int(300LL);
     /* line 41 */
@@ -4186,7 +4169,7 @@ static void nr_main(void) {
     }
       } }
     /* line 49 */
-    { Value a0 = nr_int(13LL); Value a1 = nr_int(0LL); Value a2 = nr_int(1LL); Value args[] = {a0, a1, a2}; nr_send(&v_t, 31, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    { Value a0 = nr_int(13LL); Value a1 = nr_int(0LL); Value a2 = nr_int(1LL); Value args[] = {a0, a1, a2}; if (nr_method2.tag == T_BLOCK) nr_method2.as.f.fn(&v_t, args, nr_method2.as.f.env); else nr_send(&v_t, 31, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
     /* line 50 */
     v_wrong = nr_bool(0);
     v_wrong = nr_bool(v_t.as.r->f[1].as.i != nr_int(8191LL).as.i);
@@ -4214,18 +4197,10 @@ static void nr_main(void) {
 nr_exit: ;
     nr_finish();
     nr_frame_exit(my_addr);
-    nr_release(v_console);
-    nr_release(v_network);
-    nr_release(v_files);
     nr_release(v_Pile);
     nr_release(v_Piles);
     nr_release(v_Towers);
-    nr_release(v_iterations);
-    nr_release(v_allCorrect);
-    nr_release(v_run);
     nr_release(v_t);
-    nr_release(v_disk);
-    nr_release(v_wrong);
     nr_release(v_line);
 }
 

@@ -121,9 +121,14 @@ Each stage ends with every example and test passing and the benchmarks run.
    `is` tests the exact class; `param` and `of` for any class. Update the
    examples and the standard library. Still the old back end, so behaviour can
    be compared.
-2. **The new checker.** Single pass, producing a typed program: every
-   expression's class, and the boxing points. The old back end consumes it,
-   so stage 1's tests keep passing.
+2. **Every function typed.** (Done.) The existing checker already checks in
+   one pass with declared classes; what was missing was compiling a method once
+   per class it is checked for. Each version is registered on its class, and a
+   call whose receiver's class is known calls its version directly. Now no
+   method or block is compiled without static types; only Object is dynamic.
+   Proven Ints, Floats, Bools and Addresses are no longer released on return.
+   Marking the points where values are boxed into Object moves to stage 3,
+   which is the first consumer of it.
 3. **The new back end, without Object or actors.** Int, Float, Bool, Byte,
    records, arrays, methods, blocks, conditions, loops, modules. Sieve, Queens,
    Permute, Towers, Bounce and NBody move to it; compare their speed with C.

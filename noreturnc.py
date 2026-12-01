@@ -14,6 +14,7 @@ See README.md for the language. In short:
 
     import "./lib/geometry" Point as Vec origin classes and values from another file
     import "math"                              a library: from -I dirs, NORETURN_PATH, std/
+    parts split line " "                       Texts: split indexOf slice toLowerCase trim parse
     import "./lib/shapes"                      ./ and ../: relative to this file
 
 prelude.noreturn is compiled ahead of every program: the format blocks of
@@ -65,6 +66,13 @@ BUILTINS = {
     # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
     #   let r Range from 2 until 10 by 2     2, 4, 6, 8
     "from": 1, "until": 1, "by": 1,
+    # Reading Texts (a String works too). Positions count bytes.
+    "split": 2,        # parts split text separator: push the pieces between separators
+    "indexOf": 2,      # position indexOf text needle: where needle first is; unchanged if nowhere
+    "slice": 3,        # part slice text from until: the bytes from up to, not including, until
+    "toLowerCase": 0,  # text toLowerCase: ASCII letters
+    "trim": 0,         # text trim: drop whitespace from both ends
+    "parse": 1,        # n parse text: the Int (or Float) text spells; unchanged if none
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
@@ -119,7 +127,7 @@ class Tok:
         self.indent = indent  # column of the first token on its line
 
 
-ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\"}
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|\d+))*")
 
 
@@ -1049,9 +1057,11 @@ class Frame:
         self.emit(f"  long n = nr_source_len(src, {c_string(m.name)});")
         if classes.is_array(stype):
             self.emit("  for (long k = 0; k < n; k++) { Value el = src.as.a->data[k];")
-        else:
+        elif classes.inherits(stype, "Range"):
             self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
             self.emit("  for (long k = 0; k < n; k++, x += step) { Value el = nr_int(x);")
+        else:  # a Text or a String: its bytes
+            self.emit("  for (long k = 0; k < n; k++) { Value el = nr_source_at(src, k);")
         if m.name == "find":
             self.emit(f"    Value answer = nr_ubool(); {fn}(&answer, &el, env);")
             self.emit('    if (answer.as.i == NR_UNSET) nr_fail("find: the block did not set its answer");')
@@ -1141,7 +1151,7 @@ class Frame:
         step = ""
         if stype and classes.is_array(stype):
             el = "src.as.a->data[k]"
-        elif stype and elem == "Int":  # a Range: count in C
+        elif stype and classes.inherits(stype, "Range"):  # count in C
             self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
             el, step = "nr_int(x)", ", x += step"
         else:
@@ -1423,7 +1433,8 @@ def main(argv):
     try:
         c = comp.compile(src, runtime, prelude, src_path, lib_dirs)
     except CompileError as e:
-        where = os.path.join(os.path.dirname(src_path), e.file) if e.file and e.file != "prelude.noreturn" else (e.file or src_path)
+        where = (os.path.normpath(os.path.join(os.path.dirname(src_path), e.file))
+                 if e.file and e.file != "prelude.noreturn" else (e.file or src_path))
         msg = str(e)
         for mangled, name in getattr(comp, "display", {}).items():
             if mangled != name:

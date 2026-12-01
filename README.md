@@ -139,6 +139,21 @@ frame for run runs [
 
 It steps through a copy of the source, so changing the array inside doesn't change the steps. `frame stop` ends the innermost `frame for` or `frame while`; it must be written inside that loop's body (or in an `if` there), not in a block stored elsewhere. A `Range` local that is only made with `let` and only used by `frame for` costs nothing: the compiler keeps it as three C integers, and the loop is a plain C `for`.
 
+## Texts
+
+A `Text` holds bytes. Reading one, a `String` literal works just as well, and `==` compares a Text with a String by their bytes. Positions count bytes.
+
+```
+parts split line " "              # push the pieces between separators
+colon indexOf header ":"          # where it first is; unchanged if nowhere, so start at -1
+name slice header 0 colon         # the bytes from 0 up to, not including, colon
+name toLowerCase                  # ASCII letters
+value trim                        # drop spaces, tabs and line ends from both ends
+size parse value                  # the Int (or Float) value spells; unchanged if it isn't one
+```
+
+A Text is also a source of its bytes, as Ints, for `each`, `find`, `fold`, `collect` and `frame for`.
+
 ## Formatting
 
 `append` writes a value into a `Text`. A class says how its values are written with `format`, a block whose receiver is the `Text` being built:
@@ -223,7 +238,7 @@ line append "total: " append total
 frame send console line
 ```
 
-`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, each line as `Text` (from the connection), and `nil` when it disconnects. Send a connection `Text` to write to it, or `nil` to close it. Send a connection its own address to attach it: from then on its lines and its `nil` go to the sending frame, which can `receive` them one by one. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`.
+`network` is the address of the network. Send it `[ port listener ]` to listen on `127.0.0.1:port`. The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `Text` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one Text. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
 
 ## Modules
 
@@ -235,7 +250,7 @@ import "./lib/tally" tally
 import "math"
 ```
 
-`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `math` (`abs`, `neg`, `min` and `max` for Ints and Floats) and `quicksort` (for arrays).
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

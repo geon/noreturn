@@ -1,0 +1,59 @@
+# http_test.noreturn: the server examples/http_test.py checks std/http against.
+#
+#     /        a fixed greeting
+#     /echo    POST: the request's body, back
+#     /agent   the User-Agent header
+
+import "http" Request Response
+
+let Items Array of Object
+
+# Fill in the response for a request.
+Response define route [ response request |
+    frame ifElse [ answer f | answer == f.request.path "/" ] [
+        response.body append "hello from noreturn\n"
+    ] [
+    frame ifElse [ answer f | answer == f.request.path "/echo" ] [
+        frame ifElse [ answer f | answer == f.request.method "POST" ] [
+            response.body append request.body
+        ] [
+            response.status := 405
+            response.body append "POST something to echo\n"
+        ]
+    ] [
+    frame ifElse [ answer f | answer == f.request.path "/agent" ] [
+        let agent Text
+        agent append "unknown"
+        agent headerFrom request "User-Agent"
+        response.body append "you are " append agent append "\n"
+    ] [
+        response.status := 404
+        response.body append "nothing at " append request.path append "\n"
+    ] ] ]
+]
+
+# Every connection gets a session of its own.
+let server Address
+server actor 0 [ s connection sender |
+    frame if [ answer f | answer is f.connection Address ] [
+        let session Address
+        session actor connection [ client start sender |
+            let request Request
+            request readFrom client
+            let response Response
+            frame ifElse [ answer f | answer == f.request.complete true ]
+                [ response route request ]
+                [
+                    response.status := 400
+                    response.body append "bad request\n"
+                ]
+            response sendTo client
+        ]
+        frame send session 0
+    ]
+]
+
+let listen Items
+listen push 8082 push server
+frame send network listen
+frame send console "http test server on port 8082"

@@ -1,0 +1,134 @@
+# http.noreturn: the chat room, as a web page.
+#
+# Run it and open http://localhost:8081 in a few browser windows.
+#
+#     GET  /                    the page
+#     POST /say                 the body is a new message
+#     GET  /messages?after=N    the messages after the first N, as soon as there
+#                               are any: the first line is how many there are now
+
+import "http" Request Response
+
+let Items Array of Object
+let Texts Array of Text
+let Addresses Array of Address
+
+let Room Object
+    field messages Texts
+    field waiting Addresses     # readers who have every message, waiting for the next
+
+# The room keeps every message. Send it a Text to say something, or an Int N
+# to get its messages once it has more than N.
+let room Address
+room actor Room [ r message sender |
+    frame ifElse [ answer f | answer is f.message Text ] [
+        r.messages push message
+        frame for reader r.waiting [ frame send reader r.messages ]
+        r.waiting := Addresses
+    ] [
+        let after 0
+        after := message
+        frame ifElse [ answer f | answer != f.after f.r.messages.length ]
+            [ frame send sender r.messages ]
+            [ r.waiting push sender ]
+    ]
+]
+
+# The page reads the room with one request at a time, each waiting for news.
+# Messages are added as text, never as HTML.
+let page Text
+page
+    append "<!doctype html><meta charset=utf-8><title>noreturn chat</title>\n"
+    append "<style>body { font: 16px sans-serif; max-width: 40em; margin: 2em auto }\n"
+    append "#log { border: 1px solid #ccc; padding: .5em; height: 20em; overflow: auto }</style>\n"
+    append "<div id=log></div>\n"
+    append "<form id=say><input id=text autocomplete=off autofocus> <button>Send</button></form>\n"
+    append "<script>\n"
+    append "const name = prompt('Your name?') || 'anonymous';\n"
+    append "let count = 0;\n"
+    append "async function read() {\n"
+    append "  for (;;) {\n"
+    append "    try {\n"
+    append "      const lines = (await (await fetch('/messages?after=' + count)).text()).split('\\n');\n"
+    append "      count = Number(lines[0]);\n"
+    append "      for (const line of lines.slice(1)) {\n"
+    append "        const div = document.createElement('div');\n"
+    append "        div.textContent = line;\n"
+    append "        log.append(div);\n"
+    append "      }\n"
+    append "      log.scrollTop = log.scrollHeight;\n"
+    append "    } catch (e) {\n"
+    append "      await new Promise(done => setTimeout(done, 1000));\n"
+    append "    }\n"
+    append "  }\n"
+    append "}\n"
+    append "say.onsubmit = event => {\n"
+    append "  event.preventDefault();\n"
+    append "  if (text.value) fetch('/say', { method: 'POST', body: name + ': ' + text.value });\n"
+    append "  text.value = '';\n"
+    append "};\n"
+    append "read();\n"
+    append "</script>\n"
+
+Response define route [ response request |
+    let parts Texts
+    parts split request.path "?"
+    let path parts.0
+    frame ifElse [ answer f | answer == f.path "/" ] [
+        response.type append "text/html; charset=utf-8"
+        response.body append page
+    ] [
+    frame ifElse [ answer f | answer == f.path "/say" ] [
+        let said request.body
+        said trim
+        frame if [ answer f | answer > f.said.length 0 ] [ frame send room said ]
+        response.status := 204
+    ] [
+    frame ifElse [ answer f | answer == f.path "/messages" ] [
+        # after=N in the query: how many messages the reader has already.
+        let after 0
+        frame if [ answer f | answer == f.parts.length 2 ] [
+            let query Texts
+            query split parts.1 "="
+            frame if [ answer f | answer == f.query.length 2 ] [
+                frame if [ answer f | answer == f.query.0 "after" ] [ after parse query.1 ]
+            ]
+        ]
+        frame send room after
+        frame receive messages
+        # A reader that has more than there are (the server restarted) starts over.
+        frame if [ answer f | answer > f.after f.messages.length ] [ after := 0 ]
+        response.body append messages.length
+        let newer Range from after until messages.length
+        frame for i newer [ response.body append "\n" append messages.i ]
+    ] [
+        response.status := 404
+        response.body append "nothing at " append request.path append "\n"
+    ] ] ]
+]
+
+# Every connection gets a session of its own.
+let server Address
+server actor 0 [ s connection sender |
+    frame if [ answer f | answer is f.connection Address ] [
+        let session Address
+        session actor connection [ client start sender |
+            let request Request
+            request readFrom client
+            let response Response
+            frame ifElse [ answer f | answer == f.request.complete true ]
+                [ response route request ]
+                [
+                    response.status := 400
+                    response.body append "bad request\n"
+                ]
+            response sendTo client
+        ]
+        frame send session 0
+    ]
+]
+
+let listen Items
+listen push 8081 push server
+frame send network listen
+frame send console "chat on http://localhost:8081"

@@ -650,7 +650,13 @@ static void nr_expect_unset(const Value *self, const char *op) {
 }
 
 /* == on values: records, arrays and texts compare what they hold. */
+static int nr_text_bytes(Value v, const char **data, long *len);
+
 static int nr_equal(Value a, Value b, const char *op) {
+    const char *x, *y;
+    long nx, ny;
+    if (a.tag != b.tag && nr_text_bytes(a, &x, &nx) && nr_text_bytes(b, &y, &ny))
+        return nx == ny && (nx == 0 || memcmp(x, y, (size_t)nx) == 0); /* a Text and a String: their bytes */
     if (nr_class_of(a) != nr_class_of(b))
         nr_fail("'%s': cannot compare %s with %s", op, nr_type_name(a), nr_type_name(b));
     switch (a.tag) {
@@ -923,13 +929,15 @@ static int64_t nr_as_int(Value v, const char *name) {
 }
 
 static long nr_source_len_slow(Value src, const char *name) {
+    if (src.tag == T_TEXT) return src.as.t->len;
+    if (src.tag == T_STRING) return (long)strlen(src.as.s);
     if (src.tag == T_RECORD && nr_inherits(src.as.r->cls, nrc_Range)) {
         int64_t from = src.as.r->f[0].as.i, until = src.as.r->f[1].as.i, step = src.as.r->f[2].as.i;
         if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
         if (step < 0) return from > until ? (long)((from - until - step - 1) / -step) : 0;
         nr_fail("%s: a Range's step cannot be 0", name);
     }
-    nr_fail("%s: expected an array or a Range to step through, got %s", name, nr_type_name(src));
+    nr_fail("%s: expected an array, a Range or a Text to step through, got %s", name, nr_type_name(src));
     return 0;
 }
 
@@ -946,7 +954,12 @@ static inline long nr_source_len(Value src, const char *name) {
 
 /* Element k of a source. Borrowed: the source keeps it. */
 static inline Value nr_source_at(Value src, long k) {
-    return src.tag == T_ARRAY ? src.as.a->data[k] : nr_int(src.as.r->f[0].as.i + k * src.as.r->f[2].as.i);
+    switch (src.tag) {
+    case T_ARRAY: return src.as.a->data[k];
+    case T_TEXT: return nr_int((unsigned char)src.as.t->data[k]);  /* a Text's bytes */
+    case T_STRING: return nr_int((unsigned char)src.as.s[k]);
+    default: return nr_int(src.as.r->f[0].as.i + k * src.as.r->f[2].as.i);
+    }
 }
 
 static void nr_expect_block(Value f, int nparams, const char *name, const char *shape) {
@@ -1141,6 +1154,122 @@ static void nr_b_appendFields(Value *self, Value v) {
     nr_txt_append(self, "}", 1);
 }
 
+/* ---- reading Texts ----
+ * A String literal works wherever a Text is read. Positions count bytes. */
+
+/* The bytes of a Text or a String. 0 for any other value. */
+static int nr_text_bytes(Value v, const char **data, long *len) {
+    if (v.tag == T_TEXT) { *data = v.as.t->data; *len = v.as.t->len; return 1; }
+    if (v.tag == T_STRING) { *data = v.as.s; *len = (long)strlen(v.as.s); return 1; }
+    return 0;
+}
+
+static void nr_expect_text(Value v, const char *name, const char **data, long *len) {
+    if (!nr_text_bytes(v, data, len)) nr_fail("%s: expected a Text or a String, got %s", name, nr_type_name(v));
+}
+
+/* Where needle first occurs in text at or after from, or -1. */
+static long nr_text_find(const char *text, long n, const char *needle, long m, long from) {
+    for (long k = from; k + m <= n; k++)
+        if (m == 0 || memcmp(text + k, needle, (size_t)m) == 0) return k;
+    return -1;
+}
+
+/* `parts split text separator`: push the pieces of text between separators. */
+static void nr_b_split(Value *self, Value text, Value sep) {
+    nr_expect(self, T_ARRAY, "split", "receiver");
+    const char *t, *p;
+    long n, m;
+    nr_expect_text(text, "split", &t, &n);
+    nr_expect_text(sep, "split", &p, &m);
+    if (m == 0) nr_fail("split: the separator is empty");
+    long start = 0;
+    for (;;) {
+        long at = nr_text_find(t, n, p, m, start), end = at < 0 ? n : at;
+        Value part = nr_new_text();
+        if (end > start) nr_txt_append(&part, t + start, (size_t)(end - start));
+        nr_b_push(self, part);
+        nr_release(part);
+        if (at < 0) break;
+        start = at + m;
+    }
+}
+
+/* `position indexOf text needle`: where needle first occurs. Unchanged if it doesn't. */
+static void nr_b_indexOf(Value *self, Value text, Value needle) {
+    nr_expect(self, T_INT, "indexOf", "receiver");
+    const char *t, *p;
+    long n, m;
+    nr_expect_text(text, "indexOf", &t, &n);
+    nr_expect_text(needle, "indexOf", &p, &m);
+    long at = nr_text_find(t, n, p, m, 0);
+    if (at >= 0) self->as.i = at;
+}
+
+/* `part slice text from until`: part becomes the bytes from up to, not including, until. */
+static void nr_b_slice(Value *self, Value text, Value from, Value until) {
+    nr_expect(self, T_TEXT, "slice", "receiver");
+    nr_expect(&from, T_INT, "slice", "start");
+    nr_expect(&until, T_INT, "slice", "end");
+    const char *t;
+    long n;
+    nr_expect_text(text, "slice", &t, &n);
+    if (from.as.i < 0 || from.as.i > until.as.i || until.as.i > n)
+        nr_fail("slice: %lld until %lld is outside 0 until %ld", (long long)from.as.i, (long long)until.as.i, n);
+    Value part = nr_new_text();
+    if (until.as.i > from.as.i) nr_txt_append(&part, t + from.as.i, (size_t)(until.as.i - from.as.i));
+    nr_assign(self, part);
+    nr_release(part);
+}
+
+/* `text toLowerCase`: ASCII letters only; other bytes stay. */
+static void nr_b_toLowerCase(Value *self) {
+    nr_expect(self, T_TEXT, "toLowerCase", "receiver");
+    nr_txt_unique(self);
+    Txt *t = self->as.t;
+    for (long k = 0; k < t->len; k++)
+        if (t->data[k] >= 'A' && t->data[k] <= 'Z') t->data[k] += 'a' - 'A';
+}
+
+static int nr_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+/* `text trim`: drop spaces, tabs, carriage returns and newlines from both ends. */
+static void nr_b_trim(Value *self) {
+    nr_expect(self, T_TEXT, "trim", "receiver");
+    Txt *t = self->as.t;
+    long start = 0, end = t->len;
+    while (start < end && nr_space(t->data[start])) start++;
+    while (end > start && nr_space(t->data[end - 1])) end--;
+    if (start == 0 && end == t->len) return;
+    nr_txt_unique(self);
+    t = self->as.t;
+    memmove(t->data, t->data + start, (size_t)(end - start));
+    t->len = end - start;
+}
+
+/* `n parse text`: n becomes the number text spells, the whole of it. Unchanged if
+ * text isn't one: an Int receiver reads an Int, a Float receiver a Float. */
+static void nr_b_parse(Value *self, Value text) {
+    const char *t;
+    long n;
+    nr_expect_text(text, "parse", &t, &n);
+    char buf[64];
+    if (n == 0 || n >= (long)sizeof buf) return;
+    memcpy(buf, t, (size_t)n);
+    buf[n] = 0;
+    char *end;
+    errno = 0;
+    if (self->tag == T_INT) {
+        long long v = strtoll(buf, &end, 10);
+        if (*end == 0 && errno == 0 && !nr_space(buf[0]) && buf[0] != '+') self->as.i = v;
+    } else if (self->tag == T_FLOAT) {
+        double v = strtod(buf, &end);
+        if (*end == 0 && !nr_space(buf[0]) && buf[0] != '+') self->as.d = v;
+    } else {
+        nr_fail("parse: the receiver must be an Int or a Float, got %s", nr_type_name(*self));
+    }
+}
+
 /* ---- mailboxes ----
  * Every address names a mailbox. An actor's mailbox has a handler block
  * [ state message sender | ... ] that runs once per message, on the
@@ -1158,6 +1287,9 @@ static void nr_b_appendFields(Value *self, Value v) {
  * are handled at once, when they are sent. */
 
 typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
+/* What a connection does with what it reads: keep it until asked, send every
+ * line to its owner as it arrives, or answer one request at a time. */
+enum { NR_HOLD, NR_PUSH, NR_PULL };
 
 typedef struct NrTask {
     mco_coro *co;
@@ -1174,7 +1306,10 @@ typedef struct {
     NrTask *waiter;      /* the task blocked until this mailbox gets a message */
     Value state, handler;
     int fd;              /* socket */
-    int64_t owner;       /* socket: who receives its lines */
+    int64_t owner;       /* socket: who receives its data */
+    int mode;            /* socket: NR_HOLD, NR_PUSH or NR_PULL */
+    int pending;         /* socket: the owner asked and has no answer yet */
+    long want;           /* socket: what it asked for: 0 a line, n > 0 that many bytes */
     char *buf; long blen, bcap; /* socket: a partial line */
 } NrMailbox;
 
@@ -1298,6 +1433,7 @@ static void nr_frame_exit(int64_t addr) {
 static void nr_console_print(Value v);
 static void nr_net_listen(Value req);
 static void nr_socket_write(int64_t id, Value body);
+static void nr_socket_deliver(int64_t id);
 
 /* frame send address message */
 static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
@@ -1310,10 +1446,21 @@ static void nr_send_msg(int64_t *self_addr, Value to, Value body) {
     case NR_CONSOLE: nr_console_print(body); return;
     case NR_NETWORK: nr_net_listen(body); return;
     case NR_SOCKET:
-        if (body.tag == T_ADDRESS && body.as.i == id)
-            b->owner = nr_frame_address(self_addr); /* attach: its lines come to this frame */
-        else
+        if ((body.tag == T_ADDRESS && body.as.i == id) || body.tag == T_INT) {
+            /* Attach (its own address): every line comes to this frame. Ask (an Int):
+             * 0 for the next line, n > 0 for the next n bytes. Get the frame's address
+             * before looking at the mailbox again: making it may move the mailboxes. */
+            int64_t me = nr_frame_address(self_addr);
+            if (body.tag == T_INT && body.as.i < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)body.as.i);
+            b = NR_BOX(id);
+            b->owner = me;
+            b->mode = body.tag == T_INT ? NR_PULL : NR_PUSH;
+            b->pending = body.tag == T_INT;
+            b->want = body.tag == T_INT ? (long)body.as.i : 0;
+            nr_socket_deliver(id);
+        } else {
             nr_socket_write(id, body);
+        }
         return;
     default: nr_enqueue(id, body, nr_frame_address(self_addr));
     }
@@ -1480,19 +1627,41 @@ static void nr_socket_read(int64_t id) {
     }
     memcpy(b->buf + b->blen, tmp, (size_t)n);
     b->blen += n;
-    long start = 0;
-    for (long k = 0; k < b->blen; k++) {
-        if (b->buf[k] != '\n') continue;
-        long end = k;
-        if (end > start && b->buf[end - 1] == '\r') end--;
-        Value line = nr_new_text();
-        nr_txt_append(&line, b->buf + start, (size_t)(end - start));
-        nr_enqueue(b->owner, line, id);
-        nr_release(line);
-        start = k + 1;
+    nr_socket_deliver(id);
+}
+
+/* Take n bytes off the front of a connection's buffer, as a Text. */
+static Value nr_socket_take(NrMailbox *b, long n, long skip) {
+    Value t = nr_new_text();
+    if (n) nr_txt_append(&t, b->buf, (size_t)n);
+    memmove(b->buf, b->buf + n + skip, (size_t)(b->blen - n - skip));
+    b->blen -= n + skip;
+    return t;
+}
+
+/* The next line in a connection's buffer, without its \r\n: 1 if there is one. */
+static int nr_socket_line(NrMailbox *b, Value *line) {
+    char *nl = b->blen ? memchr(b->buf, '\n', (size_t)b->blen) : NULL;
+    if (!nl) return 0;
+    long end = nl - b->buf, cr = end > 0 && b->buf[end - 1] == '\r';
+    *line = nr_socket_take(b, end - cr, 1 + cr);
+    return 1;
+}
+
+/* Pass on what a connection has read, as its mode says. */
+static void nr_socket_deliver(int64_t id) {
+    NrMailbox *b = NR_BOX(id);
+    Value t;
+    if (b->mode == NR_PUSH) {
+        while (nr_socket_line(b, &t)) { nr_enqueue(b->owner, t, id); nr_release(t); b = NR_BOX(id); }
+    } else if (b->mode == NR_PULL && b->pending) {
+        if (b->want > 0 ? b->blen >= b->want : nr_socket_line(b, &t)) {
+            if (b->want > 0) t = nr_socket_take(b, b->want, 0);
+            b->pending = 0;
+            nr_enqueue(b->owner, t, id);
+            nr_release(t);
+        }
     }
-    memmove(b->buf, b->buf + start, (size_t)(b->blen - start));
-    b->blen -= start;
 }
 
 /* Wait until something happens on the network. Returns 0 if nothing is open. */
@@ -1523,7 +1692,8 @@ static int nr_net_poll(void) {
             NrMailbox *b = NR_BOX(id);
             b->kind = NR_SOCKET;
             b->fd = cfd;
-            b->owner = l.listener;
+            b->owner = l.listener;  /* gets nil if the client leaves before anyone attaches or asks */
+            b->mode = NR_HOLD;
             nr_enqueue(l.listener, nr_address(id), NR_NETWORK_ADDR);
         } else if (nr_box(ids[k]) && nr_box(ids[k])->fd >= 0) {
             nr_socket_read(ids[k]);

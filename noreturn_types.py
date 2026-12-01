@@ -19,6 +19,7 @@ other argument classes is an error.
 from noreturnc import BUILTIN_CLASSES, LITERALS, OPS, CompileError
 
 OBJECT = "Object"
+TEXTS = ("Text", "String")  # read the same way: a String literal works wherever a Text is read
 
 
 class Scope:
@@ -117,8 +118,8 @@ class Classes:
             return OBJECT
         if self.is_array(t):
             return self.element(t)
-        if isinstance(t, str) and self.inherits(t, "Range"):
-            return "Int"
+        if isinstance(t, str) and (self.inherits(t, "Range") or t in TEXTS):
+            return "Int"  # a Range's Ints, a Text's bytes
         return None
 
     def field(self, t, name):
@@ -349,6 +350,31 @@ class Checker:
         if isinstance(t, tuple) and t[0] == "Frame":
             raise CompileError(line, f"{root} is a copy of the frame: read from it, change the variable itself")
 
+    def check_text_msg(self, name, t, args, line):
+        def text(a, what):
+            if a != OBJECT and a not in TEXTS:
+                raise CompileError(line, f"{name}: {what} must be a Text or a String, got {name_of(a)}")
+        if name == "split":
+            if not self.classes.is_array(t) or not self.fits(self.classes.element(t), "Text"):
+                raise CompileError(line, f"split: the receiver must be an array of Texts, got {name_of(t)}")
+            text(args[0], "the text")
+            text(args[1], "the separator")
+        elif name == "indexOf":
+            self.expect("Int", t, line, "indexOf receiver")
+            text(args[0], "the text")
+            text(args[1], "what to find")
+        elif name == "slice":
+            self.expect("Text", t, line, "slice receiver")
+            text(args[0], "the text")
+            self.expect("Int", args[1], line, "slice start")
+            self.expect("Int", args[2], line, "slice end")
+        elif name in ("toLowerCase", "trim"):
+            self.expect("Text", t, line, f"{name} receiver")
+        else:  # parse
+            if t not in ("Int", "Float", OBJECT):
+                raise CompileError(line, f"parse: the receiver must be an Int or a Float, got {name_of(t)}")
+            text(args[0], "the text")
+
     # -- blocks with parameters
 
     def check_function(self, fn, param_types, line, what):
@@ -477,7 +503,7 @@ class Checker:
         elif name in OPS:
             self.expect("Bool", t, line, f"{name} receiver (an answer)")
             if name in ("==", "!="):
-                if not self.same(args[0], args[1]):
+                if not self.same(args[0], args[1]) and not (args[0] in TEXTS and args[1] in TEXTS):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
             else:
                 a, b = args
@@ -500,6 +526,8 @@ class Checker:
             if elem is None:
                 raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
             self.check_function(args[0], [elem], line, "each")
+        elif name in ("split", "indexOf", "slice", "toLowerCase", "trim", "parse"):
+            self.check_text_msg(name, t, args, line)
         elif name in ("from", "until", "by"):
             if not (t == OBJECT or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")

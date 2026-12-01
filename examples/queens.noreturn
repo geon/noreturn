@@ -1,0 +1,73 @@
+# queens.noreturn: the Queens benchmark from Are We Fast Yet (Marr et al., 2016).
+#
+# Places eight queens on a chess board so that none attacks another, by
+# backtracking. Each run solves it 10 times. A board is a record of which
+# rows and diagonals are still free.
+
+let Bools Array of Bool
+let Ints Array of Int
+let Board Object
+    field freeRows Bools
+    field freeMaxs Bools
+    field freeMins Bools
+    field queenRows Ints
+    field solved Bool
+
+# Place a queen in column c and every column after it, or leave the board as it was.
+Board define placeQueen [ b c |
+    let r 0
+    frame while [ answer f | answer < f.r 8 ] [
+        let maxIndex c add r
+        let minIndex c sub r add 7
+        frame if [ answer f | answer == f.b.freeRows.r true ] [
+            frame if [ answer f | answer == f.b.freeMaxs.maxIndex true ] [
+                frame if [ answer f | answer == f.b.freeMins.minIndex true ] [
+                    b.queenRows.r := c
+                    b.freeRows.r := false
+                    b.freeMaxs.maxIndex := false
+                    b.freeMins.minIndex := false
+                    frame ifElse [ answer f | answer == f.c 7 ] [ b.solved := true ] [
+                        let next c add 1
+                        b placeQueen next
+                    ]
+                    frame if [ answer f | answer == f.b.solved false ] [
+                        b.freeRows.r := true
+                        b.freeMaxs.maxIndex := true
+                        b.freeMins.minIndex := true
+                    ]
+                ]
+            ]
+        ]
+        frame ifElse [ answer f | answer == f.b.solved true ] [ r := 8 ] [ r add 1 ]
+    ]
+]
+
+let iterations 2000
+let run 0
+let allCorrect true
+frame while [ answer f | answer < f.run f.iterations ] [
+    let i 0
+    frame while [ answer f | answer < f.i 10 ] [
+        let b Board
+        let k 0
+        frame while [ answer f | answer < f.k 8 ] [
+            b.freeRows push true
+            b.queenRows push -1
+            k add 1
+        ]
+        let k 0
+        frame while [ answer f | answer < f.k 16 ] [
+            b.freeMaxs push true
+            b.freeMins push true
+            k add 1
+        ]
+        b placeQueen 0
+        frame if [ answer f | answer == f.b.solved false ] [ allCorrect := false ]
+        i add 1
+    ]
+    run add 1
+]
+
+let line Text
+line append "Queens: " append iterations append " runs, all solved: " append allCorrect
+frame send console line

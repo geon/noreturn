@@ -1,0 +1,187 @@
+# nbody.noreturn: the NBody benchmark from Are We Fast Yet (Marr et al., 2016).
+#
+# Simulates the Sun and the four gas giants for 250000 steps, then prints the
+# system's energy, which the original verifies as -0.1690859889909308. Every
+# operation is done in the same order as the original, so the result is
+# exactly the same. Bodies are records of Floats in a typed array; advance
+# changes them in place through paths like bodies.i.vx.
+
+let Body Object
+    field x Float
+    field y Float
+    field z Float
+    field vx Float
+    field vy Float
+    field vz Float
+    field mass Float
+let Bodies Array of Body
+
+Body define init [ b x y z vx vy vz mass |
+    let solarMass 4.0
+    solarMass mul 3.141592653589793 mul 3.141592653589793
+    b.x := x
+    b.y := y
+    b.z := z
+    b.vx := vx mul 365.24
+    b.vy := vy mul 365.24
+    b.vz := vz mul 365.24
+    b.mass := mass mul solarMass
+]
+
+Bodies define advance [ bodies dt |
+    let i 0
+    frame while [ answer f | answer < f.i 5 ] [
+        let j i add 1
+        frame while [ answer f | answer < f.j 5 ] [
+            let dx bodies.i.x
+            dx sub bodies.j.x
+            let dy bodies.i.y
+            dy sub bodies.j.y
+            let dz bodies.i.z
+            dz sub bodies.j.z
+            let dSquared dx
+            dSquared mul dx
+            let t dy
+            t mul dy
+            dSquared add t
+            let t dz
+            t mul dz
+            dSquared add t
+            let distance dSquared
+            distance sqrt
+            let mag dSquared
+            mag mul distance
+            let step dt
+            step div mag
+            let t dx
+            t mul bodies.j.mass mul step
+            bodies.i.vx sub t
+            let t dy
+            t mul bodies.j.mass mul step
+            bodies.i.vy sub t
+            let t dz
+            t mul bodies.j.mass mul step
+            bodies.i.vz sub t
+            let t dx
+            t mul bodies.i.mass mul step
+            bodies.j.vx add t
+            let t dy
+            t mul bodies.i.mass mul step
+            bodies.j.vy add t
+            let t dz
+            t mul bodies.i.mass mul step
+            bodies.j.vz add t
+            j add 1
+        ]
+        i add 1
+    ]
+    let i 0
+    frame while [ answer f | answer < f.i 5 ] [
+        let t dt
+        t mul bodies.i.vx
+        bodies.i.x add t
+        let t dt
+        t mul bodies.i.vy
+        bodies.i.y add t
+        let t dt
+        t mul bodies.i.vz
+        bodies.i.z add t
+        i add 1
+    ]
+]
+
+let Floats Array of Float
+
+# The energy is summed into the receiver, e.0: a method changes only its receiver.
+Floats define energy [ e bodies |
+    let i 0
+    frame while [ answer f | answer < f.i 5 ] [
+        let v bodies.i.vx
+        v mul bodies.i.vx
+        let t bodies.i.vy
+        t mul bodies.i.vy
+        v add t
+        let t bodies.i.vz
+        t mul bodies.i.vz
+        v add t
+        let k 0.5
+        k mul bodies.i.mass mul v
+        e.0 add k
+        let j i add 1
+        frame while [ answer f | answer < f.j 5 ] [
+            let dx bodies.i.x
+            dx sub bodies.j.x
+            let dy bodies.i.y
+            dy sub bodies.j.y
+            let dz bodies.i.z
+            dz sub bodies.j.z
+            let distance dx
+            distance mul dx
+            let t dy
+            t mul dy
+            distance add t
+            let t dz
+            t mul dz
+            distance add t
+            distance sqrt
+            let p bodies.i.mass
+            p mul bodies.j.mass div distance
+            e.0 sub p
+            j add 1
+        ]
+        i add 1
+    ]
+]
+
+let bodies Bodies
+let b Body
+b init 0.0 0.0 0.0 0.0 0.0 0.0 1.0
+bodies push b
+b init 4.84143144246472090e+00 -1.16032004402742839e+00 -1.03622044471123109e-01 1.66007664274403694e-03 7.69901118419740425e-03 -6.90460016972063023e-05 9.54791938424326609e-04
+bodies push b
+b init 8.34336671824457987e+00 4.12479856412430479e+00 -4.03523417114321381e-01 -2.76742510726862411e-03 4.99852801234917238e-03 2.30417297573763929e-05 2.85885980666130812e-04
+bodies push b
+b init 1.28943695621391310e+01 -1.51111514016986312e+01 -2.23307578892655734e-01 2.96460137564761618e-03 2.37847173959480950e-03 -2.96589568540237556e-05 4.36624404335156298e-05
+bodies push b
+b init 1.53796971148509165e+01 -2.59193146099879641e+01 1.79258772950371181e-01 2.68067772490389322e-03 1.62824170038242295e-03 -9.51592254519715870e-05 5.15138902046611451e-05
+bodies push b
+
+# Offset the Sun's momentum, so the system as a whole stays put.
+let solarMass 4.0
+solarMass mul 3.141592653589793 mul 3.141592653589793
+let px 0.0
+let py 0.0
+let pz 0.0
+let i 0
+frame while [ answer f | answer < f.i 5 ] [
+    let t bodies.i.vx
+    t mul bodies.i.mass
+    px add t
+    let t bodies.i.vy
+    t mul bodies.i.mass
+    py add t
+    let t bodies.i.vz
+    t mul bodies.i.mass
+    pz add t
+    i add 1
+]
+px div solarMass
+py div solarMass
+pz div solarMass
+bodies.0.vx := 0.0 sub px
+bodies.0.vy := 0.0 sub py
+bodies.0.vz := 0.0 sub pz
+
+let steps 250000
+let step 0
+frame while [ answer f | answer < f.step f.steps ] [
+    bodies advance 0.01
+    step add 1
+]
+
+let e Floats
+e push 0.0
+e energy bodies
+let line Text
+line append "NBody: " append steps append " steps, energy " append e.0
+frame send console line

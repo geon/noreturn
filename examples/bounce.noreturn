@@ -1,0 +1,79 @@
+# bounce.noreturn: the Bounce benchmark from Are We Fast Yet (Marr et al., 2016).
+#
+# Moves 100 balls in a 500 by 500 box, 50 steps each, counting the steps in
+# which a ball bounced off a wall: 1331 per run. The balls are records in a
+# typed array, each changed in place through balls.k.
+
+let Ball Object
+    field x Int
+    field y Int
+    field xVel Int
+    field yVel Int
+    field bounced Bool
+let Balls Array of Ball
+
+# The benchmark's random numbers: the next one replaces the seed.
+Int define nextRandom [ seed | seed mul 1309 add 13849 mod 65536 ]
+
+Ball define bounce [ b |
+    b.bounced := false
+    b.x add b.xVel
+    b.y add b.yVel
+    frame if [ answer f | answer > f.b.x 500 ] [
+        b.x := 500
+        frame if [ answer f | answer > f.b.xVel 0 ] [ b.xVel mul -1 ]
+        b.bounced := true
+    ]
+    frame if [ answer f | answer < f.b.x 0 ] [
+        b.x := 0
+        frame if [ answer f | answer < f.b.xVel 0 ] [ b.xVel mul -1 ]
+        b.bounced := true
+    ]
+    frame if [ answer f | answer > f.b.y 500 ] [
+        b.y := 500
+        frame if [ answer f | answer > f.b.yVel 0 ] [ b.yVel mul -1 ]
+        b.bounced := true
+    ]
+    frame if [ answer f | answer < f.b.y 0 ] [
+        b.y := 0
+        frame if [ answer f | answer < f.b.yVel 0 ] [ b.yVel mul -1 ]
+        b.bounced := true
+    ]
+]
+
+let iterations 1000
+let run 0
+let allCorrect true
+frame while [ answer f | answer < f.run f.iterations ] [
+    let seed 74755
+    let balls Balls
+    frame while [ answer f | answer < f.balls.length 100 ] [
+        let ball Ball
+        seed nextRandom
+        ball.x := seed mod 500
+        seed nextRandom
+        ball.y := seed mod 500
+        seed nextRandom
+        ball.xVel := seed mod 300 sub 150
+        seed nextRandom
+        ball.yVel := seed mod 300 sub 150
+        balls push ball
+    ]
+    let bounces 0
+    let i 0
+    frame while [ answer f | answer < f.i 50 ] [
+        let k 0
+        frame while [ answer f | answer < f.k 100 ] [
+            balls.k bounce
+            frame if [ answer f | answer == f.balls.k.bounced true ] [ bounces add 1 ]
+            k add 1
+        ]
+        i add 1
+    ]
+    frame if [ answer f | answer != f.bounces 1331 ] [ allCorrect := false ]
+    run add 1
+]
+
+let line Text
+line append "Bounce: " append iterations append " runs, all bounced 1331 times: " append allCorrect
+frame send console line

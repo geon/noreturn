@@ -846,6 +846,14 @@ static void nr_b_push(Value *self, Value v) {
     }
     a->data[a->len++] = nr_retain(v);
 }
+/* `items pop`: drop the last element. Read it first, as items.last. */
+static void nr_b_pop(Value *self) {
+    nr_expect(self, T_ARRAY, "pop", "receiver");
+    if (self->as.a->len == 0) nr_fail("pop: %s is empty", nr_type_name(*self));
+    nr_arr_unique(self);
+    Arr *a = self->as.a;
+    nr_release(a->data[--a->len]);
+}
 static void nr_b_put(Value *self, Value i, Value v) {
     nr_expect(self, T_ARRAY, "put", "receiver");
     nr_check_index(self->as.a, i, "put");

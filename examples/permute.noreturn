@@ -1,0 +1,40 @@
+# permute.noreturn: the Permute benchmark from Are We Fast Yet (Marr et al., 2016).
+#
+# Generates every permutation of 6 elements by swapping, counting the calls:
+# 8660 per run. The count and the elements live in one record, the receiver,
+# so the recursion changes them through paths: p.count, p.v.
+
+let Ints Array of Int
+let Permuter Object
+    field count Int
+    field v Ints
+
+Permuter define permute [ p n |
+    p.count add 1
+    frame if [ answer f | answer != f.n 0 ] [
+        let n1 n sub 1
+        p permute n1
+        let i n1
+        frame while [ answer f | answer >= f.i 0 ] [
+            p.v swap n1 i
+            p permute n1
+            p.v swap n1 i
+            i sub 1
+        ]
+    ]
+]
+
+let iterations 2000
+let run 0
+let allCorrect true
+frame while [ answer f | answer < f.run f.iterations ] [
+    let p Permuter
+    p.v push 0 push 0 push 0 push 0 push 0 push 0
+    p permute 6
+    frame if [ answer f | answer != f.p.count 8660 ] [ allCorrect := false ]
+    run add 1
+]
+
+let line Text
+line append "Permute: " append iterations append " runs, all counted 8660: " append allCorrect
+frame send console line

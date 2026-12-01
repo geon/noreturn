@@ -44,7 +44,7 @@ BUILTINS = {
     "fromFloat": 1,  # n fromFloat f: f without its fraction
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "not": 0, "and": 1, "or": 1,
-    "push": 1, "put": 2, "swap": 2, "filter": 1, "each": 1,
+    "push": 1, "pop": 0, "put": 2, "swap": 2, "filter": 1, "each": 1,  # pop: drop the last element
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.

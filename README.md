@@ -181,4 +181,7 @@ frame send console line
 ```
 python3 noreturnc.py examples/quicksort.noreturn --run
 ./run_tests.sh
+benchmarks/run.py
 ```
+
+`benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times.

@@ -1,0 +1,57 @@
+# towers.noreturn: the Towers benchmark from Are We Fast Yet (Marr et al., 2016).
+#
+# Moves a tower of 14 disks from the first pile to the second: 8191 moves.
+# The original keeps each pile as a linked list of disks; here a pile is an
+# array used as a stack, inside an array of piles, inside the record.
+
+let Pile Array of Int
+let Piles Array of Pile
+let Towers Object
+    field piles Piles
+    field moves Int
+    field valid Bool        # no disk was ever put on a smaller one
+
+Towers define moveTopDisk [ t from to |
+    let top t.piles.from.length sub 1
+    let disk t.piles.from.top
+    t.piles.from pop
+    let below t.piles.to.length sub 1
+    frame if [ answer f | answer >= f.below 0 ] [
+        frame if [ answer f | answer >= f.disk f.t.piles.to.below ] [ t.valid := false ]
+    ]
+    t.piles.to push disk
+    t.moves add 1
+]
+
+Towers define moveDisks [ t disks from to |
+    frame ifElse [ answer f | answer == f.disks 1 ] [ t moveTopDisk from to ] [
+        let other 3
+        other sub from sub to
+        let fewer disks sub 1
+        t moveDisks fewer from other
+        t moveTopDisk from to
+        t moveDisks fewer other to
+    ]
+]
+
+let iterations 300
+let run 0
+let allCorrect true
+frame while [ answer f | answer < f.run f.iterations ] [
+    let t Towers
+    t.valid := true
+    t.piles push Pile push Pile push Pile
+    let disk 13
+    frame while [ answer f | answer >= f.disk 0 ] [
+        t.piles.0 push disk
+        disk sub 1
+    ]
+    t moveDisks 13 0 1
+    frame if [ answer f | answer != f.t.moves 8191 ] [ allCorrect := false ]
+    frame if [ answer f | answer == f.t.valid false ] [ allCorrect := false ]
+    run add 1
+]
+
+let line Text
+line append "Towers: " append iterations append " runs, all made 8191 valid moves: " append allCorrect
+frame send console line

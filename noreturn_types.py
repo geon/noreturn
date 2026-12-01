@@ -418,11 +418,13 @@ class Checker:
         elif name == "actor":
             self.expect("Address", t, line, "actor receiver")
             self.check_function(args[1], [args[0], OBJECT, "Address"], line, "actor handler")
-        elif name in ("push", "put", "swap", "filter", "each"):
+        elif name in ("push", "pop", "put", "swap", "filter", "each"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")
             elem = self.classes.element(t)
-            if name == "push":
+            if name == "pop":
+                pass
+            elif name == "push":
                 self.expect(elem, args[0], line, f"push into {t}")
             elif name == "put":
                 self.expect("Int", args[0], line, "put index")

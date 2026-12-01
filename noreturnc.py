@@ -44,7 +44,12 @@ BUILTINS = {
     "fromFloat": 1,  # n fromFloat f: f without its fraction
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "not": 0, "and": 1, "or": 1,
-    "push": 1, "pop": 0, "put": 2, "swap": 2, "filter": 1, "each": 1,  # pop: drop the last element
+    "push": 1, "pop": 0, "put": 2, "swap": 2, "filter": 1,  # pop: drop the last element
+    # Stepping through a source, an array or a Range:
+    "each": 1,     # source each [ element | ... ]: on a copy of each element
+    "map": 1,      # items map [ element | ... ]: change every element in place
+    "collect": 2,  # items collect source [ item element | ... ]: one new item per element
+    "fold": 2,     # total fold source [ total element | ... ]: the receiver takes in each element
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
@@ -56,7 +61,7 @@ FRAME_MESSAGES = {"if": 2, "ifElse": 3, "while": 2, "run": 1, "send": 2, "receiv
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "String", "Array", "Text", "Address",
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "String", "Array", "Text", "Address", "Range",
                    "Block", "Function", "Frame"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Operator messages and the C names of their builtins.
@@ -182,10 +187,10 @@ class Arg:
 # ---------------------------------------------------------------- parser
 
 class Parser:
-    def __init__(self, toks):
+    def __init__(self, toks, prelude_arity=None):
         self.toks = toks
         self.pos = 0
-        self.arity = dict(BUILTINS)
+        self.arity = dict(prelude_arity or BUILTINS)  # the prelude's methods, like Range until
         self.depth = 0  # how many blocks deep the parser is
         # Classes: the built-in ones, and every capitalized let at the top level.
         self.classes = list(BUILTIN_CLASSES)
@@ -560,6 +565,8 @@ class Frame:
             elif classes.is_record(t):
                 slot, t = classes.field(t, g)
                 expr = f"{expr}.as.r->f[{slot}]"
+            elif t == "Text" and g == "length" and k == len(segs) - 1:
+                return "Int", f"nr_int({expr}.as.t->len)"
             else:
                 return None
         return t, expr
@@ -676,10 +683,7 @@ class Frame:
                 label = self.comp.new_name("B")
                 self.pending.append((label, stmts))
                 return f"nr_block(&&{label}, (void *)ks)"
-            child = Frame(self.comp, params, stmts, self, self.comp.checker.scope_for(a))
-            child.generate()
-            caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
-            return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})"
+            return self.closure(a)[0]
         name = a.val
         if name in LITERALS:
             return LITERALS[name]
@@ -688,6 +692,14 @@ class Frame:
                 raise CompileError(a.line, f"unknown class {name}")
             return f"nr_new_instance(nrc_{name})"
         return f"nr_retain({self.val(name, a.line)})"
+
+    def closure(self, a):
+        """A block with parameters: (C expression creating it, its Frame)."""
+        params, stmts = a.val
+        child = Frame(self.comp, params, stmts, self, self.comp.checker.scope_for(a))
+        child.generate()
+        caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
+        return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})", child
 
     # -- statements
 
@@ -795,8 +807,55 @@ class Frame:
         rel = " ".join(f"nr_release({t});" for t in temps)
         self.emit(" ".join(p for p in ["{", decls, ref, call, rel, "}"] if p))
 
+    def gen_loop(self, target, m, ttype):
+        """each, map, collect and fold with a block written in place, whose classes the
+        checker proved, over a source of a proven class: a C loop that calls the block's
+        function directly, with no dispatch. Returns False otherwise."""
+        classes = self.comp.checker.classes
+        block = m.args[-1]
+        if target == "pe" or block.kind != "block" or block.val[0] is None:
+            return False  # a path receiver: its pointer must not outlive the source's copy
+        if self.comp.checker.scope_for(block) is None:
+            return False
+        source = m.args[0] if m.name in ("collect", "fold") else None
+        stype = self.static_type(source) if source else ttype
+        if stype is None or classes.source_element(stype) in (None, "Object"):
+            return False
+        if m.name in ("map", "collect") and not classes.is_array(ttype):
+            return False
+        make, child = self.closure(block)
+        fn = child.fn
+        x = lvalue(target)
+        src = self.arg_expr(source) if source else f"nr_retain({x})"
+        self.emit(f"{{ Value blk = {make}; Env *env = blk.as.f.env; Value src = {src};")
+        if m.name == "map":
+            # the receiver is the source: change its elements where they are
+            self.emit(f"  nr_release(src); nr_arr_unique({target});")
+            self.emit(f"  for (long k = 0; k < {x}.as.a->len; k++) {fn}(&{x}.as.a->data[k], NULL, env);")
+            self.emit("  nr_release(blk); }")
+            return True
+        if classes.is_array(stype):
+            self.emit("  for (long k = 0; k < src.as.a->len; k++) { Value el = src.as.a->data[k];")
+        else:
+            self.emit("  for (int64_t k = src.as.r->f[0].as.i, end = src.as.r->f[1].as.i; k < end; k++) {"
+                      " Value el = nr_int(k);")
+        if m.name == "each":
+            self.emit(f"    Value e = nr_retain(el); {fn}(&e, NULL, env); nr_release(e);")
+        elif m.name == "fold":
+            self.emit(f"    {fn}({target}, &el, env);")
+        else:  # collect: a fresh item, filled in by the block, moved into the array
+            item = classes.element(ttype)
+            proto = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(
+                item, f"nr_new_instance(nrc_{item})")
+            self.emit(f"    Value item = {proto}; {fn}(&item, &el, env); nr_push_fast({target}, item);")
+        self.emit("  }")
+        self.emit("  nr_release(src); nr_release(blk); }")
+        return True
+
     def gen_fast_send(self, target, m, ttype):
         """Plain C for messages whose classes the checker proved. Returns False otherwise."""
+        if m.name in ("each", "map", "collect", "fold") and self.gen_loop(target, m, ttype):
+            return True
         x = lvalue(target)
         if ttype == "Int" and m.name in ("add", "sub", "mul"):
             f = self.fast(m.args[0])
@@ -924,7 +983,7 @@ class Frame:
 class Compiler:
     def __init__(self):
         self.counter = 0
-        self.names = ["length"]  # the runtime expects "length" to be name 0
+        self.names = ["length", "from", "until"]  # the runtime expects these first: NR_ID_*
         self.globals = []
         self.functions = []
 
@@ -939,10 +998,11 @@ class Compiler:
 
     def compile(self, src, runtime, prelude=""):
         try:
-            prelude_stmts = Parser(lex(prelude)).parse_program()
+            prelude_parser = Parser(lex(prelude))
+            prelude_stmts = prelude_parser.parse_program()
         except CompileError as e:
             raise CompileError("?", f"in prelude.noreturn: {e}")
-        parser = Parser(lex(src))
+        parser = Parser(lex(src), prelude_parser.arity)
         program = prelude_stmts + parser.parse_program()
         self.classes = parser.classes
         import noreturn_types

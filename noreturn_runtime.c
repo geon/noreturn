@@ -38,6 +38,8 @@ static const char *nr_tag_names[] = {
  * The compiler always interns "length" first. */
 static const char *const *nr_names;
 #define NR_ID_LENGTH 0
+#define NR_ID_FROM 1   /* Range's fields: the compiler interns these next */
+#define NR_ID_UNTIL 2
 
 typedef struct Value Value;
 typedef struct Env Env;
@@ -514,6 +516,8 @@ static Value nr_path_get(NrSlot *slots, int nslots, Value root, const NrSeg *seg
         } else if (cur.tag == T_RECORD) {
             if (s->is_int) nr_fail("path: a record has no field %lld", (long long)s->v);
             cur = cur.as.r->f[nr_field_slot(cur.as.r->cls, (int)s->v)];
+        } else if (cur.tag == T_TEXT && !s->is_int && s->v == NR_ID_LENGTH) {
+            cur = nr_int(cur.as.t->len);
         } else {
             nr_fail("path: cannot step into %s", nr_tag_names[cur.tag]);
         }
@@ -870,18 +874,80 @@ static void nr_b_swap(Value *self, Value i, Value j) {
     d[i.as.i] = d[j.as.i];
     d[j.as.i] = t;
 }
-/* Run the block [ element | ... ] once per element, on a copy of it. */
+/* ---- sources: what each, collect and fold step through ----
+ * An array's elements, or a Range's Ints: from up to, but not including, until.
+ * Range is a record class made at start-up; the prelude gives it its messages. */
+
+static NrClass *nrc_Range;
+
+static long nr_source_len(Value src, const char *name) {
+    if (src.tag == T_ARRAY) return src.as.a->len;
+    if (src.tag == T_RECORD && nr_inherits(src.as.r->cls, nrc_Range)) {
+        int64_t n = src.as.r->f[1].as.i - src.as.r->f[0].as.i;
+        return n > 0 ? (long)n : 0;
+    }
+    nr_fail("%s: expected an array or a Range to step through, got %s", name, nr_type_name(src));
+    return 0;
+}
+
+/* Element k of a source. Borrowed: the source keeps it. */
+static inline Value nr_source_at(Value src, long k) {
+    return src.tag == T_ARRAY ? src.as.a->data[k] : nr_int(src.as.r->f[0].as.i + k);
+}
+
+static void nr_expect_block(Value f, int nparams, const char *name, const char *shape) {
+    if (f.tag != T_FUNCTION || f.as.f.nparams != nparams) nr_fail("%s: the block must be %s", name, shape);
+}
+
+/* `source each [ element | ... ]`: run the block on a copy of each element. */
 static void nr_b_each(Value *self, Value f) {
-    nr_expect(self, T_ARRAY, "each", "receiver");
-    nr_expect(&f, T_FUNCTION, "each", "argument");
-    if (f.as.f.nparams != 1) nr_fail("each: the block must be [ element | ... ]");
+    nr_expect_block(f, 1, "each", "[ element | ... ]");
     Value src = nr_retain(*self);
-    for (long k = 0; k < src.as.a->len; k++) {
-        Value element = nr_retain(src.as.a->data[k]);
+    long n = nr_source_len(src, "each");
+    for (long k = 0; k < n; k++) {
+        Value element = nr_retain(nr_source_at(src, k));
         f.as.f.fn(&element, NULL, f.as.f.env);
         nr_release(element);
     }
     nr_release(src);
+}
+
+/* `items map [ element | ... ]`: change every element in place. Each one is
+ * the block's receiver, so it keeps its class. */
+static void nr_b_map(Value *self, Value f) {
+    nr_expect(self, T_ARRAY, "map", "receiver");
+    nr_expect_block(f, 1, "map", "[ element | ... ]");
+    nr_arr_unique(self);
+    /* The block can change only its element: the array stays where it is. */
+    for (long k = 0; k < self->as.a->len; k++) f.as.f.fn(&self->as.a->data[k], NULL, f.as.f.env);
+}
+
+/* `items collect source [ item element | ... ]`: one new item per element of the
+ * source. Each starts as a copy of the item class's prototype; the block fills it in. */
+static void nr_b_collect(Value *self, Value src, Value f) {
+    nr_expect(self, T_ARRAY, "collect", "receiver");
+    nr_expect_block(f, 2, "collect", "[ item element | ... ]");
+    NrClass *elem = self->as.a->cls->elem;
+    if (!elem || !elem->prototype)
+        nr_fail("collect: %s holds %s, which has no instance to start from",
+                self->as.a->cls->name, elem ? elem->name : "Object");
+    long n = nr_source_len(src, "collect");
+    for (long k = 0; k < n; k++) {
+        Value item = nr_new_instance(elem), element = nr_source_at(src, k);
+        f.as.f.fn(&item, &element, f.as.f.env);
+        nr_b_push(self, item);
+        nr_release(item);
+    }
+}
+
+/* `total fold source [ total element | ... ]`: the receiver takes in every element. */
+static void nr_b_fold(Value *self, Value src, Value f) {
+    nr_expect_block(f, 2, "fold", "[ receiver element | ... ]");
+    long n = nr_source_len(src, "fold");
+    for (long k = 0; k < n; k++) {
+        Value element = nr_source_at(src, k);
+        f.as.f.fn(self, &element, f.as.f.env);
+    }
 }
 
 /* Keep the elements for which the condition block [ answer element | ... ] answers true. */
@@ -1448,6 +1514,9 @@ static void nr_start(void) {
     sigaction(SIGBUS, &sa, NULL);
     nr_new_address();
     NR_BOX(NR_CONSOLE_ADDR)->kind = NR_CONSOLE;
+    nrc_Range = nr_subclass("Range", nrc_Object);
+    nr_add_field(nrc_Range, NR_ID_FROM, nrc_Int);
+    nr_add_field(nrc_Range, NR_ID_UNTIL, nrc_Int);
     nr_new_address();
     NR_BOX(NR_NETWORK_ADDR)->kind = NR_NETWORK;
 }

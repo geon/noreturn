@@ -45,7 +45,8 @@ class Classes:
         self.parent = {c: OBJECT for c in BUILTIN_CLASSES}
         self.parent[OBJECT] = None
         self.elem = {}
-        self.fields = {}   # record class -> [(field name, class)], inherited fields first
+        # record class -> [(field name, class)], inherited fields first. Range is built in.
+        self.fields = {"Range": [("from", "Int"), ("until", "Int")]}
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
         for s in program:
@@ -108,6 +109,17 @@ class Classes:
 
     def is_record(self, t):
         return isinstance(t, str) and t in self.fields
+
+    def source_element(self, t):
+        """The class of what each, collect and fold step through in t, or None
+        if t is no source: an array's elements, or a Range's Ints."""
+        if t == OBJECT:
+            return OBJECT
+        if self.is_array(t):
+            return self.element(t)
+        if isinstance(t, str) and self.inherits(t, "Range"):
+            return "Int"
+        return None
 
     def field(self, t, name):
         """(slot, class) of a record's field, or None."""
@@ -287,6 +299,8 @@ class Checker:
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]
+            elif t == "Text" and g == "length":
+                t = "Int"
             elif t == OBJECT:
                 return OBJECT
             else:
@@ -418,7 +432,26 @@ class Checker:
         elif name == "actor":
             self.expect("Address", t, line, "actor receiver")
             self.check_function(args[1], [args[0], OBJECT, "Address"], line, "actor handler")
-        elif name in ("push", "pop", "put", "swap", "filter", "each"):
+        elif name == "each":
+            elem = self.classes.source_element(t)
+            if elem is None:
+                raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
+            self.check_function(args[0], [elem], line, "each")
+        elif name in ("collect", "fold"):
+            elem = self.classes.source_element(args[0])
+            if elem is None:
+                raise CompileError(line, f"{name}: expected an array or a Range to step through, "
+                                         f"got {name_of(args[0])}")
+            if name == "collect":
+                if not self.classes.is_array(t):
+                    raise CompileError(line, f"collect: the receiver must be an array, got {name_of(t)}")
+                item = self.classes.element(t)
+                if not self.classes.has_prototype(item):
+                    raise CompileError(line, f"collect: {t} holds {item}, which has no instance to start from")
+                self.check_function(args[1], [item, elem], line, "collect")
+            else:
+                self.check_function(args[1], [t, elem], line, "fold")
+        elif name in ("push", "pop", "put", "swap", "filter", "map"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")
             elem = self.classes.element(t)
@@ -435,7 +468,7 @@ class Checker:
             elif name == "filter":
                 self.check_function(args[0], ["Bool", elem], line, "filter")
             else:
-                self.check_function(args[0], [elem], line, "each")
+                self.check_function(args[0], [elem], line, "map")
         elif name == "append":
             self.expect("Text", t, line, "append")
         elif name in ("appendDecimal", "appendFloat", "appendText", "appendAddress", "appendFields"):

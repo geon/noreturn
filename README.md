@@ -91,6 +91,37 @@ whole fromFloat f   # f without its fraction; an error if it doesn't fit
 
 `mod` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
 
+## Arrays and ranges
+
+An array understands `push`, `pop` (drop the last element), `put`, `swap` and `filter`. A `Text` has a `length` too: `line.length`.
+
+To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:
+
+```
+squares map [ n | n add 1 ]                      # change every element in place
+labels collect squares [ t n | t append n ]      # one new element per source element
+total fold squares [ sum n | sum add n ]         # the receiver takes in every element
+squares each [ n | frame send console n ]        # on a copy: for sending, not changing
+```
+
+`collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Texts out. Messages chain on the receiver, so a pipeline reads left to right:
+
+```
+let names Texts
+    collect people [ t p | t append p.name ]
+    filter [ keep t | keep != t.length 0 ]
+```
+
+A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`. Most counting loops become one:
+
+```
+let ten Range until 10            # 0 to 9
+let teens Range from 13 until 20
+let squares Ints collect ten [ s i | s := i mul i ]
+```
+
+When the block is written in place and the classes are proven, these compile to C loops that call the block directly. See `examples/pipelines.noreturn`.
+
 ## Formatting
 
 `append` writes a value into a `Text`. A class says how its values are written with `format`, a block whose receiver is the `Text` being built:

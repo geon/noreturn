@@ -451,7 +451,8 @@ class Frame:
             return
         if t in self.em.custom_formats:
             raise not_yet(m.line, f"append with {self.em.display(t)}'s own format")
-        fn = {"Int": "nr_str_append_int", "Bool": "nr_str_append_bool", "String": "nr_str_append_str"}.get(t)
+        fn = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
+              "String": "nr_str_append_str"}.get(t)
         if fn is None:
             raise not_yet(m.line, f"append of {self.em.display(t)}")
         self.emit(f"{fn}({p}, {c});", depth)

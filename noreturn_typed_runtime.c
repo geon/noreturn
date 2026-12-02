@@ -162,6 +162,20 @@ NR_FN void nr_str_append_int(NrString **s, int64_t n) {
     int k = snprintf(buf, sizeof buf, "%lld", (long long)n);
     nr_str_append(s, buf, k);
 }
+/* The shortest text that reads back as the same Float, with a .0 on a whole
+ * number: what the old runtime's appendFloat writes. */
+NR_FN void nr_str_append_float(NrString **s, double d) {
+    char buf[40];
+    if (isnan(d)) { nr_str_append(s, "nan", 3); return; }
+    if (isinf(d)) { if (d < 0) nr_str_append(s, "-inf", 4); else nr_str_append(s, "inf", 3); return; }
+    int n = 0;
+    for (int digits = 1; digits <= 17; digits++) {
+        n = snprintf(buf, sizeof buf, "%.*g", digits, d);
+        if (strtod(buf, NULL) == d) break;
+    }
+    if (!strpbrk(buf, ".e")) { buf[n++] = '.'; buf[n++] = '0'; buf[n] = 0; }
+    nr_str_append(s, buf, n);
+}
 NR_FN void nr_str_append_bool(NrString **s, uint8_t b) {
     if (b) nr_str_append(s, "true", 4); else nr_str_append(s, "false", 5);
 }

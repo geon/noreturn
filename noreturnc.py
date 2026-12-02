@@ -1409,7 +1409,7 @@ class Compiler:
         self.modules.append(module)
         return module
 
-    def compile(self, src, runtime, prelude="", path=None, lib_dirs=()):
+    def compile(self, src, runtime, prelude="", path=None, lib_dirs=(), typed=False):
         self.base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
         # Where imports are looked for after the importing file's own directory.
         env = [d for d in os.environ.get("NORETURN_PATH", "").split(os.pathsep) if d]
@@ -1429,6 +1429,9 @@ class Compiler:
         self.entry = len(self.modules) - 1
         import noreturn_types
         self.checker = noreturn_types.check(self.modules)
+        if typed:
+            import noreturn_typed
+            return noreturn_typed.generate(self, runtime)
         # A static closure for each version of each method, named before any code is
         # generated, so a call can name the version it runs.
         self.method_globals = {}
@@ -1468,7 +1471,7 @@ class Compiler:
 
 
 def main(argv):
-    args, lib_dirs, out_path, run = [], [], None, False
+    args, lib_dirs, out_path, run, typed = [], [], None, False, False
     rest = iter(argv[1:])
     for a in rest:
         if a == "-o":
@@ -1479,27 +1482,34 @@ def main(argv):
             lib_dirs.append(a[2:])
         elif a == "--run":
             run = True
+        elif a == "--typed":
+            typed = True
         else:
             args.append(a)
     if len(args) != 1 or "" in lib_dirs:
-        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run]", file=sys.stderr)
+        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run] [--typed]",
+              file=sys.stderr)
         return 2
     src_path = args[0]
     out_path = out_path or os.path.splitext(src_path)[0] + ".c"
     here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "noreturn_runtime.c")) as f:
-        runtime = f.read()
-    # Actors are coroutines: minicoro is inlined ahead of the runtime, like the runtime itself.
-    with open(os.path.join(here, "minicoro.h")) as f:
-        runtime = ("#define MINICORO_IMPL\n"
-                   + f.read() + "\n" + runtime)
+    if typed:  # the new back end has a runtime of its own, without actors yet
+        with open(os.path.join(here, "noreturn_typed_runtime.c")) as f:
+            runtime = f.read()
+    else:
+        with open(os.path.join(here, "noreturn_runtime.c")) as f:
+            runtime = f.read()
+        # Actors are coroutines: minicoro is inlined ahead of the runtime, like the runtime itself.
+        with open(os.path.join(here, "minicoro.h")) as f:
+            runtime = ("#define MINICORO_IMPL\n"
+                       + f.read() + "\n" + runtime)
     with open(os.path.join(here, "prelude.noreturn")) as f:
         prelude = f.read()
     with open(src_path) as f:
         src = f.read()
     comp = Compiler()
     try:
-        c = comp.compile(src, runtime, prelude, src_path, lib_dirs)
+        c = comp.compile(src, runtime, prelude, src_path, lib_dirs, typed)
     except CompileError as e:
         where = (os.path.normpath(os.path.join(os.path.dirname(src_path), e.file))
                  if e.file and e.file != "prelude.noreturn" else (e.file or src_path))

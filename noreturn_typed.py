@@ -1,0 +1,515 @@
+"""The typed back end: C where every value has the C type of its class.
+
+Selected with `noreturnc.py --typed`. It takes the program as the checker left
+it, so every variable and argument has a class, and emits plain C: Ints are
+int64_t, arrays are counted buffers of their elements, and a method is one C
+function per class it was checked for, called directly.
+
+It covers stage 3's first slice of docs/static-types-plan.md. Anything else is
+a compile error rather than a quiet fallback to the old back end.
+"""
+from noreturnc import BUILTINS, LITERALS, OPS, CompileError, c_string, let_targets
+
+# The C type of each built-in class the back end knows.
+C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Range": "NrRange", "String": "NrString *"}
+PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0, 1})", "String": "NULL"}
+SCALARS = ("Int", "Float", "Bool")
+RANGE_FIELDS = {"from": "from", "until": "until", "by": "step"}
+FLOAT_OPS = {"sqrt": "sqrt", "floor": "floor", "ceil": "ceil", "round": "round", "truncate": "trunc"}
+
+
+def not_yet(line, what):
+    return CompileError(line, f"not in the typed back end yet: {what}")
+
+
+def changed_names(stmts, acc):
+    """Every variable a frame's statements change: the root of a statement's
+    receiver, a let's target or a for's variable, in bodies too."""
+    for s in stmts:
+        if s.target[0] in ("var", "path"):
+            acc.add(s.target[1])
+        for m in s.msgs:
+            if s.target == ("frame",) and m.name in ("for", "receive"):
+                acc.add(m.args[0].val)
+            for a in m.args:
+                if a.kind == "block" and a.val[0] is None:
+                    changed_names(a.val[1], acc)
+    return acc
+
+
+class Emitter:
+    def __init__(self, comp):
+        self.comp = comp
+        self.checker = comp.checker
+        self.classes = comp.checker.classes
+        self.functions = []  # (prototype, lines)
+        self.arrays = []     # array classes, in the order they were created
+        # Classes whose format the program replaced: append would have to run it.
+        prelude = {id(m.args[0]) for s in comp.modules[0].stmts for m in s.msgs if m.name == "format"}
+        self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
+        self.method_names = {}  # (id of the method's block, class) -> C function
+
+    def display(self, cls):
+        return self.comp.display.get(cls, cls)
+
+    # -- classes
+
+    def ctype(self, cls, line):
+        if cls in C_TYPES:
+            return C_TYPES[cls]
+        if self.classes.is_array(cls):
+            elem = self.classes.element(cls)
+            if elem not in SCALARS:
+                raise not_yet(line, f"{self.display(cls)}, an array of {self.display(elem)}")
+            return f"nr_A_{cls} *"
+        raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
+
+    def prototype(self, cls, line):
+        self.ctype(cls, line)
+        return PROTOTYPES.get(cls, "NULL")
+
+    def heap(self, cls):
+        """The C name of an array class's functions, or None for a plain C value."""
+        if cls == "String":
+            return "NrString"
+        if self.classes.is_array(cls):
+            return f"nr_A_{cls}"
+        return None
+
+    def gather_classes(self):
+        for module in self.comp.modules:
+            for s in module.stmts:
+                if s.target[0] != "class":
+                    continue
+                cls = s.target[1]
+                for m in s.msgs:
+                    if m.name == "format" and module is not self.comp.modules[0]:
+                        raise not_yet(m.line, "format blocks")
+                if s.let:
+                    if self.classes.is_record(cls):
+                        raise not_yet(s.line, f"record classes ({self.display(cls)})")
+                    if self.classes.is_array(cls) and self.classes.has_prototype(cls):
+                        self.ctype(cls, s.line)
+                        self.arrays.append(cls)
+        defined = {}
+        for module in self.comp.modules:
+            for s in module.stmts:
+                for m in s.msgs if s.target[0] == "class" else []:
+                    if m.name != "define":
+                        continue
+                    key = (s.target[1], m.args[0].val)
+                    if key in defined:
+                        raise CompileError(m.line, f"{self.display(key[0])} define {key[1]}: defined twice; "
+                                                   "the typed back end calls one version per class")
+                    defined[key] = True
+                    for cls, scope in self.checker.method_instances.get(id(m.args[1]), []):
+                        self.method_names[(id(m.args[1]), cls)] = f"nr_m_{cls}_{m.args[0].val}"
+
+    # -- the program
+
+    def generate(self, runtime):
+        self.gather_classes()
+        for k, module in enumerate(self.comp.modules):
+            fn = "nr_main" if k == len(self.comp.modules) - 1 else f"nr_module{k}"
+            if k and k != len(self.comp.modules) - 1:
+                raise not_yet(module.stmts[0].line if module.stmts else 1, "imports")
+            Frame(self, fn, self.checker.scopes[k], None, [], module.stmts, top=True).generate()
+            for s in module.stmts:
+                if s.target[0] == "import":
+                    raise not_yet(s.line, "imports")
+                for m in s.msgs if s.target[0] == "class" else []:
+                    if m.name == "define":
+                        self.gen_method(m)
+        out = ["/* Generated by noreturnc --typed. */", runtime, ""]
+        for cls in self.arrays:
+            out.append(f"NR_ARRAY(nr_A_{cls}, {C_TYPES[self.classes.element(cls)]})")
+        out.append("")
+        out.extend(proto + ";" for proto, _ in self.functions)
+        out.append("")
+        for _, lines in self.functions:
+            out.extend(lines)
+            out.append("")
+        calls = " ".join(f"nr_module{k}();" for k in range(len(self.comp.modules) - 1))
+        out.append(f"int main(void) {{ {calls} nr_main(); return 0; }}")
+        return "\n".join(out) + "\n"
+
+    def gen_method(self, m):
+        block = m.args[1]
+        params, stmts = block.val
+        for cls, scope in self.checker.method_instances.get(id(block), []):
+            name = self.method_names[(id(block), cls)]
+            Frame(self, name, scope, params[0], params[1:], stmts, cls=cls).generate()
+
+
+class Frame:
+    """One C function: a module's top level, or one version of a method."""
+
+    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None):
+        self.em = em
+        self.classes = em.classes
+        self.fn = fn
+        self.scope = scope
+        self.receiver = receiver
+        self.params = params
+        self.body = body
+        self.top = top
+        self.cls = cls  # a method's receiver class
+        self.locals = []
+        for name in let_targets(body, []):
+            if name not in self.locals and name not in params and name != receiver and not name[0].isupper():
+                self.locals.append(name)
+        changed = changed_names(body, set())
+        # A parameter the body changes is the method's own: its array is retained.
+        self.owned_params = [p for p in params if p in changed and self.em.heap(self.vtype(p, 0))]
+        self.lines = []
+        self.temps = 0
+
+    # -- names
+
+    def vtype(self, name, line):
+        t = self.scope.vars.get(name)
+        if t is None:
+            if name in ("console", "network", "files"):
+                return "Address"
+            if self.scope.lookup(name) is not None:
+                raise not_yet(line, f"using {name} from the top level inside a method")
+            raise CompileError(line, f"'{name}' is used before its let")
+        return t
+
+    def var(self, name, line):
+        """The C lvalue of a variable, and its class."""
+        t = self.vtype(name, line)
+        if name in ("console", "network", "files") and t == "Address":
+            raise not_yet(line, f"{name} other than as the address of send")
+        if name == self.receiver:
+            return "(*self)", t
+        return f"v_{name}", t
+
+    def temp(self):
+        self.temps += 1
+        return f"t{self.temps}"
+
+    def emit(self, line, depth=1):
+        self.lines.append("    " * depth + line)
+
+    # -- expressions
+
+    def expr(self, a):
+        """(C expression, class) for an argument. Heap values are borrowed."""
+        line = a.line
+        if a.kind == "int":
+            return f"{a.val}LL", "Int"
+        if a.kind == "float":
+            return repr(a.val), "Float"
+        if a.kind == "str":
+            raise not_yet(line, "a String literal other than as the argument of append or let")
+        if a.kind == "path":
+            return self.path_read(a.val[0], a.val[1], line)
+        if a.kind == "block":
+            raise not_yet(line, "blocks with parameters")
+        name = a.val
+        if name in ("true", "false"):
+            return ("1" if name == "true" else "0"), "Bool"
+        if name in LITERALS:
+            raise not_yet(line, "nil")
+        if name[0].isupper():
+            return self.em.prototype(name, line), name
+        c, t = self.var(name, line)
+        if t == "Object" or not isinstance(t, str):
+            raise not_yet(line, "Object")
+        return c, t
+
+    def index(self, g, line):
+        if isinstance(g, int):
+            return f"{g}LL"
+        c, t = self.var(g, line)
+        return c
+
+    def path_read(self, root, segs, line):
+        c, t = self.var(root, line)
+        for g in segs:
+            if self.classes.is_array(t):
+                arr = self.em.heap(t)
+                if g == "length":
+                    c, t = f"{arr}_len({c})", "Int"
+                else:
+                    c, t = f"{arr}_at({c}, {self.index(g, line)})", self.classes.element(t)
+            elif t == "Range" and g in ("from", "until", "step"):
+                c, t = f"{c}.{g}", "Int"
+            elif t == "String" and g == "length":
+                c, t = f"NrString_len({c})", "Int"
+            else:
+                raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
+        return c, t
+
+    def path_ref(self, root, segs, line):
+        """(C pointer to the place a path names, made unique, its class)."""
+        c, t = self.var(root, line)
+        p = f"&{c}" if c != "(*self)" else "self"
+        for g in segs:
+            if self.classes.is_array(t):
+                p, t = f"{self.em.heap(t)}_ref({p}, {self.index(g, line)})", self.classes.element(t)
+            elif t == "Range" and g in ("from", "until", "step"):
+                p, t = f"&({p})->{g}", "Int"
+            else:
+                raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
+        return p, t
+
+    # -- statements
+
+    def gen_stmts(self, stmts, depth):
+        for s in stmts:
+            self.gen_stmt(s, depth)
+
+    def gen_stmt(self, s, depth):
+        kind = s.target[0]
+        if kind == "class":
+            return  # classes are C types; their methods are functions of their own
+        if kind == "import":
+            raise not_yet(s.line, "imports")
+        self.emit(f"/* line {s.line} */", depth)
+        if kind == "frame":
+            for m in s.msgs:
+                self.gen_control(m, depth)
+            return
+        if s.let:
+            name, value = s.let
+            c, t = self.var(name, s.line)
+            self.store(c, t, value, depth)
+        if kind == "var":
+            c, t = self.var(s.target[1], s.line)
+            for m in s.msgs:
+                self.gen_send(f"&{c}" if c != "(*self)" else "self", t, m, depth)
+        else:
+            _, root, segs = s.target
+            for m in s.msgs:
+                # The arguments are read before the place is made unique.
+                args = self.args(m, depth)
+                p, t = self.path_ref(root, segs, s.line)
+                pe = self.temp()
+                self.emit(f"{{ {self.em.ctype(t, s.line)} *{pe} = {p};", depth)
+                self.send(pe, t, m, args, depth + 1)
+                self.emit("}", depth)
+
+    def store(self, target, t, value, depth):
+        """target := value, for let: a copy of the value."""
+        if value.kind == "str":
+            if t != "String":
+                raise CompileError(value.line, f"let: this is {self.em.display(t)}, cannot hold String")
+            self.emit(f"NrString_release({target}); {target} = NULL;", depth)
+            self.append_literal(f"&{target}", value.val, depth)
+            return
+        c, vt = self.expr(value)
+        heap = self.em.heap(t)
+        if heap:
+            self.emit(f"{heap}_assign(&{target}, {c});", depth)
+        else:
+            self.emit(f"{target} = {c};", depth)
+
+    def append_literal(self, p, text, depth):
+        n = len(text.encode("utf-8"))
+        self.emit(f"nr_str_append({p}, {c_string(text)}, {n});", depth)
+
+    def args(self, m, depth):
+        """Evaluate a message's arguments into temporaries: [(C name, class)].
+        Literal Strings and the class of `is` stay as they are."""
+        out = []
+        for a in m.args:
+            if a.kind == "str":
+                out.append((a, "String literal"))
+                continue
+            c, t = self.expr(a)
+            constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
+                                                                             or a.val[0].isupper()))
+            if not constant and not (self.em.heap(t) and c == "NULL"):
+                # Taken now: the message may replace the variable it came from.
+                tmp = self.temp()
+                self.emit(f"{self.em.ctype(t, a.line)} {tmp} = {c};", depth)
+                c = tmp
+            out.append((c, t))
+        return out
+
+    def gen_send(self, p, t, m, depth):
+        args = self.args(m, depth)
+        self.send(p, t, m, args, depth)
+
+    def send(self, p, t, m, args, depth):
+        """Send m to the value at C pointer p, of class t."""
+        name, line = m.name, m.line
+        x = p[1:] if p.startswith("&") else f"(*{p})"
+        a = [c for c, _ in args]
+        ts = [k for _, k in args]
+        if name == ":=":
+            heap = self.em.heap(t)
+            if heap:
+                self.emit(f"{heap}_assign({p}, {a[0]});", depth)
+            elif ts[0] == "String literal":
+                raise not_yet(line, ":= with a String literal")
+            else:
+                self.emit(f"{x} = {a[0]};", depth)
+        elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
+            if t == "Int" and name in ("/", "%"):
+                self.emit(f"{x} = nr_{'div' if name == '/' else 'mod'}({x}, {a[0]});", depth)
+            else:
+                self.emit(f"{x} {name}= {a[0]};", depth)
+        elif name in OPS:
+            if ts[0] not in SCALARS:
+                raise not_yet(line, f"comparing {self.em.display(ts[0])} values")
+            self.emit(f"{x} = {a[0]} {name} {a[1]};", depth)
+        elif name == "!":
+            self.emit(f"{x} = !{x};", depth)
+        elif name in ("&&", "||"):
+            self.emit(f"{x} = {x} {name} {a[0]};", depth)
+        elif name in FLOAT_OPS:
+            self.emit(f"{x} = {FLOAT_OPS[name]}({x});", depth)
+        elif name == "fromInt":
+            self.emit(f"{x} = (double){a[0]};", depth)
+        elif name == "fromFloat":
+            self.emit(f"{x} = (int64_t){a[0]};", depth)
+        elif name in RANGE_FIELDS and t == "Range":
+            self.emit(f"{x}.{RANGE_FIELDS[name]} = {a[0]};", depth)
+        elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
+            arr = self.em.heap(t)
+            if name == "pop":
+                self.emit(f"{arr}_pop({p}, {c_string(self.em.display(t))});", depth)
+            else:
+                self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
+        elif name == "append" and t == "String":
+            self.gen_append(p, args[0], m, depth)
+        elif name in BUILTINS:
+            raise not_yet(line, f"the message {name}")
+        else:
+            self.gen_call(p, t, m, args, depth)
+
+    def gen_append(self, p, arg, m, depth):
+        c, t = arg
+        if t == "String literal":
+            self.append_literal(p, c.val, depth)
+            return
+        if t in self.em.custom_formats:
+            raise not_yet(m.line, f"append with {self.em.display(t)}'s own format")
+        fn = {"Int": "nr_str_append_int", "Bool": "nr_str_append_bool", "String": "nr_str_append_str"}.get(t)
+        if fn is None:
+            raise not_yet(m.line, f"append of {self.em.display(t)}")
+        self.emit(f"{fn}({p}, {c});", depth)
+
+    def gen_call(self, p, t, m, args, depth):
+        """A method of the receiver's class: its version for that class, called directly."""
+        block = self.classes.find_method(t, m.name)
+        if block is None:
+            raise CompileError(m.line, f"{self.em.display(t)} does not understand '{m.name}'")
+        fn = self.em.method_names.get((id(block), t))
+        if fn is None:
+            raise not_yet(m.line, f"{m.name} on {self.em.display(t)}: no version was checked for it")
+        a = []
+        held = []
+        for c, at in args:
+            if at == "String literal":
+                raise not_yet(m.line, "a String literal as a method argument")
+            heap = self.em.heap(at)
+            if heap and self.em.heap(t):
+                # The receiver may be the same buffer: holding the argument makes the
+                # method copy the receiver before changing it.
+                held.append((heap, c))
+            a.append(c)
+        for heap, c in held:
+            self.emit(f"{heap}_retain({c});", depth)
+        self.emit(f"{fn}({', '.join([p] + a)});", depth)
+        for heap, c in held:
+            self.emit(f"{heap}_release({c});", depth)
+
+    # -- control flow
+
+    def cond(self, a):
+        c, t = self.expr(a)
+        if t != "Bool":
+            raise CompileError(a.line, f"expected a Bool, got {self.em.display(t)}")
+        return c
+
+    def gen_control(self, m, depth):
+        a = m.args
+        if m.name in ("if", "unless"):
+            neg = "!" if m.name == "unless" else ""
+            self.emit(f"if ({neg}({self.cond(a[0])})) {{", depth)
+            self.gen_stmts(a[1].val[1], depth + 1)
+            self.emit("}", depth)
+        elif m.name == "ifElse":
+            self.emit(f"if ({self.cond(a[0])}) {{", depth)
+            self.gen_stmts(a[1].val[1], depth + 1)
+            self.emit("} else {", depth)
+            self.gen_stmts(a[2].val[1], depth + 1)
+            self.emit("}", depth)
+        elif m.name == "loop":
+            self.emit("for (;;) {", depth)
+            self.gen_stmts(a[0].val[1], depth + 1)
+            self.emit("}", depth)
+        elif m.name == "stop":
+            self.emit("break;", depth)
+        elif m.name == "for":
+            self.gen_for(m, depth)
+        elif m.name == "send":
+            if a[0].kind != "name" or a[0].val != "console":
+                raise not_yet(m.line, "send to an address other than console")
+            c, t = self.expr(a[1]) if a[1].kind != "str" else (None, "String")
+            if t != "String" or c is None:
+                raise not_yet(m.line, "sending anything but a String variable to console")
+            self.emit(f"nr_console_print({c});", depth)
+        else:
+            raise not_yet(m.line, m.name)
+
+    def gen_for(self, m, depth):
+        name, source, body = m.args
+        var, vt = self.var(name.val, m.line)
+        c, t = self.expr(source)
+        if t == "Range":
+            r, n, x = self.temp(), self.temp(), self.temp()
+            self.emit(f"{{ NrRange {r} = {c}; long {n} = nr_range_len({r}); int64_t {x} = {r}.from;", depth)
+            self.emit(f"for (long k{r} = 0; k{r} < {n}; k{r}++, {x} += {r}.step) {{", depth + 1)
+            self.emit(f"{var} = {x};", depth + 2)
+            self.gen_stmts(body.val[1], depth + 2)
+            self.emit("} }", depth + 1)
+        elif self.classes.is_array(t):
+            arr, src = self.em.heap(t), self.temp()
+            # The loop holds the array as it was, so the body may change the variable.
+            self.emit(f"{{ {arr} *{src} = {c}; {arr}_retain({src});", depth)
+            self.emit(f"for (long k{src} = 0; k{src} < {arr}_len({src}); k{src}++) {{", depth + 1)
+            self.emit(f"{var} = {src}->data[k{src}];", depth + 2)
+            self.gen_stmts(body.val[1], depth + 2)
+            self.emit("}", depth + 1)
+            self.emit(f"{arr}_release({src}); }}", depth + 1)
+        else:
+            raise not_yet(m.line, f"for over {self.em.display(t)}")
+
+    # -- the function
+
+    def generate(self):
+        self.gen_stmts(self.body, 1)
+        if self.top:
+            proto = f"static void {self.fn}(void)"
+        else:
+            ps = [f"{self.em.ctype(self.cls, 0)} *self"]
+            for p in self.params:
+                t = self.vtype(p, 0)
+                if t not in SCALARS and not self.em.heap(t):
+                    raise not_yet(0, f"a parameter of class {self.em.display(t)}")
+                ps.append(f"{self.em.ctype(t, 0)} v_{p}")
+            proto = f"static void {self.fn}({', '.join(ps)})"
+        out = [proto + " {"]
+        for p in self.owned_params:
+            out.append(f"    {self.em.heap(self.vtype(p, 0))}_retain(v_{p});")
+        for name in self.locals:
+            t = self.vtype(name, 0)
+            if t == "Object" or not isinstance(t, str):
+                raise not_yet(0, f"{name}, an Object")
+            out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
+        out.extend(self.lines)
+        for name in self.locals + self.owned_params:
+            heap = self.em.heap(self.vtype(name, 0))
+            if heap:
+                out.append(f"    {heap}_release(v_{name});")
+        out.append("}")
+        self.em.functions.append((proto, out))
+
+
+def generate(comp, runtime):
+    return Emitter(comp).generate(runtime)

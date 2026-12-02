@@ -144,8 +144,14 @@ Each stage ends with every example and test passing and the benchmarks run.
 
 - **Recursive classes.** A Tree holding an `Array of Tree` needs a class to be
   named before it is complete. Generics make this more pressing.
-- **Several parameter classes** (a Map needs a key and a value). One is enough
-  for Array and Stack; more can come later.
+- **Testing and unboxing in one step.** After `is message Address`, the body
+  still needs `let joiner Address; joiner := message`. A message that unboxes
+  only if the class matches, and answers whether it did (like Swift's
+  `if let`), would remove the redundancy without flow analysis. Deferred.
+- **Class parameters inside method bodies** (`let spare Item`). Stage 1 allows
+  them only in field and method parameter declarations; with one version per
+  class they can work in bodies too, once the new back end compiles each
+  version on its own.
 - **Errors in generic code** surface per binding. Keep the messages pointing at
   both the generic code and the binding that broke it.
 - **Large records copied often by `let`.** If that shows up, the compiler
@@ -153,3 +159,131 @@ Each stage ends with every example and test passing and the benchmarks run.
 - **Blocks as values.** A block stored in a variable and called later needs a
   declared signature; decide whether its class names its parameter classes
   (`Block of Int`), and add a general way to call one.
+
+## Where things stand (2026-12-02)
+
+- Stages 1 and 2 are done, and stage 3's first slice: Sieve runs on the typed
+  back end. All 20 tests in `run_tests.sh` pass (19, and Sieve typed). The Chat test
+  needs port 8080 free; the HTTP tests use 8081 and 8082. When a port is taken
+  by a server the user is running, the tests refuse to start rather than talk
+  to it: run them against a copy on another port instead.
+- Benchmarks (`benchmarks/run.py --typed`), against C, old back end then typed:
+  Sieve 3.3x then 1.8x; Permute 3.2x, Queens 3.6x, Towers 6.6x, Bounce 3.7x,
+  NBody 3.1x on the old back end only.
+- Next: stage 3's second slice, records of the program's own (Permute and
+  Queens); see "The slices after".
+
+## Stage 3, first slice: Sieve
+
+Sieve compiled by a new back end, beside the old one, printing the same line.
+
+### Where it lives
+
+- `noreturn_typed.py`: the new emitter. It reuses the lexer, parser, modules
+  and checker; only code generation is new. `noreturnc.py --typed` selects it.
+- `noreturn_typed_runtime.c`: a new runtime, started empty and grown only by
+  what the new back end calls. It does not include the old one, so it shows
+  what the new runtime needs.
+- Anything outside the slice is a compile error, "not in the typed back end
+  yet: ...", never a quiet fallback to the old back end.
+
+### C types
+
+| Class         | C type                                                      | Prototype   |
+|---------------|-------------------------------------------------------------|-------------|
+| Int           | `int64_t`                                                   | `0`         |
+| Float         | `double`                                                    | `0.0`       |
+| Bool          | `uint8_t`                                                   | `0`         |
+| Range         | `struct { int64_t from, until, step; }`                     | `{0, 0, 1}` |
+| a record      | a struct of its fields' C types, in field order             | its fields' prototypes |
+| `Array of X`  | a pointer to `{ long rc, len, cap; X data[]; }`             | `NULL`      |
+
+- An empty array is `NULL`, so `let flags BoolArray` allocates nothing; the
+  first `push` does.
+- Every array class gets its own struct and functions (push, unique, retain,
+  release), generated from one C macro over the element type.
+- Slice 1 needs only scalar elements. Elements that hold heap data (records
+  with arrays, arrays of arrays) need per-class copy and drop functions: a
+  later slice.
+- Records are in the table so Range has a home; Sieve uses no record class of
+  its own, so program records can wait for the next slice.
+
+### Frames
+
+- Each module's top level is `static void nr_module<k>(void)`, the main file's
+  `nr_main`, run in the same order as now. Locals are C locals of their class,
+  set to its prototype. Imported values come later; the prelude's formats are
+  skipped (see output below).
+- A method version is one C function, named for its class and method:
+  `Int define sieve [ primeCount flags BoolArray size Int | ... ]` becomes
+
+      static void nr_m_Int_sieve(int64_t *self, BoolArray flags, int64_t size)
+
+  The receiver is a pointer, changed in place. Scalars come by value, records
+  by `const` pointer, arrays as their pointer without a count bump: borrowed.
+- A parameter the body changes (it is the root of a statement's target, or of a
+  `let` or `for`) is made the method's own on entry: a record is copied into a
+  local, an array is retained and copied before its first write (copy on
+  write). Sieve's `flags.index := false` is such a change.
+- Heap locals and owned parameters are released at the function's end.
+- Defining the same method twice on one class is an error in the typed back
+  end: a call names one C function.
+
+### Statements in the slice
+
+- `let` from a literal, a variable, a path or a class's prototype. Storing an
+  array retains it.
+- Int and Float `:= + - * /`, Int `%`, as C operators. Int `/` and `%` by zero
+  fail with the old runtime's messages.
+- Comparisons and `! && ||`, writing a `uint8_t`.
+- `from until by` on a Range: field stores.
+- Arrays: `push`, `length`, reading `items.index`, and changing it through a
+  path (`flags.index := false`: make unique, check bounds, store). Out of bounds
+  fails with the old runtime's message.
+- `if ifElse unless loop stop`, and `for` over a Range (a C counting loop) or an
+  array (holding a reference to the array for the loop's length, so the body
+  may change the variable).
+- A method call on a receiver of known class: a direct C call. Arguments are
+  evaluated into temporaries first, left to right.
+
+### Output, for now
+
+Sieve ends by building a String and sending it to `console`. Until Strings and
+actors move (stages 4 and 5), the new runtime has a stand-in: a String is a
+byte buffer, `append` takes a String, an Int or a Bool and writes what the
+prelude's format would, and `send console s` prints s and a newline. Both are
+removed when their stages land.
+
+### Side by side
+
+- `run_tests.sh` also compiles each program in a `TYPED` list (just `sieve` at
+  first) with `--typed` and compares it with the same `.expected` file.
+- `benchmarks/run.py --typed` adds a column: C, the old back end, the new one.
+- The slice is done when Sieve matches its expected output, compiles cleanly
+  with `-Wall -Werror`, and its speed is recorded here.
+
+### Order of work
+
+1. The emitter, `--typed`, the top-level frame, Int and Bool locals,
+   arithmetic, comparisons, `if` and `loop`, and the output stand-in: a few
+   lines printing a number.
+2. Range and `for`.
+3. `Array of Bool`: push, paths, length, copy on write.
+4. Methods: one C function per version, direct calls, owned parameters.
+5. Sieve, the test list and the benchmark column.
+
+### What it showed
+
+Sieve passes `flags` to `sieve`, which changes it, so each call copies the
+5000 flags, as the old back end does and C does not. Measured, the copy costs
+nothing visible. Of the gap to C (78 ms against 40), bounds checks are about
+8 ms; the rest is most likely `push` (C fills the array in a plain loop) and the
+unique check on every write through a path. Worth a look once more programs
+run, not before.
+
+### The slices after
+
+- Records of the program's own: Permute and Queens.
+- Arrays of records and `each` with a block (a C function and a struct of its
+  captures): Towers and Bounce.
+- Float, `sqrt` and `fromInt`: NBody.

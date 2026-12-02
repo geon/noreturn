@@ -192,10 +192,147 @@ NR_FN void nr_console_print(NrString *s) {
 typedef struct { int64_t f_x; int64_t f_y; int64_t f_xVel; int64_t f_yVel; uint8_t f_bounced; } nr_R_Ball;
 NR_ARRAY(nr_A_Balls, nr_R_Ball)
 
-static void nr_module0(void);
-static void nr_main(void);
+
 static void nr_m_Int_nextRandom(int64_t *self);
 static void nr_m_Ball_bounce(nr_R_Ball *self);
+static void nr_module0(void);
+static void nr_main(void);
+
+static void nr_m_Int_nextRandom(int64_t *self) {
+    /* line 16 */
+    (*self) *= 1309LL;
+    (*self) += 13849LL;
+    (*self) = nr_mod((*self), 65536LL);
+}
+
+static void nr_m_Ball_bounce(nr_R_Ball *self) {
+    uint8_t v_pastRight = 0; (void)v_pastRight;
+    uint8_t v_movingRight = 0; (void)v_movingRight;
+    uint8_t v_pastLeft = 0; (void)v_pastLeft;
+    uint8_t v_movingLeft = 0; (void)v_movingLeft;
+    uint8_t v_pastBottom = 0; (void)v_pastBottom;
+    uint8_t v_movingDown = 0; (void)v_movingDown;
+    uint8_t v_pastTop = 0; (void)v_pastTop;
+    uint8_t v_movingUp = 0; (void)v_movingUp;
+    /* line 19 */
+    { uint8_t *t1 = &(self)->f_bounced;
+        (*t1) = 0;
+    }
+    /* line 20 */
+    int64_t t2 = (*self).f_xVel;
+    { int64_t *t3 = &(self)->f_x;
+        (*t3) += t2;
+    }
+    /* line 21 */
+    int64_t t4 = (*self).f_yVel;
+    { int64_t *t5 = &(self)->f_y;
+        (*t5) += t4;
+    }
+    /* line 22 */
+    v_pastRight = 0;
+    int64_t t6 = (*self).f_x;
+    v_pastRight = t6 > 500LL;
+    /* line 23 */
+    if ((v_pastRight)) {
+        /* line 24 */
+        { int64_t *t7 = &(self)->f_x;
+            (*t7) = 500LL;
+        }
+        /* line 25 */
+        v_movingRight = 0;
+        int64_t t8 = (*self).f_xVel;
+        v_movingRight = t8 > 0LL;
+        /* line 26 */
+        if ((v_movingRight)) {
+            /* line 26 */
+            { int64_t *t9 = &(self)->f_xVel;
+                (*t9) *= -1LL;
+            }
+        }
+        /* line 27 */
+        { uint8_t *t10 = &(self)->f_bounced;
+            (*t10) = 1;
+        }
+    }
+    /* line 29 */
+    v_pastLeft = 0;
+    int64_t t11 = (*self).f_x;
+    v_pastLeft = t11 < 0LL;
+    /* line 30 */
+    if ((v_pastLeft)) {
+        /* line 31 */
+        { int64_t *t12 = &(self)->f_x;
+            (*t12) = 0LL;
+        }
+        /* line 32 */
+        v_movingLeft = 0;
+        int64_t t13 = (*self).f_xVel;
+        v_movingLeft = t13 < 0LL;
+        /* line 33 */
+        if ((v_movingLeft)) {
+            /* line 33 */
+            { int64_t *t14 = &(self)->f_xVel;
+                (*t14) *= -1LL;
+            }
+        }
+        /* line 34 */
+        { uint8_t *t15 = &(self)->f_bounced;
+            (*t15) = 1;
+        }
+    }
+    /* line 36 */
+    v_pastBottom = 0;
+    int64_t t16 = (*self).f_y;
+    v_pastBottom = t16 > 500LL;
+    /* line 37 */
+    if ((v_pastBottom)) {
+        /* line 38 */
+        { int64_t *t17 = &(self)->f_y;
+            (*t17) = 500LL;
+        }
+        /* line 39 */
+        v_movingDown = 0;
+        int64_t t18 = (*self).f_yVel;
+        v_movingDown = t18 > 0LL;
+        /* line 40 */
+        if ((v_movingDown)) {
+            /* line 40 */
+            { int64_t *t19 = &(self)->f_yVel;
+                (*t19) *= -1LL;
+            }
+        }
+        /* line 41 */
+        { uint8_t *t20 = &(self)->f_bounced;
+            (*t20) = 1;
+        }
+    }
+    /* line 43 */
+    v_pastTop = 0;
+    int64_t t21 = (*self).f_y;
+    v_pastTop = t21 < 0LL;
+    /* line 44 */
+    if ((v_pastTop)) {
+        /* line 45 */
+        { int64_t *t22 = &(self)->f_y;
+            (*t22) = 0LL;
+        }
+        /* line 46 */
+        v_movingUp = 0;
+        int64_t t23 = (*self).f_yVel;
+        v_movingUp = t23 < 0LL;
+        /* line 47 */
+        if ((v_movingUp)) {
+            /* line 47 */
+            { int64_t *t24 = &(self)->f_yVel;
+                (*t24) *= -1LL;
+            }
+        }
+        /* line 48 */
+        { uint8_t *t25 = &(self)->f_bounced;
+            (*t25) = 1;
+        }
+    }
+}
 
 static void nr_module0(void) {
 }
@@ -337,142 +474,6 @@ static void nr_main(void) {
     nr_console_print(v_line);
     nr_A_Balls_release(v_balls);
     NrString_release(v_line);
-}
-
-static void nr_m_Int_nextRandom(int64_t *self) {
-    /* line 16 */
-    (*self) *= 1309LL;
-    (*self) += 13849LL;
-    (*self) = nr_mod((*self), 65536LL);
-}
-
-static void nr_m_Ball_bounce(nr_R_Ball *self) {
-    uint8_t v_pastRight = 0; (void)v_pastRight;
-    uint8_t v_movingRight = 0; (void)v_movingRight;
-    uint8_t v_pastLeft = 0; (void)v_pastLeft;
-    uint8_t v_movingLeft = 0; (void)v_movingLeft;
-    uint8_t v_pastBottom = 0; (void)v_pastBottom;
-    uint8_t v_movingDown = 0; (void)v_movingDown;
-    uint8_t v_pastTop = 0; (void)v_pastTop;
-    uint8_t v_movingUp = 0; (void)v_movingUp;
-    /* line 19 */
-    { uint8_t *t1 = &(self)->f_bounced;
-        (*t1) = 0;
-    }
-    /* line 20 */
-    int64_t t2 = (*self).f_xVel;
-    { int64_t *t3 = &(self)->f_x;
-        (*t3) += t2;
-    }
-    /* line 21 */
-    int64_t t4 = (*self).f_yVel;
-    { int64_t *t5 = &(self)->f_y;
-        (*t5) += t4;
-    }
-    /* line 22 */
-    v_pastRight = 0;
-    int64_t t6 = (*self).f_x;
-    v_pastRight = t6 > 500LL;
-    /* line 23 */
-    if ((v_pastRight)) {
-        /* line 24 */
-        { int64_t *t7 = &(self)->f_x;
-            (*t7) = 500LL;
-        }
-        /* line 25 */
-        v_movingRight = 0;
-        int64_t t8 = (*self).f_xVel;
-        v_movingRight = t8 > 0LL;
-        /* line 26 */
-        if ((v_movingRight)) {
-            /* line 26 */
-            { int64_t *t9 = &(self)->f_xVel;
-                (*t9) *= -1LL;
-            }
-        }
-        /* line 27 */
-        { uint8_t *t10 = &(self)->f_bounced;
-            (*t10) = 1;
-        }
-    }
-    /* line 29 */
-    v_pastLeft = 0;
-    int64_t t11 = (*self).f_x;
-    v_pastLeft = t11 < 0LL;
-    /* line 30 */
-    if ((v_pastLeft)) {
-        /* line 31 */
-        { int64_t *t12 = &(self)->f_x;
-            (*t12) = 0LL;
-        }
-        /* line 32 */
-        v_movingLeft = 0;
-        int64_t t13 = (*self).f_xVel;
-        v_movingLeft = t13 < 0LL;
-        /* line 33 */
-        if ((v_movingLeft)) {
-            /* line 33 */
-            { int64_t *t14 = &(self)->f_xVel;
-                (*t14) *= -1LL;
-            }
-        }
-        /* line 34 */
-        { uint8_t *t15 = &(self)->f_bounced;
-            (*t15) = 1;
-        }
-    }
-    /* line 36 */
-    v_pastBottom = 0;
-    int64_t t16 = (*self).f_y;
-    v_pastBottom = t16 > 500LL;
-    /* line 37 */
-    if ((v_pastBottom)) {
-        /* line 38 */
-        { int64_t *t17 = &(self)->f_y;
-            (*t17) = 500LL;
-        }
-        /* line 39 */
-        v_movingDown = 0;
-        int64_t t18 = (*self).f_yVel;
-        v_movingDown = t18 > 0LL;
-        /* line 40 */
-        if ((v_movingDown)) {
-            /* line 40 */
-            { int64_t *t19 = &(self)->f_yVel;
-                (*t19) *= -1LL;
-            }
-        }
-        /* line 41 */
-        { uint8_t *t20 = &(self)->f_bounced;
-            (*t20) = 1;
-        }
-    }
-    /* line 43 */
-    v_pastTop = 0;
-    int64_t t21 = (*self).f_y;
-    v_pastTop = t21 < 0LL;
-    /* line 44 */
-    if ((v_pastTop)) {
-        /* line 45 */
-        { int64_t *t22 = &(self)->f_y;
-            (*t22) = 0LL;
-        }
-        /* line 46 */
-        v_movingUp = 0;
-        int64_t t23 = (*self).f_yVel;
-        v_movingUp = t23 < 0LL;
-        /* line 47 */
-        if ((v_movingUp)) {
-            /* line 47 */
-            { int64_t *t24 = &(self)->f_yVel;
-                (*t24) *= -1LL;
-            }
-        }
-        /* line 48 */
-        { uint8_t *t25 = &(self)->f_bounced;
-            (*t25) = 1;
-        }
-    }
 }
 
 int main(void) { nr_module0(); nr_main(); return 0; }

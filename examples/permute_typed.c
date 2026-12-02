@@ -195,9 +195,65 @@ NR_FN inline void nr_R_Permuter_retain(nr_R_Permuter v) { nr_A_Ints_retain(v.f_v
 NR_FN inline void nr_R_Permuter_release(nr_R_Permuter v) { nr_A_Ints_release(v.f_v); }
 NR_FN inline void nr_R_Permuter_assign(nr_R_Permuter *p, nr_R_Permuter v) { nr_R_Permuter_retain(v); nr_R_Permuter_release(*p); *p = v; }
 
+
+static void nr_m_Permuter_permute(nr_R_Permuter *self, int64_t v_n);
 static void nr_module0(void);
 static void nr_main(void);
-static void nr_m_Permuter_permute(nr_R_Permuter *self, int64_t v_n);
+
+static void nr_m_Permuter_permute(nr_R_Permuter *self, int64_t v_n) {
+    uint8_t v_nonEmpty = 0; (void)v_nonEmpty;
+    int64_t v_n1 = 0; (void)v_n1;
+    int64_t v_i = 0; (void)v_i;
+    uint8_t v_more = 0; (void)v_more;
+    /* line 13 */
+    { int64_t *t1 = &(self)->f_count;
+        (*t1) += 1LL;
+    }
+    /* line 14 */
+    v_nonEmpty = 0;
+    int64_t t2 = v_n;
+    v_nonEmpty = t2 != 0LL;
+    /* line 15 */
+    if ((v_nonEmpty)) {
+        /* line 16 */
+        v_n1 = v_n;
+        v_n1 -= 1LL;
+        /* line 17 */
+        int64_t t3 = v_n1;
+        nr_m_Permuter_permute(self, t3);
+        /* line 20 */
+        v_i = v_n1;
+        /* line 21 */
+        for (;;) {
+            /* line 22 */
+            v_more = 0;
+            int64_t t4 = v_i;
+            v_more = t4 >= 0LL;
+            /* line 23 */
+            if (!(v_more)) {
+                /* line 23 */
+                break;
+            }
+            /* line 24 */
+            int64_t t5 = v_n1;
+            int64_t t6 = v_i;
+            { nr_A_Ints * *t7 = &(self)->f_v;
+                nr_A_Ints_swap(t7, t5, t6);
+            }
+            /* line 25 */
+            int64_t t8 = v_n1;
+            nr_m_Permuter_permute(self, t8);
+            /* line 26 */
+            int64_t t9 = v_n1;
+            int64_t t10 = v_i;
+            { nr_A_Ints * *t11 = &(self)->f_v;
+                nr_A_Ints_swap(t11, t9, t10);
+            }
+            /* line 27 */
+            v_i -= 1LL;
+        }
+    }
+}
 
 static void nr_module0(void) {
 }
@@ -268,61 +324,6 @@ static void nr_main(void) {
     nr_console_print(v_line);
     nr_R_Permuter_release(v_p);
     NrString_release(v_line);
-}
-
-static void nr_m_Permuter_permute(nr_R_Permuter *self, int64_t v_n) {
-    uint8_t v_nonEmpty = 0; (void)v_nonEmpty;
-    int64_t v_n1 = 0; (void)v_n1;
-    int64_t v_i = 0; (void)v_i;
-    uint8_t v_more = 0; (void)v_more;
-    /* line 13 */
-    { int64_t *t1 = &(self)->f_count;
-        (*t1) += 1LL;
-    }
-    /* line 14 */
-    v_nonEmpty = 0;
-    int64_t t2 = v_n;
-    v_nonEmpty = t2 != 0LL;
-    /* line 15 */
-    if ((v_nonEmpty)) {
-        /* line 16 */
-        v_n1 = v_n;
-        v_n1 -= 1LL;
-        /* line 17 */
-        int64_t t3 = v_n1;
-        nr_m_Permuter_permute(self, t3);
-        /* line 20 */
-        v_i = v_n1;
-        /* line 21 */
-        for (;;) {
-            /* line 22 */
-            v_more = 0;
-            int64_t t4 = v_i;
-            v_more = t4 >= 0LL;
-            /* line 23 */
-            if (!(v_more)) {
-                /* line 23 */
-                break;
-            }
-            /* line 24 */
-            int64_t t5 = v_n1;
-            int64_t t6 = v_i;
-            { nr_A_Ints * *t7 = &(self)->f_v;
-                nr_A_Ints_swap(t7, t5, t6);
-            }
-            /* line 25 */
-            int64_t t8 = v_n1;
-            nr_m_Permuter_permute(self, t8);
-            /* line 26 */
-            int64_t t9 = v_n1;
-            int64_t t10 = v_i;
-            { nr_A_Ints * *t11 = &(self)->f_v;
-                nr_A_Ints_swap(t11, t9, t10);
-            }
-            /* line 27 */
-            v_i -= 1LL;
-        }
-    }
 }
 
 int main(void) { nr_module0(); nr_main(); return 0; }

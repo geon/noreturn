@@ -176,8 +176,11 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
-- Next: the rest of stage 3, blocks with parameters and modules; see "The
-  slices after".
+- Modules work on the typed back end too (no example shows it yet: the
+  `modules` example also needs formats).
+- Next: blocks with parameters, the rest of stage 3; see "The slices after".
+  The examples it opens are `floats`, `math` and `pipelines`, if they need
+  nothing else.
 
 ## Stage 3, first slice: Sieve
 
@@ -321,11 +324,20 @@ NBody needed only `append` of a Float: Float arithmetic, `sqrt` and the
 conversions were already plain C. The new runtime's `nr_str_append_float` is
 the old `appendFloat`, so the digits match.
 
+### The fifth slice: modules (done)
+
+- Each module's top level is a C function, run dependencies first. As it ends,
+  its top-level values are copied into globals (`nr_x<module>_<name>`), and an
+  `import` copies them from there, so an importer sees each value as its
+  module left it.
+- A method that uses a top-level value copies it when its `define` runs
+  (`nr_c_<method>_<name>`), as a block copies what it uses when it is made. A
+  method that changes such a value changes a copy of its own, per call. A
+  method called before its `define` has run sees the classes' prototypes
+  there: the old back end fails instead. No program does this.
+
 ### The slices after
 
-- Modules: imports, and each module's top-level values, which another module
-  copies when it imports them. The typed back end refuses them only because no
-  program needed them yet.
 - Blocks with parameters (a C function and a struct of its captures), with
   `each`, `map`, `collect`, `fold`, `find` and `filter`. No benchmark needs
   them; the examples that do move in stage 4.

@@ -191,9 +191,67 @@ NR_FN void nr_console_print(NrString *s) {
 
 NR_ARRAY(nr_A_BoolArray, uint8_t)
 
+
+static void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_size);
 static void nr_module0(void);
 static void nr_main(void);
-static void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_size);
+
+static void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_size) {
+    nr_A_BoolArray_retain(v_flags);
+    int64_t v_end = 0; (void)v_end;
+    NrRange v_candidates = ((NrRange){0, 0, 1}); (void)v_candidates;
+    int64_t v_number = 0; (void)v_number;
+    int64_t v_index = 0; (void)v_index;
+    int64_t v_first = 0; (void)v_first;
+    NrRange v_multiples = ((NrRange){0, 0, 1}); (void)v_multiples;
+    int64_t v_multiple = 0; (void)v_multiple;
+    /* line 11 */
+    v_end = v_size;
+    v_end += 1LL;
+    /* line 12 */
+    v_candidates = ((NrRange){0, 0, 1});
+    v_candidates.from = 2LL;
+    int64_t t1 = v_end;
+    v_candidates.until = t1;
+    /* line 13 */
+    { NrRange t2 = v_candidates; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
+        for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
+            v_number = t4;
+            /* line 14 */
+            v_index = v_number;
+            v_index -= 1LL;
+            /* line 15 */
+            if ((nr_A_BoolArray_at(v_flags, v_index))) {
+                /* line 16 */
+                (*self) += 1LL;
+                /* line 17 */
+                v_first = v_number;
+                int64_t t5 = v_number;
+                v_first += t5;
+                /* line 18 */
+                v_multiples = ((NrRange){0, 0, 1});
+                int64_t t6 = v_first;
+                v_multiples.from = t6;
+                int64_t t7 = v_end;
+                v_multiples.until = t7;
+                int64_t t8 = v_number;
+                v_multiples.step = t8;
+                /* line 19 */
+                { NrRange t9 = v_multiples; long t10 = nr_range_len(t9); int64_t t11 = t9.from;
+                    for (long kt9 = 0; kt9 < t10; kt9++, t11 += t9.step) {
+                        v_multiple = t11;
+                        /* line 20 */
+                        v_index = v_multiple;
+                        v_index -= 1LL;
+                        /* line 21 */
+                        { uint8_t *t12 = nr_A_BoolArray_ref(&v_flags, v_index);
+                            (*t12) = 0;
+                        }
+                    } }
+            }
+        } }
+    nr_A_BoolArray_release(v_flags);
+}
 
 static void nr_module0(void) {
 }
@@ -261,63 +319,6 @@ static void nr_main(void) {
     nr_console_print(v_line);
     nr_A_BoolArray_release(v_flags);
     NrString_release(v_line);
-}
-
-static void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_size) {
-    nr_A_BoolArray_retain(v_flags);
-    int64_t v_end = 0; (void)v_end;
-    NrRange v_candidates = ((NrRange){0, 0, 1}); (void)v_candidates;
-    int64_t v_number = 0; (void)v_number;
-    int64_t v_index = 0; (void)v_index;
-    int64_t v_first = 0; (void)v_first;
-    NrRange v_multiples = ((NrRange){0, 0, 1}); (void)v_multiples;
-    int64_t v_multiple = 0; (void)v_multiple;
-    /* line 11 */
-    v_end = v_size;
-    v_end += 1LL;
-    /* line 12 */
-    v_candidates = ((NrRange){0, 0, 1});
-    v_candidates.from = 2LL;
-    int64_t t1 = v_end;
-    v_candidates.until = t1;
-    /* line 13 */
-    { NrRange t2 = v_candidates; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
-        for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
-            v_number = t4;
-            /* line 14 */
-            v_index = v_number;
-            v_index -= 1LL;
-            /* line 15 */
-            if ((nr_A_BoolArray_at(v_flags, v_index))) {
-                /* line 16 */
-                (*self) += 1LL;
-                /* line 17 */
-                v_first = v_number;
-                int64_t t5 = v_number;
-                v_first += t5;
-                /* line 18 */
-                v_multiples = ((NrRange){0, 0, 1});
-                int64_t t6 = v_first;
-                v_multiples.from = t6;
-                int64_t t7 = v_end;
-                v_multiples.until = t7;
-                int64_t t8 = v_number;
-                v_multiples.step = t8;
-                /* line 19 */
-                { NrRange t9 = v_multiples; long t10 = nr_range_len(t9); int64_t t11 = t9.from;
-                    for (long kt9 = 0; kt9 < t10; kt9++, t11 += t9.step) {
-                        v_multiple = t11;
-                        /* line 20 */
-                        v_index = v_multiple;
-                        v_index -= 1LL;
-                        /* line 21 */
-                        { uint8_t *t12 = nr_A_BoolArray_ref(&v_flags, v_index);
-                            (*t12) = 0;
-                        }
-                    } }
-            }
-        } }
-    nr_A_BoolArray_release(v_flags);
 }
 
 int main(void) { nr_module0(); nr_main(); return 0; }

@@ -193,172 +193,12 @@ typedef struct { double f_x; double f_y; double f_z; double f_vx; double f_vy; d
 NR_ARRAY(nr_A_Bodies, nr_R_Body)
 NR_ARRAY(nr_A_Floats, double)
 
-static void nr_module0(void);
-static void nr_main(void);
+
 static void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, double v_vx, double v_vy, double v_vz, double v_mass);
 static void nr_m_Bodies_advance(nr_A_Bodies * *self, double v_dt);
 static void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies);
-
-static void nr_module0(void) {
-}
-
-static void nr_main(void) {
-    nr_A_Bodies * v_bodies = NULL; (void)v_bodies;
-    nr_R_Body v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}); (void)v_b;
-    double v_solarMass = 0.0; (void)v_solarMass;
-    double v_px = 0.0; (void)v_px;
-    double v_py = 0.0; (void)v_py;
-    double v_pz = 0.0; (void)v_pz;
-    NrRange v_five = ((NrRange){0, 0, 1}); (void)v_five;
-    int64_t v_i = 0; (void)v_i;
-    double v_t = 0.0; (void)v_t;
-    int64_t v_steps = 0; (void)v_steps;
-    NrRange v_allSteps = ((NrRange){0, 0, 1}); (void)v_allSteps;
-    int64_t v_step = 0; (void)v_step;
-    nr_A_Floats * v_e = NULL; (void)v_e;
-    NrString * v_line = NULL; (void)v_line;
-    /* line 132 */
-    nr_A_Bodies_assign(&v_bodies, NULL);
-    /* line 133 */
-    v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
-    /* line 134 */
-    nr_m_Body_init(&v_b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-    /* line 135 */
-    nr_R_Body t1 = v_b;
-    nr_A_Bodies_push(&v_bodies, t1);
-    /* line 136 */
-    nr_m_Body_init(&v_b, 4.841431442464721, -1.1603200440274284, -0.10362204447112311, 0.001660076642744037, 0.007699011184197404, -6.90460016972063e-05, 0.0009547919384243266);
-    /* line 137 */
-    nr_R_Body t2 = v_b;
-    nr_A_Bodies_push(&v_bodies, t2);
-    /* line 138 */
-    nr_m_Body_init(&v_b, 8.34336671824458, 4.124798564124305, -0.4035234171143214, -0.002767425107268624, 0.004998528012349172, 2.3041729757376393e-05, 0.0002858859806661308);
-    /* line 139 */
-    nr_R_Body t3 = v_b;
-    nr_A_Bodies_push(&v_bodies, t3);
-    /* line 140 */
-    nr_m_Body_init(&v_b, 12.894369562139131, -15.111151401698631, -0.22330757889265573, 0.002964601375647616, 0.0023784717395948095, -2.9658956854023756e-05, 4.366244043351563e-05);
-    /* line 141 */
-    nr_R_Body t4 = v_b;
-    nr_A_Bodies_push(&v_bodies, t4);
-    /* line 142 */
-    nr_m_Body_init(&v_b, 15.379697114850917, -25.919314609987964, 0.17925877295037118, 0.0026806777249038932, 0.001628241700382423, -9.515922545197159e-05, 5.1513890204661145e-05);
-    /* line 143 */
-    nr_R_Body t5 = v_b;
-    nr_A_Bodies_push(&v_bodies, t5);
-    /* line 146 */
-    v_solarMass = 4.0;
-    /* line 147 */
-    v_solarMass *= 3.141592653589793;
-    v_solarMass *= 3.141592653589793;
-    /* line 148 */
-    v_px = 0.0;
-    /* line 149 */
-    v_py = 0.0;
-    /* line 150 */
-    v_pz = 0.0;
-    /* line 151 */
-    v_five = ((NrRange){0, 0, 1});
-    v_five.until = 5LL;
-    /* line 152 */
-    { NrRange t6 = v_five; long t7 = nr_range_len(t6); int64_t t8 = t6.from;
-        for (long kt6 = 0; kt6 < t7; kt6++, t8 += t6.step) {
-            v_i = t8;
-            /* line 153 */
-            v_t = nr_A_Bodies_at(v_bodies, v_i).f_vx;
-            /* line 154 */
-            double t9 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
-            v_t *= t9;
-            /* line 155 */
-            double t10 = v_t;
-            v_px += t10;
-            /* line 156 */
-            v_t = nr_A_Bodies_at(v_bodies, v_i).f_vy;
-            /* line 157 */
-            double t11 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
-            v_t *= t11;
-            /* line 158 */
-            double t12 = v_t;
-            v_py += t12;
-            /* line 159 */
-            v_t = nr_A_Bodies_at(v_bodies, v_i).f_vz;
-            /* line 160 */
-            double t13 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
-            v_t *= t13;
-            /* line 161 */
-            double t14 = v_t;
-            v_pz += t14;
-        } }
-    /* line 163 */
-    double t15 = v_solarMass;
-    v_px /= t15;
-    /* line 164 */
-    double t16 = v_solarMass;
-    v_py /= t16;
-    /* line 165 */
-    double t17 = v_solarMass;
-    v_pz /= t17;
-    /* line 166 */
-    { double *t18 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vx;
-        (*t18) = 0.0;
-    }
-    double t19 = v_px;
-    { double *t20 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vx;
-        (*t20) -= t19;
-    }
-    /* line 167 */
-    { double *t21 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vy;
-        (*t21) = 0.0;
-    }
-    double t22 = v_py;
-    { double *t23 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vy;
-        (*t23) -= t22;
-    }
-    /* line 168 */
-    { double *t24 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vz;
-        (*t24) = 0.0;
-    }
-    double t25 = v_pz;
-    { double *t26 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vz;
-        (*t26) -= t25;
-    }
-    /* line 170 */
-    v_steps = 250000LL;
-    /* line 171 */
-    v_allSteps = ((NrRange){0, 0, 1});
-    int64_t t27 = v_steps;
-    v_allSteps.until = t27;
-    /* line 172 */
-    { NrRange t28 = v_allSteps; long t29 = nr_range_len(t28); int64_t t30 = t28.from;
-        for (long kt28 = 0; kt28 < t29; kt28++, t30 += t28.step) {
-            v_step = t30;
-            /* line 172 */
-            nr_m_Bodies_advance(&v_bodies, 0.01);
-        } }
-    /* line 174 */
-    nr_A_Floats_assign(&v_e, NULL);
-    /* line 175 */
-    nr_A_Floats_push(&v_e, 0.0);
-    /* line 176 */
-    nr_A_Bodies * t31 = v_bodies;
-    nr_A_Bodies_retain(t31);
-    nr_m_Floats_energy(&v_e, t31);
-    nr_A_Bodies_release(t31);
-    /* line 177 */
-    NrString_assign(&v_line, NULL);
-    /* line 178 */
-    nr_str_append(&v_line, "NBody: ", 7);
-    int64_t t32 = v_steps;
-    nr_str_append_int(&v_line, t32);
-    nr_str_append(&v_line, " steps, energy ", 15);
-    double t33 = nr_A_Floats_at(v_e, 0LL);
-    nr_str_append_float(&v_line, t33);
-    /* line 179 */
-    nr_console_print(v_line);
-    nr_A_Bodies_release(v_bodies);
-    nr_A_Floats_release(v_e);
-    NrString_release(v_line);
-}
+static void nr_module0(void);
+static void nr_main(void);
 
 static void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, double v_vx, double v_vy, double v_vz, double v_mass) {
     double v_solarMass = 0.0; (void)v_solarMass;
@@ -729,6 +569,167 @@ static void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies) {
                     }
                 } }
         } }
+}
+
+static void nr_module0(void) {
+}
+
+static void nr_main(void) {
+    nr_A_Bodies * v_bodies = NULL; (void)v_bodies;
+    nr_R_Body v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}); (void)v_b;
+    double v_solarMass = 0.0; (void)v_solarMass;
+    double v_px = 0.0; (void)v_px;
+    double v_py = 0.0; (void)v_py;
+    double v_pz = 0.0; (void)v_pz;
+    NrRange v_five = ((NrRange){0, 0, 1}); (void)v_five;
+    int64_t v_i = 0; (void)v_i;
+    double v_t = 0.0; (void)v_t;
+    int64_t v_steps = 0; (void)v_steps;
+    NrRange v_allSteps = ((NrRange){0, 0, 1}); (void)v_allSteps;
+    int64_t v_step = 0; (void)v_step;
+    nr_A_Floats * v_e = NULL; (void)v_e;
+    NrString * v_line = NULL; (void)v_line;
+    /* line 132 */
+    nr_A_Bodies_assign(&v_bodies, NULL);
+    /* line 133 */
+    v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    /* line 134 */
+    nr_m_Body_init(&v_b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    /* line 135 */
+    nr_R_Body t1 = v_b;
+    nr_A_Bodies_push(&v_bodies, t1);
+    /* line 136 */
+    nr_m_Body_init(&v_b, 4.841431442464721, -1.1603200440274284, -0.10362204447112311, 0.001660076642744037, 0.007699011184197404, -6.90460016972063e-05, 0.0009547919384243266);
+    /* line 137 */
+    nr_R_Body t2 = v_b;
+    nr_A_Bodies_push(&v_bodies, t2);
+    /* line 138 */
+    nr_m_Body_init(&v_b, 8.34336671824458, 4.124798564124305, -0.4035234171143214, -0.002767425107268624, 0.004998528012349172, 2.3041729757376393e-05, 0.0002858859806661308);
+    /* line 139 */
+    nr_R_Body t3 = v_b;
+    nr_A_Bodies_push(&v_bodies, t3);
+    /* line 140 */
+    nr_m_Body_init(&v_b, 12.894369562139131, -15.111151401698631, -0.22330757889265573, 0.002964601375647616, 0.0023784717395948095, -2.9658956854023756e-05, 4.366244043351563e-05);
+    /* line 141 */
+    nr_R_Body t4 = v_b;
+    nr_A_Bodies_push(&v_bodies, t4);
+    /* line 142 */
+    nr_m_Body_init(&v_b, 15.379697114850917, -25.919314609987964, 0.17925877295037118, 0.0026806777249038932, 0.001628241700382423, -9.515922545197159e-05, 5.1513890204661145e-05);
+    /* line 143 */
+    nr_R_Body t5 = v_b;
+    nr_A_Bodies_push(&v_bodies, t5);
+    /* line 146 */
+    v_solarMass = 4.0;
+    /* line 147 */
+    v_solarMass *= 3.141592653589793;
+    v_solarMass *= 3.141592653589793;
+    /* line 148 */
+    v_px = 0.0;
+    /* line 149 */
+    v_py = 0.0;
+    /* line 150 */
+    v_pz = 0.0;
+    /* line 151 */
+    v_five = ((NrRange){0, 0, 1});
+    v_five.until = 5LL;
+    /* line 152 */
+    { NrRange t6 = v_five; long t7 = nr_range_len(t6); int64_t t8 = t6.from;
+        for (long kt6 = 0; kt6 < t7; kt6++, t8 += t6.step) {
+            v_i = t8;
+            /* line 153 */
+            v_t = nr_A_Bodies_at(v_bodies, v_i).f_vx;
+            /* line 154 */
+            double t9 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
+            v_t *= t9;
+            /* line 155 */
+            double t10 = v_t;
+            v_px += t10;
+            /* line 156 */
+            v_t = nr_A_Bodies_at(v_bodies, v_i).f_vy;
+            /* line 157 */
+            double t11 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
+            v_t *= t11;
+            /* line 158 */
+            double t12 = v_t;
+            v_py += t12;
+            /* line 159 */
+            v_t = nr_A_Bodies_at(v_bodies, v_i).f_vz;
+            /* line 160 */
+            double t13 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
+            v_t *= t13;
+            /* line 161 */
+            double t14 = v_t;
+            v_pz += t14;
+        } }
+    /* line 163 */
+    double t15 = v_solarMass;
+    v_px /= t15;
+    /* line 164 */
+    double t16 = v_solarMass;
+    v_py /= t16;
+    /* line 165 */
+    double t17 = v_solarMass;
+    v_pz /= t17;
+    /* line 166 */
+    { double *t18 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vx;
+        (*t18) = 0.0;
+    }
+    double t19 = v_px;
+    { double *t20 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vx;
+        (*t20) -= t19;
+    }
+    /* line 167 */
+    { double *t21 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vy;
+        (*t21) = 0.0;
+    }
+    double t22 = v_py;
+    { double *t23 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vy;
+        (*t23) -= t22;
+    }
+    /* line 168 */
+    { double *t24 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vz;
+        (*t24) = 0.0;
+    }
+    double t25 = v_pz;
+    { double *t26 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vz;
+        (*t26) -= t25;
+    }
+    /* line 170 */
+    v_steps = 250000LL;
+    /* line 171 */
+    v_allSteps = ((NrRange){0, 0, 1});
+    int64_t t27 = v_steps;
+    v_allSteps.until = t27;
+    /* line 172 */
+    { NrRange t28 = v_allSteps; long t29 = nr_range_len(t28); int64_t t30 = t28.from;
+        for (long kt28 = 0; kt28 < t29; kt28++, t30 += t28.step) {
+            v_step = t30;
+            /* line 172 */
+            nr_m_Bodies_advance(&v_bodies, 0.01);
+        } }
+    /* line 174 */
+    nr_A_Floats_assign(&v_e, NULL);
+    /* line 175 */
+    nr_A_Floats_push(&v_e, 0.0);
+    /* line 176 */
+    nr_A_Bodies * t31 = v_bodies;
+    nr_A_Bodies_retain(t31);
+    nr_m_Floats_energy(&v_e, t31);
+    nr_A_Bodies_release(t31);
+    /* line 177 */
+    NrString_assign(&v_line, NULL);
+    /* line 178 */
+    nr_str_append(&v_line, "NBody: ", 7);
+    int64_t t32 = v_steps;
+    nr_str_append_int(&v_line, t32);
+    nr_str_append(&v_line, " steps, energy ", 15);
+    double t33 = nr_A_Floats_at(v_e, 0LL);
+    nr_str_append_float(&v_line, t33);
+    /* line 179 */
+    nr_console_print(v_line);
+    nr_A_Bodies_release(v_bodies);
+    nr_A_Floats_release(v_e);
+    NrString_release(v_line);
 }
 
 int main(void) { nr_module0(); nr_main(); return 0; }

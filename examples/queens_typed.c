@@ -196,9 +196,100 @@ NR_FN inline void nr_R_Board_retain(nr_R_Board v) { nr_A_Bools_retain(v.f_freeRo
 NR_FN inline void nr_R_Board_release(nr_R_Board v) { nr_A_Bools_release(v.f_freeRows); nr_A_Bools_release(v.f_freeMaxs); nr_A_Bools_release(v.f_freeMins); nr_A_Ints_release(v.f_queenRows); }
 NR_FN inline void nr_R_Board_assign(nr_R_Board *p, nr_R_Board v) { nr_R_Board_retain(v); nr_R_Board_release(*p); *p = v; }
 
+
+static void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c);
 static void nr_module0(void);
 static void nr_main(void);
-static void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c);
+
+static void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c) {
+    NrRange v_rows = ((NrRange){0, 0, 1}); (void)v_rows;
+    int64_t v_r = 0; (void)v_r;
+    int64_t v_maxIndex = 0; (void)v_maxIndex;
+    int64_t v_minIndex = 0; (void)v_minIndex;
+    uint8_t v_lastColumn = 0; (void)v_lastColumn;
+    int64_t v_next = 0; (void)v_next;
+    /* line 18 */
+    v_rows = ((NrRange){0, 0, 1});
+    v_rows.until = 8LL;
+    /* line 19 */
+    { NrRange t1 = v_rows; long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_r = t3;
+            /* line 20 */
+            v_maxIndex = v_c;
+            int64_t t4 = v_r;
+            v_maxIndex += t4;
+            /* line 21 */
+            v_minIndex = v_c;
+            int64_t t5 = v_r;
+            v_minIndex -= t5;
+            v_minIndex += 7LL;
+            /* line 22 */
+            if ((nr_A_Bools_at((*self).f_freeRows, v_r))) {
+                /* line 23 */
+                if ((nr_A_Bools_at((*self).f_freeMaxs, v_maxIndex))) {
+                    /* line 24 */
+                    if ((nr_A_Bools_at((*self).f_freeMins, v_minIndex))) {
+                        /* line 25 */
+                        int64_t t6 = v_c;
+                        { int64_t *t7 = nr_A_Ints_ref(&(self)->f_queenRows, v_r);
+                            (*t7) = t6;
+                        }
+                        /* line 26 */
+                        { uint8_t *t8 = nr_A_Bools_ref(&(self)->f_freeRows, v_r);
+                            (*t8) = 0;
+                        }
+                        /* line 27 */
+                        { uint8_t *t9 = nr_A_Bools_ref(&(self)->f_freeMaxs, v_maxIndex);
+                            (*t9) = 0;
+                        }
+                        /* line 28 */
+                        { uint8_t *t10 = nr_A_Bools_ref(&(self)->f_freeMins, v_minIndex);
+                            (*t10) = 0;
+                        }
+                        /* line 29 */
+                        v_lastColumn = 0;
+                        int64_t t11 = v_c;
+                        v_lastColumn = t11 == 7LL;
+                        /* line 30 */
+                        if (v_lastColumn) {
+                            /* line 30 */
+                            { uint8_t *t12 = &(self)->f_solved;
+                                (*t12) = 1;
+                            }
+                        } else {
+                            /* line 31 */
+                            v_next = v_c;
+                            v_next += 1LL;
+                            /* line 32 */
+                            int64_t t13 = v_next;
+                            nr_m_Board_placeQueen(self, t13);
+                        }
+                        /* line 34 */
+                        if (!((*self).f_solved)) {
+                            /* line 35 */
+                            { uint8_t *t14 = nr_A_Bools_ref(&(self)->f_freeRows, v_r);
+                                (*t14) = 1;
+                            }
+                            /* line 36 */
+                            { uint8_t *t15 = nr_A_Bools_ref(&(self)->f_freeMaxs, v_maxIndex);
+                                (*t15) = 1;
+                            }
+                            /* line 37 */
+                            { uint8_t *t16 = nr_A_Bools_ref(&(self)->f_freeMins, v_minIndex);
+                                (*t16) = 1;
+                            }
+                        }
+                    }
+                }
+            }
+            /* line 42 */
+            if (((*self).f_solved)) {
+                /* line 42 */
+                break;
+            }
+        } }
+}
 
 static void nr_module0(void) {
 }
@@ -290,96 +381,6 @@ static void nr_main(void) {
     nr_console_print(v_line);
     nr_R_Board_release(v_b);
     NrString_release(v_line);
-}
-
-static void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c) {
-    NrRange v_rows = ((NrRange){0, 0, 1}); (void)v_rows;
-    int64_t v_r = 0; (void)v_r;
-    int64_t v_maxIndex = 0; (void)v_maxIndex;
-    int64_t v_minIndex = 0; (void)v_minIndex;
-    uint8_t v_lastColumn = 0; (void)v_lastColumn;
-    int64_t v_next = 0; (void)v_next;
-    /* line 18 */
-    v_rows = ((NrRange){0, 0, 1});
-    v_rows.until = 8LL;
-    /* line 19 */
-    { NrRange t1 = v_rows; long t2 = nr_range_len(t1); int64_t t3 = t1.from;
-        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
-            v_r = t3;
-            /* line 20 */
-            v_maxIndex = v_c;
-            int64_t t4 = v_r;
-            v_maxIndex += t4;
-            /* line 21 */
-            v_minIndex = v_c;
-            int64_t t5 = v_r;
-            v_minIndex -= t5;
-            v_minIndex += 7LL;
-            /* line 22 */
-            if ((nr_A_Bools_at((*self).f_freeRows, v_r))) {
-                /* line 23 */
-                if ((nr_A_Bools_at((*self).f_freeMaxs, v_maxIndex))) {
-                    /* line 24 */
-                    if ((nr_A_Bools_at((*self).f_freeMins, v_minIndex))) {
-                        /* line 25 */
-                        int64_t t6 = v_c;
-                        { int64_t *t7 = nr_A_Ints_ref(&(self)->f_queenRows, v_r);
-                            (*t7) = t6;
-                        }
-                        /* line 26 */
-                        { uint8_t *t8 = nr_A_Bools_ref(&(self)->f_freeRows, v_r);
-                            (*t8) = 0;
-                        }
-                        /* line 27 */
-                        { uint8_t *t9 = nr_A_Bools_ref(&(self)->f_freeMaxs, v_maxIndex);
-                            (*t9) = 0;
-                        }
-                        /* line 28 */
-                        { uint8_t *t10 = nr_A_Bools_ref(&(self)->f_freeMins, v_minIndex);
-                            (*t10) = 0;
-                        }
-                        /* line 29 */
-                        v_lastColumn = 0;
-                        int64_t t11 = v_c;
-                        v_lastColumn = t11 == 7LL;
-                        /* line 30 */
-                        if (v_lastColumn) {
-                            /* line 30 */
-                            { uint8_t *t12 = &(self)->f_solved;
-                                (*t12) = 1;
-                            }
-                        } else {
-                            /* line 31 */
-                            v_next = v_c;
-                            v_next += 1LL;
-                            /* line 32 */
-                            int64_t t13 = v_next;
-                            nr_m_Board_placeQueen(self, t13);
-                        }
-                        /* line 34 */
-                        if (!((*self).f_solved)) {
-                            /* line 35 */
-                            { uint8_t *t14 = nr_A_Bools_ref(&(self)->f_freeRows, v_r);
-                                (*t14) = 1;
-                            }
-                            /* line 36 */
-                            { uint8_t *t15 = nr_A_Bools_ref(&(self)->f_freeMaxs, v_maxIndex);
-                                (*t15) = 1;
-                            }
-                            /* line 37 */
-                            { uint8_t *t16 = nr_A_Bools_ref(&(self)->f_freeMins, v_minIndex);
-                                (*t16) = 1;
-                            }
-                        }
-                    }
-                }
-            }
-            /* line 42 */
-            if (((*self).f_solved)) {
-                /* line 42 */
-                break;
-            }
-        } }
 }
 
 int main(void) { nr_module0(); nr_main(); return 0; }

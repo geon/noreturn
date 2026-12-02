@@ -196,98 +196,11 @@ NR_FN inline void nr_R_Towers_retain(nr_R_Towers v) { nr_A_Piles_retain(v.f_pile
 NR_FN inline void nr_R_Towers_release(nr_R_Towers v) { nr_A_Piles_release(v.f_piles); }
 NR_FN inline void nr_R_Towers_assign(nr_R_Towers *p, nr_R_Towers v) { nr_R_Towers_retain(v); nr_R_Towers_release(*p); *p = v; }
 
-static void nr_module0(void);
-static void nr_main(void);
+
 static void nr_m_Towers_moveTopDisk(nr_R_Towers *self, int64_t v_from, int64_t v_to);
 static void nr_m_Towers_moveDisks(nr_R_Towers *self, int64_t v_disks, int64_t v_from, int64_t v_to);
-
-static void nr_module0(void) {
-}
-
-static void nr_main(void) {
-    int64_t v_iterations = 0; (void)v_iterations;
-    NrRange v_runs = ((NrRange){0, 0, 1}); (void)v_runs;
-    NrRange v_disks = ((NrRange){0, 0, 1}); (void)v_disks;
-    uint8_t v_allCorrect = 0; (void)v_allCorrect;
-    int64_t v_run = 0; (void)v_run;
-    nr_R_Towers v_t = ((nr_R_Towers){NULL, 0, 0}); (void)v_t;
-    int64_t v_disk = 0; (void)v_disk;
-    uint8_t v_wrong = 0; (void)v_wrong;
-    NrString * v_line = NULL; (void)v_line;
-    /* line 40 */
-    v_iterations = 300LL;
-    /* line 41 */
-    v_runs = ((NrRange){0, 0, 1});
-    int64_t t1 = v_iterations;
-    v_runs.until = t1;
-    /* line 42 */
-    v_disks = ((NrRange){0, 0, 1});
-    v_disks.from = 13LL;
-    v_disks.until = -1LL;
-    v_disks.step = -1LL;
-    /* line 43 */
-    v_allCorrect = 1;
-    /* line 44 */
-    { NrRange t2 = v_runs; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
-        for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
-            v_run = t4;
-            /* line 45 */
-            nr_R_Towers_assign(&v_t, ((nr_R_Towers){NULL, 0, 0}));
-            /* line 46 */
-            { uint8_t *t5 = &(&v_t)->f_valid;
-                (*t5) = 1;
-            }
-            /* line 47 */
-            { nr_A_Piles * *t6 = &(&v_t)->f_piles;
-                nr_A_Piles_push(t6, NULL);
-            }
-            { nr_A_Piles * *t7 = &(&v_t)->f_piles;
-                nr_A_Piles_push(t7, NULL);
-            }
-            { nr_A_Piles * *t8 = &(&v_t)->f_piles;
-                nr_A_Piles_push(t8, NULL);
-            }
-            /* line 48 */
-            { NrRange t9 = v_disks; long t10 = nr_range_len(t9); int64_t t11 = t9.from;
-                for (long kt9 = 0; kt9 < t10; kt9++, t11 += t9.step) {
-                    v_disk = t11;
-                    /* line 48 */
-                    int64_t t12 = v_disk;
-                    { nr_A_Pile * *t13 = nr_A_Piles_ref(&(&v_t)->f_piles, 0LL);
-                        nr_A_Pile_push(t13, t12);
-                    }
-                } }
-            /* line 49 */
-            nr_m_Towers_moveDisks(&v_t, 13LL, 0LL, 1LL);
-            /* line 50 */
-            v_wrong = 0;
-            int64_t t14 = v_t.f_moves;
-            v_wrong = t14 != 8191LL;
-            /* line 51 */
-            if ((v_wrong)) {
-                /* line 51 */
-                v_allCorrect = 0;
-            }
-            /* line 52 */
-            if (!(v_t.f_valid)) {
-                /* line 52 */
-                v_allCorrect = 0;
-            }
-        } }
-    /* line 55 */
-    NrString_assign(&v_line, NULL);
-    /* line 56 */
-    nr_str_append(&v_line, "Towers: ", 8);
-    int64_t t15 = v_iterations;
-    nr_str_append_int(&v_line, t15);
-    nr_str_append(&v_line, " runs, all made 8191 valid moves: ", 34);
-    uint8_t t16 = v_allCorrect;
-    nr_str_append_bool(&v_line, t16);
-    /* line 57 */
-    nr_console_print(v_line);
-    nr_R_Towers_release(v_t);
-    NrString_release(v_line);
-}
+static void nr_module0(void);
+static void nr_main(void);
 
 static void nr_m_Towers_moveTopDisk(nr_R_Towers *self, int64_t v_from, int64_t v_to) {
     int64_t v_top = 0; (void)v_top;
@@ -377,6 +290,94 @@ static void nr_m_Towers_moveDisks(nr_R_Towers *self, int64_t v_disks, int64_t v_
         int64_t t13 = v_to;
         nr_m_Towers_moveDisks(self, t11, t12, t13);
     }
+}
+
+static void nr_module0(void) {
+}
+
+static void nr_main(void) {
+    int64_t v_iterations = 0; (void)v_iterations;
+    NrRange v_runs = ((NrRange){0, 0, 1}); (void)v_runs;
+    NrRange v_disks = ((NrRange){0, 0, 1}); (void)v_disks;
+    uint8_t v_allCorrect = 0; (void)v_allCorrect;
+    int64_t v_run = 0; (void)v_run;
+    nr_R_Towers v_t = ((nr_R_Towers){NULL, 0, 0}); (void)v_t;
+    int64_t v_disk = 0; (void)v_disk;
+    uint8_t v_wrong = 0; (void)v_wrong;
+    NrString * v_line = NULL; (void)v_line;
+    /* line 40 */
+    v_iterations = 300LL;
+    /* line 41 */
+    v_runs = ((NrRange){0, 0, 1});
+    int64_t t1 = v_iterations;
+    v_runs.until = t1;
+    /* line 42 */
+    v_disks = ((NrRange){0, 0, 1});
+    v_disks.from = 13LL;
+    v_disks.until = -1LL;
+    v_disks.step = -1LL;
+    /* line 43 */
+    v_allCorrect = 1;
+    /* line 44 */
+    { NrRange t2 = v_runs; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
+        for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
+            v_run = t4;
+            /* line 45 */
+            nr_R_Towers_assign(&v_t, ((nr_R_Towers){NULL, 0, 0}));
+            /* line 46 */
+            { uint8_t *t5 = &(&v_t)->f_valid;
+                (*t5) = 1;
+            }
+            /* line 47 */
+            { nr_A_Piles * *t6 = &(&v_t)->f_piles;
+                nr_A_Piles_push(t6, NULL);
+            }
+            { nr_A_Piles * *t7 = &(&v_t)->f_piles;
+                nr_A_Piles_push(t7, NULL);
+            }
+            { nr_A_Piles * *t8 = &(&v_t)->f_piles;
+                nr_A_Piles_push(t8, NULL);
+            }
+            /* line 48 */
+            { NrRange t9 = v_disks; long t10 = nr_range_len(t9); int64_t t11 = t9.from;
+                for (long kt9 = 0; kt9 < t10; kt9++, t11 += t9.step) {
+                    v_disk = t11;
+                    /* line 48 */
+                    int64_t t12 = v_disk;
+                    { nr_A_Pile * *t13 = nr_A_Piles_ref(&(&v_t)->f_piles, 0LL);
+                        nr_A_Pile_push(t13, t12);
+                    }
+                } }
+            /* line 49 */
+            nr_m_Towers_moveDisks(&v_t, 13LL, 0LL, 1LL);
+            /* line 50 */
+            v_wrong = 0;
+            int64_t t14 = v_t.f_moves;
+            v_wrong = t14 != 8191LL;
+            /* line 51 */
+            if ((v_wrong)) {
+                /* line 51 */
+                v_allCorrect = 0;
+            }
+            /* line 52 */
+            if (!(v_t.f_valid)) {
+                /* line 52 */
+                v_allCorrect = 0;
+            }
+        } }
+    /* line 55 */
+    NrString_assign(&v_line, NULL);
+    /* line 56 */
+    nr_str_append(&v_line, "Towers: ", 8);
+    int64_t t15 = v_iterations;
+    nr_str_append_int(&v_line, t15);
+    nr_str_append(&v_line, " runs, all made 8191 valid moves: ", 34);
+    uint8_t t16 = v_allCorrect;
+    nr_str_append_bool(&v_line, t16);
+    /* line 57 */
+    nr_console_print(v_line);
+    nr_R_Towers_release(v_t);
+    NrString_release(v_line);
 }
 
 int main(void) { nr_module0(); nr_main(); return 0; }

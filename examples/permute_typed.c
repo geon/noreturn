@@ -58,20 +58,30 @@ NR_FN inline long nr_range_len(NrRange r) {
 
 /* ---- arrays ----
  * An array value is a pointer to a counted buffer; NULL is the empty array.
- * Copies share the buffer, and a change copies it first if it is shared. The
- * elements are plain C values that hold nothing to release. */
+ * Copies share the buffer, and a change copies it first if it is shared.
+ * Elements that hold buffers themselves (arrays, records with arrays) are
+ * retained when stored or copied and released when dropped: NR_ARRAY_OF names
+ * the element class's _retain and _release, NR_ARRAY uses neither. */
 
 NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
     if (i < 0 || i >= len) nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i, len);
 }
 
-#define NR_ARRAY(A, T)                                                              \
+#define NR_NOP(v) ((void)0)
+#define NR_ARRAY(A, T) NR_ARRAY_OF(A, T, NR_NOP, NR_NOP)
+
+#define NR_ARRAY_OF(A, T, RETAIN, RELEASE)                                          \
     typedef struct A { long rc, len, cap; T data[]; } A;                            \
     NR_FN inline long A##_len(const A *a) { return a ? a->len : 0; }               \
     NR_FN inline void A##_retain(A *a) { if (a) a->rc++; }                         \
-    NR_FN inline void A##_release(A *a) { if (a && --a->rc == 0) free(a); }        \
+    NR_FN inline void A##_release(A *a) {                                          \
+        if (!a || --a->rc) return;                                                  \
+        for (long k = 0; k < a->len; k++) RELEASE(a->data[k]);                      \
+        free(a);                                                                    \
+    }                                                                               \
     NR_FN inline void A##_assign(A **p, A *v) { A##_retain(v); A##_release(*p); *p = v; } \
-    /* Room for cap elements, in a buffer only *p holds. */                         \
+    /* Room for cap elements, in a buffer only *p holds. A buffer only *p held   \
+     * moves its elements; a shared one is copied, and its elements retained. */  \
     NR_FN void A##_reserve(A **p, long cap) {                                      \
         A *a = *p;                                                                  \
         long len = A##_len(a);                                                      \
@@ -80,10 +90,16 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
         A *c = nr_alloc(sizeof(A) + (size_t)cap * sizeof(T));                       \
         c->rc = 1; c->len = len; c->cap = cap;                                      \
         if (len) memcpy(c->data, a->data, (size_t)len * sizeof(T));                 \
-        A##_release(a);                                                             \
+        if (a && a->rc == 1) {                                                      \
+            free(a);                                                                \
+        } else if (a) {                                                             \
+            for (long k = 0; k < len; k++) RETAIN(c->data[k]);                      \
+            a->rc--;                                                                \
+        }                                                                           \
         *p = c;                                                                     \
     }                                                                               \
     NR_FN inline void A##_unique(A **p) { if (*p && (*p)->rc > 1) A##_reserve(p, (*p)->cap); } \
+    /* An element, borrowed. */                                                     \
     NR_FN inline T A##_at(const A *a, int64_t i) {                                 \
         nr_check_index(i, A##_len(a), "path");                                      \
         return a->data[i];                                                          \
@@ -95,6 +111,7 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
         return &(*p)->data[i];                                                      \
     }                                                                               \
     NR_FN inline void A##_push(A **p, T v) {                                       \
+        RETAIN(v);                                                                  \
         A *a = *p;                                                                  \
         if (!a || a->rc > 1 || a->len == a->cap) {                                  \
             long len = A##_len(a);                                                  \
@@ -107,10 +124,13 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
         if (A##_len(*p) == 0) nr_fail("pop: %s is empty", cls);                     \
         A##_unique(p);                                                              \
         (*p)->len--;                                                                \
+        RELEASE((*p)->data[(*p)->len]);                                             \
     }                                                                               \
     NR_FN inline void A##_put(A **p, int64_t i, T v) {                             \
         nr_check_index(i, A##_len(*p), "put");                                      \
+        RETAIN(v);                                                                  \
         A##_unique(p);                                                              \
+        RELEASE((*p)->data[i]);                                                     \
         (*p)->data[i] = v;                                                          \
     }                                                                               \
     NR_FN inline void A##_swap(A **p, int64_t i, int64_t j) {                      \

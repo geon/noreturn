@@ -162,18 +162,18 @@ Each stage ends with every example and test passing and the benchmarks run.
 
 ## Where things stand (2026-12-02)
 
-- Stages 1 and 2 are done, and stage 3's first two slices: Sieve, Permute and
-  Queens run on the typed back end. Every test in `run_tests.sh` passes: the 18
-  examples with expected output, those three again typed, Chat and HTTP. The Chat test
+- Stages 1 and 2 are done, and stage 3's first three slices: Sieve, Permute,
+  Queens, Towers and Bounce run on the typed back end. Every test in
+  `run_tests.sh` passes: the 18 examples with expected output, those five again
+  typed, Chat and HTTP. The Chat test
   needs port 8080 free; the HTTP tests use 8081 and 8082. When a port is taken
   by a server the user is running, the tests refuse to start rather than talk
   to it: run them against a copy on another port instead.
-- Benchmarks (`benchmarks/run.py --typed`), against C, old back end then typed:
-  Sieve 3.3x then 1.8x to 2.3x (the machine is noisy), Permute 3.2x then 1.1x,
-  Queens 3.5x then 1.9x; Towers 5.1x, Bounce 5.1x, NBody 2.7x on the old back
-  end only.
-- Next: stage 3's third slice, arrays of records and `each` with a block
-  (Towers and Bounce); see "The slices after".
+- Benchmarks (`benchmarks/run.py --typed`), against C, old back end then typed
+  (the machine is noisy: a few tenths either way): Sieve 3.8x then 2.1x,
+  Permute 3.2x then 1.0x, Queens 3.6x then 1.8x, Towers 9.2x then 1.8x, Bounce
+  4.9x then 1.3x; NBody 3.3x on the old back end only.
+- Next: stage 3's fourth slice, Float for NBody; see "The slices after".
 
 ## Stage 3, first slice: Sieve
 
@@ -298,8 +298,22 @@ run, not before.
   receiver is held for the call, as with arrays, so a record passed to its own
   method is copied before it changes.
 
+### The third slice: arrays of anything (done)
+
+- An array's elements may be of any class. `NR_ARRAY_OF` takes the element
+  class's `_retain` and `_release`: storing an element (`push`, `put`) retains
+  it, dropping one (`pop`, `put`, the array's end) releases it, and copying a
+  shared array retains every element. Growing a buffer only one variable holds
+  moves its elements instead.
+- A method can be sent to a path (`balls.k bounce`): the path's place is made
+  unique, as for a built-in message.
+- An argument holding buffers is held for any message to a receiver holding
+  buffers (`g push g.0`, `g grow g.1`), not only for method calls.
+- The plan had blocks in this slice; neither Towers nor Bounce uses one.
+
 ### The slices after
 
-- Arrays of records and `each` with a block (a C function and a struct of its
-  captures): Towers and Bounce.
-- Float, `sqrt` and `fromInt`: NBody.
+- Float, `sqrt` and `fromInt`: NBody, the last benchmark.
+- Blocks with parameters (a C function and a struct of its captures), with
+  `each`, `map`, `collect`, `fold`, `find` and `filter`. No benchmark needs
+  them; the examples that do move in stage 4.

@@ -104,9 +104,11 @@ class Emitter:
         record's struct and, if it is managed, its functions."""
         if self.classes.is_array(cls):
             elem = self.classes.element(cls)
-            if elem not in SCALARS:
-                raise not_yet(line, f"{self.display(cls)}, an array of {self.display(elem)}")
-            self.types.append(f"NR_ARRAY(nr_A_{cls}, {C_TYPES[elem]})")
+            fn = self.managed(elem)
+            if fn:
+                self.types.append(f"NR_ARRAY_OF(nr_A_{cls}, {self.ctype(elem, line)}, {fn}_retain, {fn}_release)")
+            else:
+                self.types.append(f"NR_ARRAY(nr_A_{cls}, {self.ctype(elem, line)})")
             self.made.add(cls)
             return
         fields = self.fields(cls)
@@ -381,7 +383,21 @@ class Frame:
         self.send(p, t, m, args, depth)
 
     def send(self, p, t, m, args, depth):
-        """Send m to the value at C pointer p, of class t."""
+        """Send m to the value at C pointer p, of class t. An argument that holds
+        buffers may share one with the receiver (`piles push piles.0`, `g grab g`):
+        it is held for the message, so changing the receiver copies that buffer
+        first and the argument stays as it was."""
+        held = [(self.em.managed(at), c) for c, at in args
+                if at != "String literal" and c != "NULL" and self.em.managed(at)]
+        if not self.em.managed(t):
+            held = []
+        for fn, c in held:
+            self.emit(f"{fn}_retain({c});", depth)
+        self.send_now(p, t, m, args, depth)
+        for fn, c in held:
+            self.emit(f"{fn}_release({c});", depth)
+
+    def send_now(self, p, t, m, args, depth):
         name, line = m.name, m.line
         x = p[1:] if p.startswith("&") else f"(*{p})"
         a = [c for c, _ in args]
@@ -449,21 +465,11 @@ class Frame:
         if fn is None:
             raise not_yet(m.line, f"{m.name} on {self.em.display(t)}: no version was checked for it")
         a = []
-        held = []
         for c, at in args:
             if at == "String literal":
                 raise not_yet(m.line, "a String literal as a method argument")
-            heap = self.em.managed(at)
-            if heap and self.em.managed(t):
-                # The receiver may hold the same buffer: holding the argument makes the
-                # method copy the receiver's before changing it.
-                held.append((heap, c))
             a.append(f"&{c}" if self.classes.is_record(at) else c)
-        for heap, c in held:
-            self.emit(f"{heap}_retain({c});", depth)
         self.emit(f"{fn}({', '.join([p] + a)});", depth)
-        for heap, c in held:
-            self.emit(f"{heap}_release({c});", depth)
 
     # -- control flow
 
@@ -520,7 +526,11 @@ class Frame:
             # The loop holds the array as it was, so the body may change the variable.
             self.emit(f"{{ {arr} *{src} = {c}; {arr}_retain({src});", depth)
             self.emit(f"for (long k{src} = 0; k{src} < {arr}_len({src}); k{src}++) {{", depth + 1)
-            self.emit(f"{var} = {src}->data[k{src}];", depth + 2)
+            fn = self.em.managed(vt)
+            if fn:
+                self.emit(f"{fn}_assign(&{var}, {src}->data[k{src}]);", depth + 2)
+            else:
+                self.emit(f"{var} = {src}->data[k{src}];", depth + 2)
             self.gen_stmts(body.val[1], depth + 2)
             self.emit("}", depth + 1)
             self.emit(f"{arr}_release({src}); }}", depth + 1)

@@ -8,11 +8,19 @@ function per class it was checked for, called directly.
 It covers stage 3's first slices of docs/static-types-plan.md. Anything else
 is a compile error rather than a quiet fallback to the old back end.
 
+A block with parameters, passed to each, map, collect, fold, find or filter,
+is a C function: its receiver, its parameters, then the values it uses from
+where it is written, copied when the block is made. The message is a C loop
+calling it.
+
 A record is a C struct, held inline. A class is "managed" if its values hold
 counted buffers: arrays, Strings, and records with such fields. Managed classes
 get _retain, _release and _assign functions; storing a value retains it.
 """
 from noreturnc import BUILTINS, LITERALS, OPS, CompileError, c_string, let_targets
+
+# The messages that take a block, and what the block's receiver is.
+BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
 
 # The C type of each built-in class the back end knows.
 C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Range": "NrRange", "String": "NrString *"}
@@ -56,6 +64,11 @@ class Emitter:
         prelude = {id(m.args[0]) for s in comp.modules[0].stmts for m in s.msgs if m.name == "format"}
         self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
         self.method_names = {}  # (id of the method's block, class) -> C function
+        self.counter = 0
+
+    def new_name(self, prefix):
+        self.counter += 1
+        return f"{prefix}{self.counter}"
 
     def display(self, cls):
         return self.comp.display.get(cls, cls)
@@ -193,7 +206,7 @@ class Emitter:
 class Frame:
     """One C function: a module's top level, or one version of a method."""
 
-    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None):
+    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False):
         self.em = em
         self.classes = em.classes
         self.fn = fn
@@ -204,7 +217,10 @@ class Frame:
         self.top = top
         self.cls = cls  # a method's receiver class
         self.module = module  # a module's top level, but not the main file's: its index
-        self.captures = {}  # a method's top-level names: name -> class
+        self.block = block  # a block with parameters: its captures are C parameters
+        # Names from outside the frame: a method's top-level values, a block's
+        # values from where it is written. name -> class
+        self.captures = {}
         self.locals = []
         for name in let_targets(body, []):
             if name not in self.locals and name not in params and name != receiver and not name[0].isupper():
@@ -243,7 +259,10 @@ class Frame:
         if name in self.record_params and name not in self.owned_params:
             return f"(*pv_{name})", t
         if name in self.captures and name not in self.changed:
-            return f"nr_c_{self.fn}_{name}", t
+            if not self.block:
+                return f"nr_c_{self.fn}_{name}", t
+            if self.classes.is_record(t):
+                return f"(*pv_{name})", t
         return f"v_{name}", t
 
     def temp(self):
@@ -397,6 +416,9 @@ class Frame:
             if a.kind == "str":
                 out.append((a, "String literal"))
                 continue
+            if a.kind == "block":
+                out.append((self.make_block(a, m, depth), "Block"))
+                continue
             c, t = self.expr(a)
             constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
                                                                              or a.val[0].isupper()))
@@ -407,6 +429,30 @@ class Frame:
                 c = tmp
             out.append((c, t))
         return out
+
+    def make_block(self, a, m, depth):
+        """A block with parameters written as an argument: its C function, and
+        copies of the values it uses, taken now. Returns (function, [C argument],
+        [C lines releasing the copies])."""
+        if a.val[0] is None or m.name not in BLOCK_MESSAGES:
+            raise not_yet(a.line, f"a block as an argument of {m.name}")
+        scope = self.em.checker.scope_for(a, self.scope)
+        if scope is None:
+            raise not_yet(a.line, "a block checked for more than one set of classes here")
+        params, stmts = a.val
+        child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True)
+        child.generate()
+        cargs, release = [], []
+        for name, t in child.captures.items():
+            c, _ = self.var(name, a.line)
+            tmp = self.temp()
+            self.emit(f"{self.em.ctype(t, a.line)} {tmp} = {c};", depth)
+            fn = self.em.managed(t)
+            if fn:
+                self.emit(f"{fn}_retain({tmp});", depth)
+                release.append(f"{fn}_release({tmp});")
+            cargs.append(f"&{tmp}" if self.classes.is_record(t) else tmp)
+        return child.fn, cargs, release
 
     def gen_send(self, p, t, m, depth):
         args = self.args(m, depth)
@@ -426,6 +472,10 @@ class Frame:
         self.send_now(p, t, m, args, depth)
         for fn, c in held:
             self.emit(f"{fn}_release({c});", depth)
+        for c, at in args:
+            if at == "Block":
+                for line in c[2]:
+                    self.emit(line, depth)
 
     def send_now(self, p, t, m, args, depth):
         name, line = m.name, m.line
@@ -469,6 +519,8 @@ class Frame:
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
         elif name == "append" and t == "String":
             self.gen_append(p, args[0], m, depth)
+        elif name in BLOCK_MESSAGES and ts[-1] == "Block":
+            self.gen_block_loop(p, t, m, args, depth)
         elif name in BUILTINS:
             raise not_yet(line, f"the message {name}")
         else:
@@ -501,6 +553,79 @@ class Frame:
                 raise not_yet(m.line, "a String literal as a method argument")
             a.append(f"&{c}" if self.classes.is_record(at) else c)
         self.emit(f"{fn}({', '.join([p] + a)});", depth)
+
+    def gen_block_loop(self, p, t, m, args, depth):
+        """A message with a block: a C loop over the source, calling the block's
+        function directly. The source is held for the loop, so the block, or the
+        message, changing the variable it came from leaves the loop's copy alone."""
+        name = m.name
+        x = p[1:] if p.startswith("&") else f"(*{p})"
+        fn, caps, _ = args[-1][0]
+        if name in ("collect", "fold", "find"):
+            src, st = args[0]
+        else:  # each, map, filter: the receiver is the source
+            src, st = x, t
+        elem = self.classes.source_element(st)
+        if elem is None or elem == "Object":
+            raise not_yet(m.line, f"{name} over {self.em.display(st)}")
+
+        def call(recv, element=None):
+            el = [] if element is None else [f"&{element}" if self.classes.is_record(elem) else element]
+            return f"{fn}({', '.join([recv] + el + caps)});"
+
+        if name == "map":
+            arr, k = self.em.array(t), self.temp()
+            self.emit(f"{arr}_unique({p});", depth)
+            self.emit(f"for (long {k} = 0; {k} < {arr}_len({x}); {k}++) {call(f'&{x}->data[{k}]')}", depth)
+            return
+        h, n, k, el, kept = self.temp(), self.temp(), self.temp(), self.temp(), self.temp()
+        ec = self.em.ctype(elem, m.line)
+        if st == "Range":
+            self.emit(f"{{ NrRange {h} = {src}; long {n} = nr_range_len({h}); int64_t {el} = {h}.from;", depth)
+            loop = f"for (long {k} = 0; {k} < {n}; {k}++, {el} += {h}.step) {{"
+        elif self.classes.is_array(st):
+            arr = self.em.array(st)
+            self.emit(f"{{ {self.em.ctype(st, m.line)} {h} = {src}; {arr}_retain({h});", depth)
+            loop = f"for (long {k} = 0; {k} < {arr}_len({h}); {k}++) {{"
+        else:
+            raise not_yet(m.line, f"{name} over {self.em.display(st)}")
+        if name == "filter":  # the elements kept, in a new array
+            self.emit(f"{self.em.ctype(t, m.line)} {kept} = NULL;", depth + 1)
+        self.emit(loop, depth + 1)
+        if st != "Range":
+            self.emit(f"{ec} {el} = {h}->data[{k}];", depth + 2)
+        managed = self.em.managed(elem)
+        d = depth + 2
+        if name == "each":  # on a copy of each element
+            e = self.temp()
+            self.emit(f"{ec} {e} = {el};" + (f" {managed}_retain({e});" if managed else ""), d)
+            self.emit(call(f"&{e}"), d)
+            if managed:
+                self.emit(f"{managed}_release({e});", d)
+        elif name == "fold":
+            self.emit(call(p, el), d)
+        elif name == "find":
+            ans = self.temp()
+            self.emit(f"uint8_t {ans} = 0; {call(f'&{ans}', el)}", d)
+            self.emit(f"if ({ans}) {{ {f'{managed}_assign({p}, {el});' if managed else f'{x} = {el};'} break; }}", d)
+        elif name == "collect":  # a fresh item per element, filled in by the block
+            it, ic = self.classes.element(t), self.temp()
+            item_managed = self.em.managed(it)
+            self.emit(f"{self.em.ctype(it, m.line)} {ic} = {self.em.prototype(it, m.line)};", d)
+            self.emit(call(f"&{ic}", el), d)
+            self.emit(f"{self.em.array(t)}_push({p}, {ic});"
+                      + (f" {item_managed}_release({ic});" if item_managed else ""), d)
+        else:  # filter: the elements the block answers true for
+            ans = self.temp()
+            self.emit(f"uint8_t {ans} = 0; {call(f'&{ans}', el)}", d)
+            self.emit(f"if ({ans}) {self.em.array(t)}_push(&{kept}, {el});", d)
+        self.emit("}", depth + 1)
+        if name == "filter":
+            arr = self.em.array(t)
+            self.emit(f"{arr}_assign({p}, {kept}); {arr}_release({kept});", depth + 1)
+        if self.classes.is_array(st):
+            self.emit(f"{self.em.array(st)}_release({h});", depth + 1)
+        self.emit("}", depth)
 
     # -- control flow
 
@@ -575,13 +700,20 @@ class Frame:
         if self.top:
             proto = f"static void {self.fn}(void)"
         else:
-            ps = [f"{self.em.ctype(self.cls, 0)} *self"]
+            rcls = self.cls or self.vtype(self.receiver, 0)
+            ps = [f"{self.em.ctype(rcls, 0)} *self"]
             for p in self.params:
                 t = self.vtype(p, 0)
                 if p in self.record_params:
                     ps.append(f"const {self.em.ctype(t, 0)} *pv_{p}")
                 else:
                     ps.append(f"{self.em.ctype(t, 0)} v_{p}")
+            if self.block:  # the values it uses, copied where it was made
+                for name, t in self.captures.items():
+                    if self.classes.is_record(t):
+                        ps.append(f"const {self.em.ctype(t, 0)} *pv_{name}")
+                    else:
+                        ps.append(f"{self.em.ctype(t, 0)} v_{name}")
             proto = f"static void {self.fn}({', '.join(ps)})"
         out = [proto + " {"]
         for p in self.owned_params:
@@ -596,12 +728,17 @@ class Frame:
                 raise not_yet(0, f"{name}, an Object")
             out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         for name, t in self.captures.items():
-            self.em.globals.append(f"static {self.em.ctype(t, 0)} nr_c_{self.fn}_{name};")
-            if name in self.changed:  # the method changes its own copy
-                out.append(f"    {self.em.ctype(t, 0)} v_{name} = nr_c_{self.fn}_{name};")
+            if not self.block:
+                self.em.globals.append(f"static {self.em.ctype(t, 0)} nr_c_{self.fn}_{name};")
+            if name in self.changed:  # it changes its own copy
+                if not self.block:
+                    out.append(f"    {self.em.ctype(t, 0)} v_{name} = nr_c_{self.fn}_{name};")
+                elif self.classes.is_record(t):
+                    out.append(f"    {self.em.ctype(t, 0)} v_{name} = *pv_{name};")
                 if self.em.managed(t):
                     out.append(f"    {self.em.managed(t)}_retain(v_{name});")
-        self.em.captures[self.fn] = list(self.captures.items())
+        if not self.block:
+            self.em.captures[self.fn] = list(self.captures.items())
         out.extend(self.lines)
         if self.module is not None:
             # What other modules can import: each top-level value, copied as the module ends.

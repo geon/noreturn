@@ -162,8 +162,8 @@ Each stage ends with every example and test passing and the benchmarks run.
 
 ## Where things stand (2026-12-02)
 
-- Stages 1 and 2 are done, and stage 3's first four slices: all six benchmarks
-  run on the typed back end. Every test in `run_tests.sh` passes: the 18
+- Stages 1, 2 and 3 are done: all six benchmarks, modules and blocks with
+  parameters run on the typed back end. Every test in `run_tests.sh` passes: the 18
   examples with expected output, the six benchmarks again typed, Chat and HTTP.
   The Chat test
   needs port 8080 free; the HTTP tests use 8081 and 8082. When a port is taken
@@ -176,11 +176,12 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
-- Modules work on the typed back end too (no example shows it yet: the
-  `modules` example also needs formats).
-- Next: blocks with parameters, the rest of stage 3; see "The slices after".
-  The examples it opens are `floats`, `math` and `pipelines`, if they need
-  nothing else.
+- No example beyond the benchmarks moves yet: `floats`, `math` and
+  `pipelines` now stop at `append` of an array, which runs the prelude's Array
+  format (stage 4); `format`, `generics` and `modules` need formats; the rest
+  need Object or actors. Modules and blocks were tested with programs of their
+  own, against the old back end.
+- Next: stage 4, Object, formats and Strings.
 
 ## Stage 3, first slice: Sieve
 
@@ -336,8 +337,19 @@ the old `appendFloat`, so the digits match.
   method called before its `define` has run sees the classes' prototypes
   there: the old back end fails instead. No program does this.
 
-### The slices after
+### The sixth slice: blocks with parameters (done)
 
-- Blocks with parameters (a C function and a struct of its captures), with
-  `each`, `map`, `collect`, `fold`, `find` and `filter`. No benchmark needs
-  them; the examples that do move in stage 4.
+- A block passed to `each`, `map`, `collect`, `fold`, `find` or `filter` is a C
+  function: its receiver by pointer, its parameters, then the values it uses
+  from where it is written, passed like a method's arguments (a record by
+  `const` pointer). The plan had a struct of captures; separate parameters
+  needed no new type.
+- Those values are copied, and retained, when the block is made: before the
+  message's receiver is made unique, so a block never sees the message's own
+  changes. A block that changes one changes its copy, per call.
+- The message is a C loop over a held copy of its source (an array or a
+  Range), calling the function directly. `filter` builds a new array and
+  assigns it.
+- Not yet: a block stored in a variable and run later (the open question below
+  still stands), a source that is a String, and a block checked for two sets of
+  classes in one place.

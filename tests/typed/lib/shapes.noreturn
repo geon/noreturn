@@ -1,0 +1,15 @@
+# shapes.noreturn: the module tests/typed/modules.noreturn imports.
+
+let Ints Array of Int
+let Box Record
+    field w Int
+    field h Int
+    field tags Ints
+let scale 3
+let unit Box
+unit.w := 1
+unit.h := 2
+unit.tags push 10
+Int define area [ a box Box | a := box.w; a * box.h; a * scale ]
+Box define grow [ b | b.w + scale; scale + 100; b.tags push scale ]
+scale := 5

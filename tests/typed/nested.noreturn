@@ -1,0 +1,40 @@
+# nested.noreturn: arrays of arrays and of records holding arrays. Shared
+# then changed, pop and put of such elements, an element of the receiver
+# pushed onto it.
+
+let Ints Array of Int
+let Grid Array of Ints
+let Bag Record
+    field items Ints
+    field n Int
+let Bags Array of Bag
+Bag define add [ b k Int | b.items push k; b.n + 1 ]
+Grid define grow [ g row Ints | g push row ]
+let g Grid
+g push Ints push Ints
+g.0 push 1 push 2
+g.1 push 3
+let h g
+h.0 push 9
+h.0.0 := 7
+g push g.0
+g grow g.1
+g.2 push 5
+let row g.0
+g pop
+g put 1 row
+h put 0 g.2
+let bags Bags
+let b Bag
+b add 4
+bags push b push b
+bags.0 add 6
+bags.1.items.0 := 8
+for x bags [ x add 1 ]
+let total 0
+for r g [ for v r [ total + v ] ]
+let line String
+line append g.length append " " append g.0.length append " " append g.1.length append " " append g.2.length
+line append " " append h.0.0 append " " append h.0.length append " " append g.0.0 append " " append row.length
+line append " " append bags.0.items.length append " " append bags.1.items.0 append " " append b.items.0 append " " append total
+send console line

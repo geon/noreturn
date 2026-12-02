@@ -179,8 +179,11 @@ Each stage ends with every example and test passing and the benchmarks run.
 - No example beyond the benchmarks moves yet: `floats`, `math` and
   `pipelines` now stop at `append` of an array, which runs the prelude's Array
   format (stage 4); `format`, `generics` and `modules` need formats; the rest
-  need Object or actors. Modules and blocks were tested with programs of their
-  own, against the old back end.
+  need Object or actors.
+- `tests/typed/` holds the typed back end's own tests: copy on write, records,
+  nested arrays, Floats, modules and blocks. `run_tests.sh` runs each on both
+  back ends against one `.expected`. Add one there for any case no example
+  reaches; drop it once an example covers the same ground.
 - Next: stage 4, Object, formats and Strings.
 
 ## Stage 3, first slice: Sieve

@@ -1,0 +1,50 @@
+# blocks.noreturn: each, map, collect, fold, find and filter over Ranges and
+# arrays, with the values a block uses copied when it is made. Messages run
+# left to right: t + i * j adds i, then multiplies by j.
+
+let Ints Array of Int
+let Point Record
+    field x Int
+    field y Int
+    field tags Ints
+let Points Array of Point
+let ten Range until 10
+let squares Ints collect ten [ s i | s := i * i ]
+let limit 30
+let small squares
+small filter [ keep n | keep < n limit ]
+small map [ n | n + limit ]
+let sum 0
+sum fold squares [ total s | total + s + sum ]
+let big 0
+big find squares [ answer s | answer > s 40 ]
+let none -1
+none find squares [ answer s | answer > s 1000 ]
+let origin Point
+origin.x := 3
+origin.tags push 1
+let pts Points collect ten [ p i | p := origin; p.y := i; p.tags push i ]
+pts filter [ keep p | let odd p.y; odd % 2; keep == odd 1 ]
+pts map [ p | p.x + origin.x ]
+let ys Ints collect pts [ y p | y := p.y + p.tags.length ]
+let count 0
+squares each [ s | count + s ]
+let seen 0
+ten each [ i | seen + i ]
+let nested 0
+nested fold ten [ acc i | let inner 0; inner fold ten [ t j | t + i * j ]; acc + inner ]
+let bump 5
+let bumped 0
+bumped fold ten [ acc i | bump + 1; acc + bump ]
+let self Ints
+self push 1 push 2
+self fold self [ s v | s push v ]
+Point define spread [ p n Int | let out Ints; out collect p.tags [ o t | o := t * n + p.x ]; p.tags := out ]
+let q pts.0
+q spread 10
+let line String
+line append small.length append " " append small.0 append " " append sum append " " append big append " " append none
+line append " " append pts.length append " " append pts.1.x append " " append pts.1.y append " " append ys.2 append " " append origin.tags.length
+line append " " append count append " " append seen append " " append nested append " " append bumped append " " append bump
+line append " " append self.length append " " append q.tags.1 append " " append pts.0.tags.1
+send console line

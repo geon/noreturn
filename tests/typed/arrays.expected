@@ -1,0 +1,2 @@
+a0=1 b0=5 len=8 k=2 total=28
+noreturn runtime error: path: index 3 out of bounds (length 0)

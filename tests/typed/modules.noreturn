@@ -1,0 +1,21 @@
+# modules.noreturn: imported classes, values and methods. A method copies the
+# top-level values it uses when its define runs; an importer sees a value
+# as its module left it.
+
+import "./lib/shapes" Box unit scale as factor Ints as Numbers
+let b unit
+b grow
+b grow
+let n 0
+n area b
+let extra Numbers
+extra push factor
+let offset 1000
+Int define shifted [ s k Int | s := k + offset ]
+offset := 7
+let m 0
+m shifted 5
+let line String
+line append n append " " append b.w append " " append b.tags.length append " " append b.tags.1
+line append " " append b.tags.2 append " " append factor append " " append unit.tags.length append " " append m
+send console line

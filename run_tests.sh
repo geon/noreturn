@@ -26,6 +26,22 @@ for name in $TYPED; do
         echo "FAIL $base.noreturn (typed)"; fail=1
     fi
 done
+# The typed back end's own tests: edge cases no example reaches yet. Each runs on
+# both back ends, which must agree with its .expected, errors included.
+out=$(mktemp -d)
+for src in tests/typed/*.noreturn; do
+    name=$(basename "$src" .noreturn)
+    for flag in "" --typed; do
+        python3 noreturnc.py "$src" $flag -o "$out/$name.c"
+        cc -O2 -std=gnu11 -Wall -Werror -o "$out/$name" "$out/$name.c" -lm
+        if "$out/$name" 2>&1 | diff -u "tests/typed/$name.expected" -; then
+            echo "ok   $src${flag:+ (typed)}"
+        else
+            echo "FAIL $src${flag:+ (typed)}"; fail=1
+        fi
+    done
+done
+rm -rf "$out"
 python3 noreturnc.py examples/chat.noreturn
 cc -O2 -std=gnu11 -Wall -Werror -o examples/chat examples/chat.c -lm
 python3 examples/chat_test.py || fail=1

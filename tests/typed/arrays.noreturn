@@ -1,0 +1,28 @@
+# arrays.noreturn: copy on write. A copy shares its array until one side
+# changes it; an array passed to its own method; for over an array the body
+# grows; Int % and an out-of-bounds read, which ends the program.
+
+let Ints Array of Int
+Ints define bump [ items other Ints | items push 9 ]
+Ints define setFirst [ items mine Ints | mine.0 := 7; items push mine.0 ]
+let a Ints
+a push 1 push 2
+let b a
+b.0 := 5
+a bump a
+a setFirst a
+let n 0
+let k 0
+n + 17
+k := n
+k % 5
+let neg Range from 5 until 0 by -2
+let total 0
+for x neg [ total + x ]
+for y a [ a push 0; total + y ]
+let line String
+line append "a0=" append a.0 append " b0=" append b.0 append " len=" append a.length append " k=" append k append " total=" append total
+send console line
+let empty Ints
+let i 3
+let v empty.i

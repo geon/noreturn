@@ -1,0 +1,34 @@
+# floats.noreturn: Float arithmetic, inf and nan, rounding, conversions,
+# and how append writes them (100.0 as 1e+02, as the old runtime does).
+
+let line String
+let a 2.0
+let b 0.1
+let c a
+c / 3.0
+let d 6.02e23
+let z 0.0
+let inf 1.0
+inf / z
+let ninf -1.0
+ninf / z
+let nan z
+nan / z
+let big 1e300
+big * 1e10
+let r 2.5
+r round
+let t -2.7
+t truncate
+let s 2.0
+s sqrt
+let n 7
+let f 0.0
+f fromInt n
+let k 0
+k fromFloat t
+let less Bool < b a
+line append a append " " append b append " " append c append " " append d append " " append inf append " " append ninf
+line append " " append nan append " " append big append " " append r append " " append t append " " append s
+line append " " append f append " " append k append " " append less append " " append 1e-7 append " " append 100.0
+send console line

@@ -1,0 +1,32 @@
+# records.noreturn: records holding arrays and records. Copies share arrays
+# until changed; a record passed to its own method; a Range field.
+
+let Ints Array of Int
+let Bag Record
+    field items Ints
+    field size Int
+let Pair Record
+    field left Bag
+    field right Bag
+    field span Range
+Bag define add [ b n Int | b.items push n; b.size + 1 ]
+Bag define absorb [ b other Bag | for x other.items [ b add x ] ]
+Bag define grab [ b other Bag | other add 100; b.size + other.size ]
+Pair define fill [ p | p.left add 1; p.right := p.left; p.right add 2 ]
+let p Pair
+p fill
+let q p
+q.left.items.0 := 42
+p.left absorb p.right
+p.left absorb p.left
+let g Bag
+g add 5
+g grab g
+p.span from 3 until 9 by 3
+let total 0
+for k p.span [ total + k ]
+let line String
+line append p.left.size append " " append p.left.items.length append " " append p.left.items.0
+line append " " append q.left.items.0 append " " append p.right.size append " " append g.size
+line append " " append g.items.length append " " append total
+send console line

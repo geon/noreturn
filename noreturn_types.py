@@ -258,6 +258,10 @@ class Checker:
         # How many frame while / frame for bodies, written in place, enclose the
         # statement being checked: where frame stop may go.
         self.loops = 0
+        # The classes code appends: the typed back end compiles their formats.
+        # Not recorded while a format is checked once for all its class's copies.
+        self.appended = {}  # class -> the first line appending it
+        self.recording = True
 
     def scope_for(self, block, creator):
         """The scope a block with parameters was checked in, written in the scope
@@ -306,11 +310,34 @@ class Checker:
             self.check_method(name, cls, declared, block.line)
         # A format block runs on the String being built, with a value of its class.
         # Copies of the class share its layout, so one check covers them too.
+        self.recording = False
         for cls, block in self.classes.formats:
             scope = Scope(self.home(block))
             scope.vars.update(zip(block.val[0], ["String", cls]))
             self.block_scopes.setdefault((id(block), id(self.home(block))), []).append(scope)
             self.check_stmts(block.val[1], scope)
+        self.recording = True
+
+    def format_for(self, cls):
+        """The format block append runs for a value of cls: the last one given to
+        cls or its nearest ancestor that has one, or None."""
+        c = cls
+        while c:
+            found = [block for k, block in self.classes.formats if k == c]
+            if found:
+                return found[-1]
+            c = self.classes.parent.get(c)
+        return None
+
+    def check_format(self, block, cls):
+        """Check a format block for one class, as a method is checked per class.
+        Returns the scope it was checked in."""
+        scope = Scope(self.home(block))
+        scope.vars.update(zip(block.val[0], ["String", cls]))
+        loops, self.loops = self.loops, 0
+        self.check_stmts(block.val[1], scope)
+        self.loops = loops
+        return scope
 
     def check_stmts(self, stmts, scope):
         for s in stmts:
@@ -632,6 +659,8 @@ class Checker:
                 self.check_function(args[0], [elem], line, "map")
         elif name == "append":
             self.expect("String", t, line, "append")
+            if self.recording and isinstance(args[0], str):
+                self.appended.setdefault(args[0], line)
         elif name in ("appendDecimal", "appendFloat", "appendString", "appendAddress", "appendFields"):
             self.expect("String", t, line, name)
             a = args[0]
@@ -645,6 +674,10 @@ class Checker:
                 self.expect("String", a, line, name)
             elif name == "appendFields" and a != OBJECT and not self.classes.is_record(a):
                 raise CompileError(line, f"appendFields: expected a record, got {name_of(a)}")
+            elif name == "appendFields" and self.recording and a != OBJECT:
+                # Each field is written by its class's format.
+                for n, _ in self.classes.fields[a]:
+                    self.appended.setdefault(self.classes.field(a, n)[1], line)
         else:
             if not isinstance(t, str):
                 raise CompileError(line, f"{name_of(t)} does not understand '{name}'")

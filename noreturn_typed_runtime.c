@@ -186,3 +186,8 @@ NR_FN void nr_console_print(NrString *s) {
     fputc('\n', stdout);
     fflush(stdout);
 }
+NR_FN void nr_console_print_text(const char *text, long n) {
+    fwrite(text, 1, (size_t)n, stdout);
+    fputc('\n', stdout);
+    fflush(stdout);
+}

@@ -13,12 +13,23 @@ is a C function: its receiver, its parameters, then the values it uses from
 where it is written, copied when the block is made. The message is a C loop
 calling it.
 
+`append x` calls the format of x's class, decided when compiling: the class's
+last `format`, or its nearest ancestor's. A format is compiled once per class
+it writes, like a method, so the prelude's Array format becomes one function
+per array class. Int, Float, Bool and String, while they keep the prelude's
+formats, are written directly by the runtime.
+
 A record is a C struct, held inline. A class is "managed" if its values hold
 counted buffers: arrays, Strings, and records with such fields. Managed classes
 get _retain, _release and _assign functions; storing a value retains it.
 """
 from noreturnc import BUILTINS, LITERALS, OPS, CompileError, c_string, let_targets
 
+# The classes the runtime writes itself while they keep the prelude's format.
+DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
+                 "String": "nr_str_append_str"}
+# The formatting primitives the prelude's formats call, by the class they write.
+PRIMITIVES = {"appendDecimal": "Int", "appendFloat": "Float", "appendString": "String"}
 # The messages that take a block, and what the block's receiver is.
 BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
 
@@ -64,6 +75,7 @@ class Emitter:
         prelude = {id(m.args[0]) for s in comp.modules[0].stmts for m in s.msgs if m.name == "format"}
         self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
         self.method_names = {}  # (id of the method's block, class) -> C function
+        self.formats = {}  # class -> (format block, its scope for the class, C function)
         self.counter = 0
 
     def new_name(self, prefix):
@@ -147,9 +159,6 @@ class Emitter:
                 if s.target[0] != "class":
                     continue
                 cls = s.target[1]
-                for m in s.msgs:
-                    if m.name == "format" and module is not self.comp.modules[0]:
-                        raise not_yet(m.line, "format blocks")
                 if s.let and self.classes.has_prototype(cls):
                     self.declare(cls, s.line)
         defined = {}
@@ -164,18 +173,40 @@ class Emitter:
                                                    "the typed back end calls one version per class")
                     defined[key] = True
                     for cls, scope in self.checker.method_instances.get(id(m.args[1]), []):
-                        self.method_names[(id(m.args[1]), cls)] = f"nr_m_{cls}_{m.args[0].val}"
+                        # A version for an abstract class is never called: no value has its class.
+                        if self.classes.has_prototype(cls):
+                            self.method_names[(id(m.args[1]), cls)] = f"nr_m_{cls}_{m.args[0].val}"
 
     # -- the program
 
+    def check_formats(self):
+        """Check the format of every class code appends, once per class, until
+        the formats themselves append nothing new."""
+        checker = self.checker
+        done = set()
+        while checker.appended.keys() - done:
+            cls = min(checker.appended.keys() - done)
+            done.add(cls)
+            if cls in DIRECT_APPEND and cls not in self.custom_formats:
+                continue
+            block = checker.format_for(cls)
+            if block is None or cls == "Object":
+                raise not_yet(checker.appended[cls], f"append of {self.display(cls)}")
+            self.formats[cls] = (block, checker.check_format(block, cls), f"nr_f_{cls}")
+
     def generate(self, runtime):
+        self.check_formats()
         self.gather_classes()
-        # Methods first: the top levels copy what they capture at their defines.
+        # Methods and formats first: the top levels copy what they capture at
+        # their define and format statements.
         for module in self.comp.modules:
             for s in module.stmts:
                 for m in s.msgs if s.target[0] == "class" else []:
                     if m.name == "define":
                         self.gen_method(m)
+        for cls, (block, scope, fn) in self.formats.items():
+            params, stmts = block.val
+            Frame(self, fn, scope, params[0], params[1:], stmts, cls="String").generate()
         last = len(self.comp.modules) - 1
         for k, module in enumerate(self.comp.modules):
             fn = "nr_main" if k == last else f"nr_module{k}"
@@ -199,8 +230,9 @@ class Emitter:
         block = m.args[1]
         params, stmts = block.val
         for cls, scope in self.checker.method_instances.get(id(block), []):
-            name = self.method_names[(id(block), cls)]
-            Frame(self, name, scope, params[0], params[1:], stmts, cls=cls).generate()
+            name = self.method_names.get((id(block), cls))
+            if name:
+                Frame(self, name, scope, params[0], params[1:], stmts, cls=cls).generate()
 
 
 class Frame:
@@ -347,12 +379,17 @@ class Frame:
             # Classes are C types and their methods functions of their own; a
             # define copies the top-level values its method uses, as they are now.
             for m in s.msgs:
+                fns = []
                 if m.name == "define":
-                    for cls, _ in self.em.checker.method_instances.get(id(m.args[1]), []):
-                        fn = self.em.method_names[(id(m.args[1]), cls)]
-                        for name, t in self.em.captures.get(fn, []):
-                            c, _ = self.var(name, m.line)
-                            self.copy_to(f"nr_c_{fn}_{name}", t, c, depth)
+                    fns = [self.em.method_names[(id(m.args[1]), cls)]
+                           for cls, _ in self.em.checker.method_instances.get(id(m.args[1]), [])
+                           if (id(m.args[1]), cls) in self.em.method_names]
+                elif m.name == "format":
+                    fns = [fn for block, _, fn in self.em.formats.values() if block is m.args[0]]
+                for fn in fns:
+                    for name, t in self.em.captures.get(fn, []):
+                        c, _ = self.var(name, m.line)
+                        self.copy_to(f"nr_c_{fn}_{name}", t, c, depth)
             return
         if kind == "import":  # a copy of each value, as its module left it
             _, exporter, pairs = s.target
@@ -484,10 +521,13 @@ class Frame:
         ts = [k for _, k in args]
         if name == ":=":
             heap = self.em.managed(t)
-            if heap:
+            if ts[0] == "String literal" and t == "String":
+                self.emit(f"NrString_assign({p}, NULL);", depth)
+                self.append_literal(p, a[0].val, depth)
+            elif heap:
                 self.emit(f"{heap}_assign({p}, {a[0]});", depth)
             elif ts[0] == "String literal":
-                raise not_yet(line, ":= with a String literal")
+                raise CompileError(line, f":=: this is {self.em.display(t)}, cannot hold String")
             else:
                 self.emit(f"{x} = {a[0]};", depth)
         elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
@@ -519,6 +559,13 @@ class Frame:
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
         elif name == "append" and t == "String":
             self.gen_append(p, args[0], m, depth)
+        elif name in PRIMITIVES and t == "String":
+            if ts[0] == "String literal":
+                self.append_literal(p, a[0].val, depth)
+            else:
+                self.emit(f"{DIRECT_APPEND[PRIMITIVES[name]]}({p}, {a[0]});", depth)
+        elif name == "appendFields" and t == "String":
+            self.gen_append_fields(p, args[0], m, depth)
         elif name in BLOCK_MESSAGES and ts[-1] == "Block":
             self.gen_block_loop(p, t, m, args, depth)
         elif name in BUILTINS:
@@ -531,13 +578,24 @@ class Frame:
         if t == "String literal":
             self.append_literal(p, c.val, depth)
             return
-        if t in self.em.custom_formats:
-            raise not_yet(m.line, f"append with {self.em.display(t)}'s own format")
-        fn = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
-              "String": "nr_str_append_str"}.get(t)
-        if fn is None:
+        if t in DIRECT_APPEND and t not in self.em.custom_formats:
+            self.emit(f"{DIRECT_APPEND[t]}({p}, {c});", depth)
+            return
+        if t not in self.em.formats:
             raise not_yet(m.line, f"append of {self.em.display(t)}")
-        self.emit(f"{fn}({p}, {c});", depth)
+        self.emit(f"{self.em.formats[t][2]}({p}, {'&' if self.classes.is_record(t) else ''}{c});", depth)
+
+    def gen_append_fields(self, p, arg, m, depth):
+        """{x: 3, y: 4}: each field by its own class's format."""
+        c, t = arg
+        if not self.classes.is_record(t):
+            raise CompileError(m.line, f"appendFields: expected a record, got {self.em.display(t)}")
+        self.append_literal(p, "{", depth)
+        for k, (name, _) in enumerate(self.classes.fields[t]):
+            self.append_literal(p, (", " if k else "") + name + ": ", depth)
+            fc = self.classes.field(t, name)[1]
+            self.gen_append(p, (f"{c}.{self.em.member(t, name)}", fc), m, depth)
+        self.append_literal(p, "}", depth)
 
     def gen_call(self, p, t, m, args, depth):
         """A method of the receiver's class: its version for that class, called directly."""
@@ -547,12 +605,18 @@ class Frame:
         fn = self.em.method_names.get((id(block), t))
         if fn is None:
             raise not_yet(m.line, f"{m.name} on {self.em.display(t)}: no version was checked for it")
-        a = []
+        a, made = [], []
         for c, at in args:
-            if at == "String literal":
-                raise not_yet(m.line, "a String literal as a method argument")
+            if at == "String literal":  # a String made for the call
+                tmp = self.temp()
+                self.emit(f"NrString *{tmp} = NULL;", depth)
+                self.append_literal(f"&{tmp}", c.val, depth)
+                made.append(tmp)
+                c = tmp
             a.append(f"&{c}" if self.classes.is_record(at) else c)
         self.emit(f"{fn}({', '.join([p] + a)});", depth)
+        for tmp in made:
+            self.emit(f"NrString_release({tmp});", depth)
 
     def gen_block_loop(self, p, t, m, args, depth):
         """A message with a block: a C loop over the source, calling the block's
@@ -659,9 +723,13 @@ class Frame:
         elif m.name == "send":
             if a[0].kind != "name" or a[0].val != "console":
                 raise not_yet(m.line, "send to an address other than console")
-            c, t = self.expr(a[1]) if a[1].kind != "str" else (None, "String")
-            if t != "String" or c is None:
-                raise not_yet(m.line, "sending anything but a String variable to console")
+            if a[1].kind == "str":
+                text = a[1].val
+                self.emit(f"nr_console_print_text({c_string(text)}, {len(text.encode('utf-8'))});", depth)
+                return
+            c, t = self.expr(a[1])
+            if t != "String":
+                raise not_yet(m.line, f"sending {self.em.display(t)} to console")
             self.emit(f"nr_console_print({c});", depth)
         else:
             raise not_yet(m.line, m.name)

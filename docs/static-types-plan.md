@@ -176,15 +176,38 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
-- No example beyond the benchmarks moves yet: `floats`, `math` and
-  `pipelines` now stop at `append` of an array, which runs the prelude's Array
-  format (stage 4); `format`, `generics` and `modules` need formats; the rest
-  need Object or actors.
+- Stage 4's first slice is done: formats. Eleven examples run on the typed
+  back end: the six benchmarks, `floats`, `math`, `pipelines`, `format` and
+  `generics`. The rest need Object or actors (`modules` too: its library's
+  actor appends the message it receives).
 - `tests/typed/` holds the typed back end's own tests: copy on write, records,
   nested arrays, Floats, modules and blocks. `run_tests.sh` runs each on both
   back ends against one `.expected`. Add one there for any case no example
   reaches; drop it once an example covers the same ground.
-- Next: stage 4, Object, formats and Strings.
+- The typed back end decides `append` when compiling: a class's last
+  `format`. The old one uses the format set when `append` runs, so a program
+  that appends before replacing a format prints differently on the two. No
+  example does; decide whether the language says so when the old back end goes.
+- Next: stage 4's second slice, String as `Array of Byte`; see "Stage 4".
+
+## Stage 4
+
+Slices, in order:
+
+1. **Formats** (done). Each format a class uses is checked and compiled per
+   class, like a method: the checker records the classes code appends, and the
+   typed back end checks their formats until no new class turns up. `append`
+   calls the format directly; Int, Float, Bool and String, while they keep the
+   prelude's formats, are written by the runtime. `appendFields` is unrolled
+   per record class. Method versions for abstract classes are skipped: no value
+   has their class.
+2. **String as `Array of Byte`**, made in the prelude, replacing the stand-in.
+   Needs a Byte class; literals become byte arrays; `for` over a String.
+3. **String operations in the library**: `split`, `indexOf`, `slice`,
+   `toLowerCase`, `trim` and `parse` written in noreturn over `Array of Byte`,
+   no longer built in, on both back ends. A language change: ask first.
+4. **Object**: boxes, `is`, unboxing with `:=`, dispatch at run time.
+   `quicksort` and `records`; stage 5's actor messages need it too.
 
 ## Stage 3, first slice: Sieve
 

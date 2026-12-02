@@ -1,0 +1,34 @@
+# formats.noreturn: append by each class's format, decided when compiling. A
+# record of an array of records (the prelude's Record and Array formats), a
+# format using a top-level value (copied when the format statement runs), and
+# the program's own format for Int. The typed back end uses a class's last
+# format everywhere, the old one the format set when append runs: so the Int
+# format comes before any append, where both agree.
+
+Int format [ text n | text appendString "#" appendDecimal n ]
+
+let Point Record
+    field x Int
+    field y Int
+let Points Array of Point
+let Shape Record
+    field name String
+    field corners Points
+    field closed Bool
+    field area Float
+let unit "cm"
+Point format [ text p | text append "(" append p.x append " " append unit append ", " append p.y append ")" ]
+unit := "mm"
+let square Shape
+square.name := "square"
+square.area := 2.5
+let corner Point
+corner.x := 1
+square.corners push corner push Point
+let empty Points
+let line String
+line append square append " " append empty append " " append square.corners.0
+send console line
+let tagged String
+tagged append 42 append " " append corner
+send console tagged

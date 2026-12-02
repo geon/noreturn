@@ -162,16 +162,18 @@ Each stage ends with every example and test passing and the benchmarks run.
 
 ## Where things stand (2026-12-02)
 
-- Stages 1 and 2 are done, and stage 3's first slice: Sieve runs on the typed
-  back end. All 20 tests in `run_tests.sh` pass (19, and Sieve typed). The Chat test
+- Stages 1 and 2 are done, and stage 3's first two slices: Sieve, Permute and
+  Queens run on the typed back end. Every test in `run_tests.sh` passes: the 18
+  examples with expected output, those three again typed, Chat and HTTP. The Chat test
   needs port 8080 free; the HTTP tests use 8081 and 8082. When a port is taken
   by a server the user is running, the tests refuse to start rather than talk
   to it: run them against a copy on another port instead.
 - Benchmarks (`benchmarks/run.py --typed`), against C, old back end then typed:
-  Sieve 3.3x then 1.8x; Permute 3.2x, Queens 3.6x, Towers 6.6x, Bounce 3.7x,
-  NBody 3.1x on the old back end only.
-- Next: stage 3's second slice, records of the program's own (Permute and
-  Queens); see "The slices after".
+  Sieve 3.3x then 1.8x to 2.3x (the machine is noisy), Permute 3.2x then 1.1x,
+  Queens 3.5x then 1.9x; Towers 5.1x, Bounce 5.1x, NBody 2.7x on the old back
+  end only.
+- Next: stage 3's third slice, arrays of records and `each` with a block
+  (Towers and Bounce); see "The slices after".
 
 ## Stage 3, first slice: Sieve
 
@@ -281,9 +283,23 @@ nothing visible. Of the gap to C (78 ms against 40), bounds checks are about
 unique check on every write through a path. Worth a look once more programs
 run, not before.
 
+### The second slice: records (done)
+
+- A record class is a C struct of its fields (`f_<name>`), held inline in
+  locals and fields; its prototype is a compound literal of its fields'.
+- A class is managed when its values hold counted buffers: arrays, Strings, and
+  records with such fields. A managed record gets `_retain`, `_release` and
+  `_assign`, which visit those fields; storing a record copies the struct and
+  retains them, so its arrays stay shared until one copy changes them.
+- Paths step through fields, reading or changing in place:
+  `b.freeRows.r := false` makes only the array unique.
+- A record parameter comes by `const` pointer; one the body changes is copied
+  into a local and retained. A managed argument to a method of a managed
+  receiver is held for the call, as with arrays, so a record passed to its own
+  method is copied before it changes.
+
 ### The slices after
 
-- Records of the program's own: Permute and Queens.
 - Arrays of records and `each` with a block (a C function and a struct of its
   captures): Towers and Bounce.
 - Float, `sqrt` and `fromInt`: NBody.

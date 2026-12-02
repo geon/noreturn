@@ -5,8 +5,12 @@ it, so every variable and argument has a class, and emits plain C: Ints are
 int64_t, arrays are counted buffers of their elements, and a method is one C
 function per class it was checked for, called directly.
 
-It covers stage 3's first slice of docs/static-types-plan.md. Anything else is
-a compile error rather than a quiet fallback to the old back end.
+It covers stage 3's first slices of docs/static-types-plan.md. Anything else
+is a compile error rather than a quiet fallback to the old back end.
+
+A record is a C struct, held inline. A class is "managed" if its values hold
+counted buffers: arrays, Strings, and records with such fields. Managed classes
+get _retain, _release and _assign functions; storing a value retains it.
 """
 from noreturnc import BUILTINS, LITERALS, OPS, CompileError, c_string, let_targets
 
@@ -43,7 +47,8 @@ class Emitter:
         self.checker = comp.checker
         self.classes = comp.checker.classes
         self.functions = []  # (prototype, lines)
-        self.arrays = []     # array classes, in the order they were created
+        self.types = []      # C lines declaring the program's classes, in the order they were created
+        self.made = set()    # the classes declared so far
         # Classes whose format the program replaced: append would have to run it.
         prelude = {id(m.args[0]) for s in comp.modules[0].stmts for m in s.msgs if m.name == "format"}
         self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
@@ -57,24 +62,66 @@ class Emitter:
     def ctype(self, cls, line):
         if cls in C_TYPES:
             return C_TYPES[cls]
-        if self.classes.is_array(cls):
-            elem = self.classes.element(cls)
-            if elem not in SCALARS:
-                raise not_yet(line, f"{self.display(cls)}, an array of {self.display(elem)}")
-            return f"nr_A_{cls} *"
+        if cls in self.made:
+            return f"nr_A_{cls} *" if self.classes.is_array(cls) else f"nr_R_{cls}"
         raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
 
     def prototype(self, cls, line):
         self.ctype(cls, line)
-        return PROTOTYPES.get(cls, "NULL")
+        if cls in PROTOTYPES:
+            return PROTOTYPES[cls]
+        if self.classes.is_record(cls):
+            protos = [self.prototype(f, line) for _, f in self.fields(cls)] or ["0"]
+            return f"((nr_R_{cls}){{{', '.join(protos)}}})"
+        return "NULL"
 
-    def heap(self, cls):
-        """The C name of an array class's functions, or None for a plain C value."""
-        if cls == "String":
-            return "NrString"
-        if self.classes.is_array(cls):
-            return f"nr_A_{cls}"
+    def fields(self, cls):
+        """A record's [(C member, class)]."""
+        out = []
+        for name, _ in self.classes.fields[cls]:
+            _, f = self.classes.field(cls, name)
+            out.append((name if cls == "Range" else f"f_{name}", f))
+        return out
+
+    def member(self, cls, name):
+        return name if cls == "Range" else f"f_{name}"
+
+    def array(self, cls):
+        """The C prefix of an array class's functions (_len, _at, _push ...)."""
+        return "NrString" if cls == "String" else f"nr_A_{cls}"
+
+    def managed(self, cls):
+        """The C prefix of a class's _retain, _release and _assign, or None for
+        a class whose values hold no counted buffer."""
+        if cls == "String" or self.classes.is_array(cls):
+            return self.array(cls)
+        if self.classes.is_record(cls) and cls != "Range" and any(self.managed(f) for _, f in self.fields(cls)):
+            return f"nr_R_{cls}"
         return None
+
+    def declare(self, cls, line):
+        """The C declarations of a class created with let: an array's NR_ARRAY, a
+        record's struct and, if it is managed, its functions."""
+        if self.classes.is_array(cls):
+            elem = self.classes.element(cls)
+            if elem not in SCALARS:
+                raise not_yet(line, f"{self.display(cls)}, an array of {self.display(elem)}")
+            self.types.append(f"NR_ARRAY(nr_A_{cls}, {C_TYPES[elem]})")
+            self.made.add(cls)
+            return
+        fields = self.fields(cls)
+        members = [f"{self.ctype(f, line)} {m};" for m, f in fields] or ["char nr_empty;"]
+        self.types.append(f"typedef struct {{ {' '.join(members)} }} nr_R_{cls};")
+        self.made.add(cls)
+        r = f"nr_R_{cls}"
+        if not self.managed(cls):
+            return
+        held = [(self.managed(f), m) for m, f in fields if self.managed(f)]
+        retain = " ".join(f"{fn}_retain(v.{m});" for fn, m in held)
+        release = " ".join(f"{fn}_release(v.{m});" for fn, m in held)
+        self.types.append(f"NR_FN inline void {r}_retain({r} v) {{ {retain} }}")
+        self.types.append(f"NR_FN inline void {r}_release({r} v) {{ {release} }}")
+        self.types.append(f"NR_FN inline void {r}_assign({r} *p, {r} v) {{ {r}_retain(v); {r}_release(*p); *p = v; }}")
 
     def gather_classes(self):
         for module in self.comp.modules:
@@ -85,12 +132,8 @@ class Emitter:
                 for m in s.msgs:
                     if m.name == "format" and module is not self.comp.modules[0]:
                         raise not_yet(m.line, "format blocks")
-                if s.let:
-                    if self.classes.is_record(cls):
-                        raise not_yet(s.line, f"record classes ({self.display(cls)})")
-                    if self.classes.is_array(cls) and self.classes.has_prototype(cls):
-                        self.ctype(cls, s.line)
-                        self.arrays.append(cls)
+                if s.let and self.classes.has_prototype(cls):
+                    self.declare(cls, s.line)
         defined = {}
         for module in self.comp.modules:
             for s in module.stmts:
@@ -121,8 +164,7 @@ class Emitter:
                     if m.name == "define":
                         self.gen_method(m)
         out = ["/* Generated by noreturnc --typed. */", runtime, ""]
-        for cls in self.arrays:
-            out.append(f"NR_ARRAY(nr_A_{cls}, {C_TYPES[self.classes.element(cls)]})")
+        out.extend(self.types)
         out.append("")
         out.extend(proto + ";" for proto, _ in self.functions)
         out.append("")
@@ -159,8 +201,11 @@ class Frame:
             if name not in self.locals and name not in params and name != receiver and not name[0].isupper():
                 self.locals.append(name)
         changed = changed_names(body, set())
-        # A parameter the body changes is the method's own: its array is retained.
-        self.owned_params = [p for p in params if p in changed and self.em.heap(self.vtype(p, 0))]
+        # Records come by const pointer; one the body changes is copied into a local.
+        self.record_params = [p for p in params if self.classes.is_record(self.vtype(p, 0))]
+        # A parameter the body changes is the method's own: what it holds is retained.
+        self.owned_params = [p for p in params if p in changed
+                             and (self.em.managed(self.vtype(p, 0)) or p in self.record_params)]
         self.lines = []
         self.temps = 0
 
@@ -183,6 +228,8 @@ class Frame:
             raise not_yet(line, f"{name} other than as the address of send")
         if name == self.receiver:
             return "(*self)", t
+        if name in self.record_params and name not in self.owned_params:
+            return f"(*pv_{name})", t
         return f"v_{name}", t
 
     def temp(self):
@@ -229,13 +276,13 @@ class Frame:
         c, t = self.var(root, line)
         for g in segs:
             if self.classes.is_array(t):
-                arr = self.em.heap(t)
+                arr = self.em.array(t)
                 if g == "length":
                     c, t = f"{arr}_len({c})", "Int"
                 else:
                     c, t = f"{arr}_at({c}, {self.index(g, line)})", self.classes.element(t)
-            elif t == "Range" and g in ("from", "until", "step"):
-                c, t = f"{c}.{g}", "Int"
+            elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
+                c, t = f"{c}.{self.em.member(t, g)}", self.classes.field(t, g)[1]
             elif t == "String" and g == "length":
                 c, t = f"NrString_len({c})", "Int"
             else:
@@ -248,9 +295,9 @@ class Frame:
         p = f"&{c}" if c != "(*self)" else "self"
         for g in segs:
             if self.classes.is_array(t):
-                p, t = f"{self.em.heap(t)}_ref({p}, {self.index(g, line)})", self.classes.element(t)
-            elif t == "Range" and g in ("from", "until", "step"):
-                p, t = f"&({p})->{g}", "Int"
+                p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.classes.element(t)
+            elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
+                p, t = f"&({p})->{self.em.member(t, g)}", self.classes.field(t, g)[1]
             else:
                 raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
         return p, t
@@ -300,7 +347,7 @@ class Frame:
             self.append_literal(f"&{target}", value.val, depth)
             return
         c, vt = self.expr(value)
-        heap = self.em.heap(t)
+        heap = self.em.managed(t)
         if heap:
             self.emit(f"{heap}_assign(&{target}, {c});", depth)
         else:
@@ -321,7 +368,7 @@ class Frame:
             c, t = self.expr(a)
             constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
                                                                              or a.val[0].isupper()))
-            if not constant and not (self.em.heap(t) and c == "NULL"):
+            if not constant and c != "NULL":
                 # Taken now: the message may replace the variable it came from.
                 tmp = self.temp()
                 self.emit(f"{self.em.ctype(t, a.line)} {tmp} = {c};", depth)
@@ -340,7 +387,7 @@ class Frame:
         a = [c for c, _ in args]
         ts = [k for _, k in args]
         if name == ":=":
-            heap = self.em.heap(t)
+            heap = self.em.managed(t)
             if heap:
                 self.emit(f"{heap}_assign({p}, {a[0]});", depth)
             elif ts[0] == "String literal":
@@ -369,7 +416,7 @@ class Frame:
         elif name in RANGE_FIELDS and t == "Range":
             self.emit(f"{x}.{RANGE_FIELDS[name]} = {a[0]};", depth)
         elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
-            arr = self.em.heap(t)
+            arr = self.em.array(t)
             if name == "pop":
                 self.emit(f"{arr}_pop({p}, {c_string(self.em.display(t))});", depth)
             else:
@@ -406,12 +453,12 @@ class Frame:
         for c, at in args:
             if at == "String literal":
                 raise not_yet(m.line, "a String literal as a method argument")
-            heap = self.em.heap(at)
-            if heap and self.em.heap(t):
-                # The receiver may be the same buffer: holding the argument makes the
-                # method copy the receiver before changing it.
+            heap = self.em.managed(at)
+            if heap and self.em.managed(t):
+                # The receiver may hold the same buffer: holding the argument makes the
+                # method copy the receiver's before changing it.
                 held.append((heap, c))
-            a.append(c)
+            a.append(f"&{c}" if self.classes.is_record(at) else c)
         for heap, c in held:
             self.emit(f"{heap}_retain({c});", depth)
         self.emit(f"{fn}({', '.join([p] + a)});", depth)
@@ -469,7 +516,7 @@ class Frame:
             self.gen_stmts(body.val[1], depth + 2)
             self.emit("} }", depth + 1)
         elif self.classes.is_array(t):
-            arr, src = self.em.heap(t), self.temp()
+            arr, src = self.em.array(t), self.temp()
             # The loop holds the array as it was, so the body may change the variable.
             self.emit(f"{{ {arr} *{src} = {c}; {arr}_retain({src});", depth)
             self.emit(f"for (long k{src} = 0; k{src} < {arr}_len({src}); k{src}++) {{", depth + 1)
@@ -490,13 +537,18 @@ class Frame:
             ps = [f"{self.em.ctype(self.cls, 0)} *self"]
             for p in self.params:
                 t = self.vtype(p, 0)
-                if t not in SCALARS and not self.em.heap(t):
-                    raise not_yet(0, f"a parameter of class {self.em.display(t)}")
-                ps.append(f"{self.em.ctype(t, 0)} v_{p}")
+                if p in self.record_params:
+                    ps.append(f"const {self.em.ctype(t, 0)} *pv_{p}")
+                else:
+                    ps.append(f"{self.em.ctype(t, 0)} v_{p}")
             proto = f"static void {self.fn}({', '.join(ps)})"
         out = [proto + " {"]
         for p in self.owned_params:
-            out.append(f"    {self.em.heap(self.vtype(p, 0))}_retain(v_{p});")
+            t = self.vtype(p, 0)
+            if p in self.record_params:
+                out.append(f"    {self.em.ctype(t, 0)} v_{p} = *pv_{p};")
+            if self.em.managed(t):
+                out.append(f"    {self.em.managed(t)}_retain(v_{p});")
         for name in self.locals:
             t = self.vtype(name, 0)
             if t == "Object" or not isinstance(t, str):
@@ -504,7 +556,7 @@ class Frame:
             out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         out.extend(self.lines)
         for name in self.locals + self.owned_params:
-            heap = self.em.heap(self.vtype(name, 0))
+            heap = self.em.managed(self.vtype(name, 0))
             if heap:
                 out.append(f"    {heap}_release(v_{name});")
         out.append("}")

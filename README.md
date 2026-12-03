@@ -91,15 +91,17 @@ let Entry Pair of String Int        # set takes a String and an Int
 
 Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class, and a class with an unbound parameter. `Address`'s prototype is nowhere; `run` binds an address to a new actor.
 
-The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked and compiled once for each class it is used on, so each version knows the classes it works with, and a call whose receiver's class is known calls its version directly. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, whose class is known only at run time. An Object goes where a specific class is expected only once unboxed, with `:=`, which checks its class at run time:
+The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked and compiled once for each class it is used on, so each version knows the classes it works with, and a call whose receiver's class is known calls its version directly. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, whose class is known only at run time. An Object goes where a specific class is expected only once unboxed. `match` runs a case per class, each taking the value as its class:
 
 ```
-let joiner Address
-joiner := message            # an error at run time if message isn't an Address
-members push joiner
-``` `isPoint is v Point` tests a value's exact class.
+receive message
+match message
+    Address [ joiner | members push joiner ]
+    String [ said | members each [ member | send member said ] ]
+    else [ ]                 # an Object can be anything: its match needs an else
+```
 
-An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error. The list is a set, sorted, so two lists with the same members are the same class.
+An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. The list is a set, sorted, so two lists with the same members are the same class. `p := v` also unboxes, checking the class at run time, and `isPoint is v Point` tests a value's exact class.
 
 A message sent to an Object is dispatched on its class at run time. If that class doesn't take the message, the program stops: `String does not understand '+'`.
 

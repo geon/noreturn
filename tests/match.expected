@@ -1,0 +1,11 @@
+the Int 7
+a Point at 3,4
+the String seven
+nothing
+before the String: 2
+Float 1.5
+something else: {x: 3, y: 4}
+something else: x
+Bool true
+first then 2
+noreturn runtime error: :=: this is Object of Int Nil Point String, cannot hold Float

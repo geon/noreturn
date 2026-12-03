@@ -111,6 +111,10 @@ Control flow is statements, not messages:
     send address message
     receive reply                    waits for a message to this frame
     receive reply sender             and binds the Address of the frame that sent it
+    match value                      runs the case for value's class
+        Circle [ c | ... ]           c is value, as a Circle
+        Nil [ ... ]
+        else [ ... ]                 any other class
 
 A condition is a Bool variable, set by comparisons beforehand:
 
@@ -122,6 +126,14 @@ A condition is a Bool variable, set by comparisons beforehand:
     ]
 
 The source of `for` is an Array, a String or a Range.
+
+`match` takes an Object or a closed Object and runs the first case naming
+its class exactly. A case's parameter is a local of the frame, like `for`'s
+variable, set to a copy of the value; a case's body, like `if`'s, is this
+scope, so a stop in it ends the loop around the match. A closed Object's
+cases cover every class it holds, unless an `else` takes the rest; an Object
+can be any class, so its match needs an `else`. A case for a class the value
+can't hold, a repeated case and an `else` that never runs are compile errors.
 
 ## Bodies and blocks
 
@@ -147,6 +159,7 @@ Object is the one place where a class is known only at run time.
 
 - A value stored where an Object goes is boxed, with its class.
 - `isPoint is v Point` tests the box's class, exactly.
+- `match v` takes the value out as the class it holds.
 - `p := v`, with p a Point, unboxes; the class is checked at run time.
 - A message to an Object is looked up in the boxed value's class at run time.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.

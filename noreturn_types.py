@@ -597,10 +597,57 @@ class Checker:
                     raise CompileError(m.line, f"receive {name} {a[1].val}: {a[1].val} holds {name_of(old)}, "
                                                "cannot hold the sender's Address")
                 scope.vars[a[1].val] = "Address"
+        elif m.name == "match":
+            self.check_match(m, scope)
         elif m.name == "c":
             for name in c_names(a[0].val):
                 if scope.lookup(name) is None:
                     raise CompileError(m.line, f"C text: ${name} is no variable here")
+
+    def check_match(self, m, scope):
+        """match value, then cases. A case's class is one the value can be
+        exactly; a closed Object's cases cover its classes, unless an else
+        takes the rest, and a plain Object's need the else."""
+        subject, cases = m.args[0], m.args[1:]
+        t = self.type_of(subject, scope)
+        if not self.classes.dynamic(t):
+            raise CompileError(m.line, f"match: this is always {name_of(t)}; match takes an Object")
+        seen, has_else = [], False
+        for case, var, body in zip(cases[::3], cases[1::3], cases[2::3]):
+            if case.kind == "symbol":  # else
+                if has_else:
+                    raise CompileError(case.line, "match: one else at most")
+                has_else = True
+            else:
+                cls = case.val
+                if has_else:
+                    raise CompileError(case.line, f"match: {cls} comes after else, so it never runs")
+                if cls in seen:
+                    raise CompileError(case.line, f"match: {cls} twice")
+                if not self.classes.holds(t, cls):
+                    raise CompileError(case.line, f"match: {name_of(t)} cannot hold {cls}")
+                if self.classes.dynamic(cls) or not self.classes.has_prototype(cls):
+                    raise CompileError(case.line, f"match: no value is exactly {name_of(cls)}")
+                seen.append(cls)
+                if var.val:
+                    if cls == "Nil":
+                        raise CompileError(case.line, "match: Nil takes no parameter; it has nothing to hold")
+                    old = scope.vars.get(var.val)
+                    if old is not None and not self.same(old, cls):
+                        raise CompileError(case.line, f"match: {var.val} holds {name_of(old)}, cannot hold {cls}")
+                    if old is None or old == OBJECT:
+                        scope.vars[var.val] = cls
+            self.check_body(body, scope)
+        if t == OBJECT:
+            if not has_else:
+                raise CompileError(m.line, "match: an Object can be any class; add an else [ ... ]")
+        else:
+            rest = [c for c in self.classes.closed[t] if c not in seen]
+            if rest and not has_else:
+                raise CompileError(m.line, f"match: {name_of(t)} can also be {' '.join(rest)}; "
+                                           f"add {'their cases' if len(rest) > 1 else 'its case'} or an else [ ... ]")
+            if not rest and has_else:
+                raise CompileError(m.line, f"match: every class of {name_of(t)} has a case, so else never runs")
 
     def check_msg(self, t, m, scope):
         name, line = m.name, m.line

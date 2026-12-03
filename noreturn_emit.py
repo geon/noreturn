@@ -81,6 +81,8 @@ def changed_names(stmts, acc):
         for m in s.msgs:
             if s.target == ("frame",) and m.name in ("for", "receive"):
                 acc.update(a.val for a in m.args[:2 if m.name == "receive" else 1])
+            if s.target == ("frame",) and m.name == "match":
+                acc.update(a.val for a in m.args[2::3] if a.val)
             if s.target == ("frame",) and m.name == "c":  # C text: it may change any variable it names
                 acc.update(c_names(m.args[0].val))
             for a in m.args:
@@ -1269,10 +1271,50 @@ class Frame:
                 heap = self.em.managed(t)
                 self.emit(f"{heap}_assign(&{target}, {v});" if heap else f"{target} = {v};", depth + 1)
             self.emit(f"nr_Object_release({got}); }}", depth + 1)
+        elif m.name == "match":
+            self.gen_match(m, depth)
         elif m.name == "c":
             self.gen_c(m, depth)
         else:
             raise not_yet(m.line, m.name)
+
+    def gen_match(self, m, depth):
+        """An if chain on the box's class, not a C switch: a stop in a case must
+        leave the loop. The box is held until its case has taken the value, and
+        let go before the body runs, since the body may change the subject."""
+        subject, cases = m.args[0], m.args[1:]
+        c, t = self.expr(subject)
+        box, cls_of = self.temp(), self.temp()
+        self.emit(f"{{ NrBox *{box} = {c}; nr_Object_retain({box});", depth)
+        self.flush(depth + 1)
+        self.emit(f"int {cls_of} = nr_class_of({box});", depth + 1)
+        has_else = False
+        for k, (case, var, body) in enumerate(zip(cases[::3], cases[1::3], cases[2::3])):
+            opening = "" if k == 0 else "} else "
+            if case.kind == "symbol":
+                has_else = True
+                self.emit(f"{opening}{{" if k else "{", depth + 1)
+            else:
+                self.emit(f"{opening}if ({cls_of} == {self.em.class_id(case.val)}) {{", depth + 1)
+                if var.val:
+                    target, vt = self.var(var.val, m.line)
+                    if self.em.dyn(vt):
+                        self.emit(f"nr_Object_assign(&{target}, {box});", depth + 2)
+                    else:
+                        release = []
+                        v = self.convert(box, t, vt, f"match: expected {self.em.display(vt)}, got %s",
+                                         depth + 2, release)
+                        heap = self.em.managed(vt)
+                        self.emit(f"{heap}_assign(&{target}, {v});" if heap else f"{target} = {v};", depth + 2)
+                        for r in release:
+                            self.emit(r, depth + 2)
+            self.emit(f"nr_Object_release({box});", depth + 2)
+            self.gen_stmts(body.val[1], depth + 2)
+        if not has_else:  # every class has a case; a box can hold no other
+            self.emit(f"}} else nr_Object_release({box});", depth + 1)
+        else:
+            self.emit("}", depth + 1)
+        self.emit("}", depth)
 
     def gen_c(self, m, depth):
         """C text in place, in a block of its own, each $name its variable's C lvalue."""

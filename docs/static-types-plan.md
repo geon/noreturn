@@ -169,7 +169,7 @@ Each stage ends with every example and test passing and the benchmarks run.
   `noreturn_emit.py` generates C; `noreturn_runtime.c` is the runtime.
   `--typed` is gone, and `tests/typed/` is now `tests/`.
 - Every test in `run_tests.sh` passes: the 19 examples with expected output,
-  the eleven tests in `tests/` (each may end with a run-time error, compared
+  the thirteen tests in `tests/` (each may end with a run-time error, compared
   too), Chat and HTTP. The Chat test needs port 8080 free; the HTTP tests
   use 8081 and 8082. When a port is taken by a server the user is running,
   the tests refuse to start rather than talk to it: run them against a copy
@@ -233,12 +233,19 @@ Each stage ends with every example and test passing and the benchmarks run.
   `nr_Object_set` keeps the class). It is abstract unless Nil is a member.
   `:=` from a closed Object into a member class still unboxes with a run-time
   check. `tests/closed.noreturn` covers it.
-- Next, agreed: `match` on class (name not settled), which must cover every
-  member of a closed Object and needs an `else` for a plain one; then port
-  chat's room and the network's connection to it; then maybe selective
-  receive with the same cases. Open: a closed Object without Nil is abstract,
-  so `let m RoomMessage` fails; values come from receive, parameters or
-  array elements.
+- `match value` with cases `Class [ x | ... ]` and `else [ ... ]`: an if
+  chain on the box's class (a C switch would catch a case's stop). The box
+  is held until the case has copied the value out, then let go before the
+  body, which may change the subject. A case's variable is a frame local, as
+  `for`'s is, so each case names its own. A closed Object's cases cover it or
+  an else does; a plain Object needs the else. Chat's room, lobby and
+  sessions and std/network's connection and listener use it now in place
+  of `is`-then-`:=` ladders. `tests/match.noreturn` covers it.
+- Open, for later: a closed Object without Nil is abstract, so it can't be a
+  variable's starting value; values come from a member, a parameter, an
+  array element or receive. `:=` from a closed Object into a member class
+  still unboxes with a run-time check; the user may drop it. Maybe next:
+  selective receive with match's cases.
 
 ## Stage 4
 

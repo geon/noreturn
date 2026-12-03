@@ -71,8 +71,9 @@ BUILTINS = {
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
 #   for n numbers [ ... ]   send address message   receive message   receive message sender
+#   match shape  Circle [ c | ... ]  Square [ s | ... ]  else [ ... ]
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
-                  "send": 2, "receive": 1}
+                  "send": 2, "receive": 1, "match": 1}
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
@@ -507,6 +508,8 @@ class Parser:
     def parse_control(self, start, base):
         """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive."""
         name = start.val
+        if name == "match":
+            return self.parse_match(start, base)
         args = [self.parse_arg(base, name) for _ in range(FRAME_MESSAGES[name])]
         if name == "receive" and self.continues(self.peek(), base):  # receive message sender
             args.append(self.parse_arg(base, name))
@@ -522,6 +525,35 @@ class Parser:
         if self.continues(self.peek(), base):
             raise CompileError(start.line, f"{name}: one statement at a time; start the next on a new line or after ;")
         return Stmt(("frame",), None, [Msg(name, args, start.line)], start.line)
+
+    def parse_match(self, start, base):
+        """match value, then cases: a class and a body taking the value as that
+        class, or else and a body. Its args: the value, then per case the class
+        (a name, or the symbol else), the variable (a symbol, None without one)
+        and the body, a block without parameters."""
+        args = [self.parse_arg(base, "match")]
+        while self.continues(self.peek(), base):
+            t = self.next()
+            if t.kind == "name" and t.val == "else":
+                case = Arg("symbol", "else", t.line)
+            elif t.kind == "name" and t.val[0].isupper():
+                case = self.class_arg(Arg("name", t.val, t.line), t.line)
+            else:
+                raise CompileError(t.line, f"match: expected a class or else, got {t.val!r}")
+            body = self.parse_arg(base, "match")
+            if body.kind != "block":
+                raise CompileError(t.line, f"match: expected a body [ ... ] after {t.val}")
+            params, stmts = body.val
+            if params and (len(params) > 1 or body.param_classes[0]):
+                raise CompileError(t.line, f"match: a case takes one parameter, without a class: "
+                                           f"{t.val} [ x | ... ]")
+            if params and case.kind == "symbol":
+                raise CompileError(t.line, "match: else takes no parameter")
+            var = Arg("symbol", params[0] if params else None, t.line)
+            args += [case, var, Arg("block", (None, stmts), body.line)]
+        if len(args) == 1:
+            raise CompileError(start.line, "match: expected cases, as in: match v  Int [ n | ... ]  else [ ... ]")
+        return Stmt(("frame",), None, [Msg("match", args, start.line)], start.line)
 
     def parse_c(self, text, base):
         """`C text`: C, written in place. $name stands for a variable."""
@@ -608,6 +640,8 @@ def let_targets(stmts, acc):
             args.extend(m.args)
             if s.target == ("frame",) and m.name in ("receive", "for"):
                 acc.extend(a.val for a in m.args[:2 if m.name == "receive" else 1])
+            if s.target == ("frame",) and m.name == "match":
+                acc.extend(a.val for a in m.args[2::3] if a.val)
         for a in args:
             if a.kind == "block" and a.val[0] is None:
                 let_targets(a.val[1], acc)

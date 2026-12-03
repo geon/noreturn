@@ -110,67 +110,59 @@ Address define connect [ conn fd Int owner Address |
         ` $me = nr_actor_address(); `
         loop [
             receive message sender
-            let nowhere Address
-            let readable Bool is message Nil
-            let polled Bool == sender nowhere
-            readable && polled
-            ifElse readable [
-                let fd c.fd
-                let buffer c.buffer
-                let gone false
-                `
-                    char tmp[4096];
-                    ssize_t n = read((int)$fd, tmp, sizeof tmp);
-                    if (n <= 0) $gone = 1;
-                    else nr_str_append(&$buffer, tmp, (long)n);
-                `
-                c.buffer := buffer
-                ifElse gone [
-                    send c.owner nil
-                    c close
-                    stop
-                ] [
-                    ` nr_watch((int)$fd, $me); `
-                    c deliver
-                ]
-            ] [
-                let attach false
-                let isAddress Bool is message Address
-                if isAddress [
-                    let to Address
-                    to := message
-                    attach == to me
-                ]
-                let ask Bool is message Int
-                let closing Bool is message Nil
-                ifElse attach [
-                    c.owner := sender
-                    c.mode := 1
-                    c.pending := false
-                    c.want := 0
-                    c deliver
-                ] [
-                    ifElse ask [
-                        let n 0
-                        n := message
-                        ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
-                        c.owner := sender
-                        c.mode := 2
-                        c.pending := true
-                        c.want := n
-                        c deliver
-                    ] [
-                        ifElse closing [
+            match message
+                Nil [
+                    let nowhere Address
+                    let polled Bool == sender nowhere
+                    ifElse polled [               # the socket can be read
+                        let fd c.fd
+                        let buffer c.buffer
+                        let gone false
+                        `
+                            char tmp[4096];
+                            ssize_t n = read((int)$fd, tmp, sizeof tmp);
+                            if (n <= 0) $gone = 1;
+                            else nr_str_append(&$buffer, tmp, (long)n);
+                        `
+                        c.buffer := buffer
+                        ifElse gone [
+                            send c.owner nil
                             c close
                             stop
                         ] [
-                            let text String
-                            text append message
-                            c write text
+                            ` nr_watch((int)$fd, $me); `
+                            c deliver
                         ]
+                    ] [
+                        c close
+                        stop
                     ]
                 ]
-            ]
+                Int [ n |
+                    ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
+                    c.owner := sender
+                    c.mode := 2
+                    c.pending := true
+                    c.want := n
+                    c deliver
+                ]
+                else [
+                    let attach false
+                    match message
+                        Address [ to | attach == to me ]
+                        else [ ]
+                    ifElse attach [
+                        c.owner := sender
+                        c.mode := 1
+                        c.pending := false
+                        c.want := 0
+                        c deliver
+                    ] [
+                        let text String
+                        text append message
+                        c write text
+                    ]
+                ]
         ]
     ]
     ` nr_watch((int)$fd, $conn); `
@@ -181,13 +173,11 @@ let Acceptor Record field fd Int field listener Address
 # The network: send it a Listen to listen on 127.0.0.1 at its port.
 let network Address run 0 [ n |
     loop [
-        receive message sender
-        let isListen Bool is message Listen
-        unless isListen [
-            ` nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of($message))); `
-        ]
+        receive message
         let request Listen
-        request := message
+        match message
+            Listen [ listening | request := listening ]
+            else [ ` nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of($message))); ` ]
         let port request.port
         let nowhere Address
         let lost Bool == request.listener nowhere

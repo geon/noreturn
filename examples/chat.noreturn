@@ -19,60 +19,53 @@ let Leave Record field connection Address
 let room Address run AddressArray [ members |
     loop [
         receive message
-        let joining Bool is message Address
-        ifElse joining [
-            let joiner Address
-            joiner := message
-            members push joiner
-        ] [
-            let said Bool is message String
-            ifElse said [
-                members each [ member | send member message ]
-            ] [
-                let gone Leave
-                gone := message
-                members filter [ answer member | answer != member gone.connection ]
-            ]
-        ]
+        match message
+            Address [ joiner | members push joiner ]
+            String [ said | members each [ member | send member said ] ]
+            Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
+            else [ ]
     ]
 ]
 
 # The lobby listens: for each new connection it starts a session.
 let lobby Address run 0 [ s |
     loop [
-        receive conn
-        let connected Bool is conn Address
-        if connected [
-            let session Address run conn [ client |
-                send client client        # attach: client's lines now come to this session
-                send client "your name?\n"
-                receive name
-                let named Bool is name String
-                if named [
-                    send room client
-                    let hello String
-                    hello append "welcome to the room, " append name append "\n"
-                    send client hello
+        receive message
+        match message
+            Address [ connection |
+                let session Address run connection [ client |
+                    send client client        # attach: client's lines now come to this session
+                    send client "your name?\n"
+                    receive answer
+                    match answer
+                        String [ name |
+                            send room client
+                            let hello String
+                            hello append "welcome to the room, " append name append "\n"
+                            send client hello
 
-                    receive line              # nil when the client disconnects
-                    loop [
-                        let open Bool is line String
-                        unless open [ stop ]
-                        let said String
-                        said append name append ": " append line append "\n"
-                        send room said
-                        receive line
-                    ]
+                            loop [
+                                receive line          # nil when the client disconnects
+                                match line
+                                    String [ text |
+                                        let said String
+                                        said append name append ": " append text append "\n"
+                                        send room said
+                                    ]
+                                    else [ stop ]
+                            ]
 
-                    let left Leave
-                    left.connection := client
-                    send room left
-                    let bye String
-                    bye append name append " left\n"
-                    send room bye
+                            let left Leave
+                            left.connection := client
+                            send room left
+                            let bye String
+                            bye append name append " left\n"
+                            send room bye
+                        ]
+                        else [ ]
                 ]
             ]
-        ]
+            else [ ]
     ]
 ]
 

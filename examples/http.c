@@ -3193,106 +3193,21 @@ static void nr_expect_string(Value v, const char *name, const char **data, long 
     if (!nr_string_bytes(v, data, len)) nr_fail("%s: expected a String, got %s", name, nr_type_name(v));
 }
 
-/* Where needle first occurs in text at or after from, or -1. */
-static long nr_string_find(const char *text, long n, const char *needle, long m, long from) {
-    for (long k = from; k + m <= n; k++)
-        if (m == 0 || memcmp(text + k, needle, (size_t)m) == 0) return k;
-    return -1;
-}
-
-/* `parts split text separator`: push the pieces of text between separators. */
-static void nr_b_split(Value *self, Value text, Value sep) {
-    nr_expect(self, T_ARRAY, "split", "receiver");
-    const char *t, *p;
-    long n, m;
-    nr_expect_string(text, "split", &t, &n);
-    nr_expect_string(sep, "split", &p, &m);
-    if (m == 0) nr_fail("split: the separator is empty");
-    long start = 0;
-    for (;;) {
-        long at = nr_string_find(t, n, p, m, start), end = at < 0 ? n : at;
-        Value part = nr_new_string();
-        if (end > start) nr_str_append(&part, t + start, (size_t)(end - start));
-        nr_b_push(self, part);
-        nr_release(part);
-        if (at < 0) break;
-        start = at + m;
-    }
-}
-
-/* `position indexOf text needle`: where needle first occurs. Unchanged if it doesn't. */
-static void nr_b_indexOf(Value *self, Value text, Value needle) {
-    nr_expect(self, T_INT, "indexOf", "receiver");
-    const char *t, *p;
-    long n, m;
-    nr_expect_string(text, "indexOf", &t, &n);
-    nr_expect_string(needle, "indexOf", &p, &m);
-    long at = nr_string_find(t, n, p, m, 0);
-    if (at >= 0) self->as.i = at;
-}
-
-/* `part slice text from until`: part becomes the bytes from up to, not including, until. */
-static void nr_b_slice(Value *self, Value text, Value from, Value until) {
-    nr_expect(self, T_STRING, "slice", "receiver");
-    nr_expect(&from, T_INT, "slice", "start");
-    nr_expect(&until, T_INT, "slice", "end");
+/* `x readFloat text`: x becomes the Float text spells, the whole of it.
+ * Unchanged if text isn't one. The prelude's Float parse. */
+static void nr_b_readFloat(Value *self, Value text) {
+    nr_expect(self, T_FLOAT, "readFloat", "receiver");
     const char *t;
     long n;
-    nr_expect_string(text, "slice", &t, &n);
-    if (from.as.i < 0 || from.as.i > until.as.i || until.as.i > n)
-        nr_fail("slice: %lld until %lld is outside 0 until %ld", (long long)from.as.i, (long long)until.as.i, n);
-    Value part = nr_new_string();
-    if (until.as.i > from.as.i) nr_str_append(&part, t + from.as.i, (size_t)(until.as.i - from.as.i));
-    nr_assign(self, part);
-    nr_release(part);
-}
-
-/* `text toLowerCase`: ASCII letters only; other bytes stay. */
-static void nr_b_toLowerCase(Value *self) {
-    nr_expect(self, T_STRING, "toLowerCase", "receiver");
-    nr_str_unique(self);
-    Str *t = self->as.t;
-    for (long k = 0; k < t->len; k++)
-        if (t->data[k] >= 'A' && t->data[k] <= 'Z') t->data[k] += 'a' - 'A';
-}
-
-static int nr_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
-
-/* `text trim`: drop spaces, tabs, carriage returns and newlines from both ends. */
-static void nr_b_trim(Value *self) {
-    nr_expect(self, T_STRING, "trim", "receiver");
-    Str *t = self->as.t;
-    long start = 0, end = t->len;
-    while (start < end && nr_space(t->data[start])) start++;
-    while (end > start && nr_space(t->data[end - 1])) end--;
-    if (start == 0 && end == t->len) return;
-    nr_str_unique(self);
-    t = self->as.t;
-    memmove(t->data, t->data + start, (size_t)(end - start));
-    t->len = end - start;
-}
-
-/* `n parse text`: n becomes the number text spells, the whole of it. Unchanged if
- * text isn't one: an Int receiver reads an Int, a Float receiver a Float. */
-static void nr_b_parse(Value *self, Value text) {
-    const char *t;
-    long n;
-    nr_expect_string(text, "parse", &t, &n);
+    nr_expect_string(text, "readFloat", &t, &n);
     char buf[64];
     if (n == 0 || n >= (long)sizeof buf) return;
     memcpy(buf, t, (size_t)n);
     buf[n] = 0;
+    if (buf[0] == ' ' || buf[0] == '\t' || buf[0] == '\r' || buf[0] == '\n' || buf[0] == '+') return;
     char *end;
-    errno = 0;
-    if (self->tag == T_INT) {
-        long long v = strtoll(buf, &end, 10);
-        if (*end == 0 && errno == 0 && !nr_space(buf[0]) && buf[0] != '+') self->as.i = v;
-    } else if (self->tag == T_FLOAT) {
-        double v = strtod(buf, &end);
-        if (*end == 0 && !nr_space(buf[0]) && buf[0] != '+') self->as.d = v;
-    } else {
-        nr_fail("parse: the receiver must be an Int or a Float, got %s", nr_type_name(*self));
-    }
+    double v = strtod(buf, &end);
+    if (*end == 0) self->as.d = v;
 }
 
 /* ---- mailboxes ----
@@ -3889,7 +3804,7 @@ static NrClass *nrc_Response_m1;
 static NrClass *nrc_Strings;
 static NrClass *nrc_Addresses;
 static NrClass *nrc_Room;
-static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "r", "n", "x", "b", "t", "a", "items", "index", "more", "later", "console", "network", "files", "name", "value", "method", "version", "headers", "body", "complete", "readFrom", "h", "answer", "connection", "first", "gotLine", "parts", "wellFormed", "reading", "line", "blank", "colon", "hasColon", "header", "start", "size", "found", "hasBody", "gotBody", "request", "headerFrom", "key", "code", "entry", "reason", "table", "status", "type", "response", "sendTo", "reasons", "unset", "untyped", "out", "Strings_m1", "Header_m1", "Headers_m1", "Request_m1", "Reason_m1", "Reasons_m1", "Response_m1", "readFile", "reply", "read", "contents", "writeFile", "written", "messages", "waiting", "message", "sender", "said", "reader", "after", "behind", "route", "i", "room", "root", "page", "saying", "nonEmpty", "hasQuery", "query", "pair", "isAfter", "ahead", "client", "connected", "session", "s", "Strings", "Addresses", "Room", "server", "listen"};
+static const char *const nr_name_list[] = {"length", "from", "until", "step", "port", "listener", "path", "text", "r", "n", "x", "b", "t", "a", "items", "index", "more", "later", "indexOfFrom", "i", "k", "needle", "start", "at", "room", "fits", "same", "position", "indexOf", "slice", "part", "split", "separator", "found", "end", "piece", "parts", "toLowerCase", "upper", "letter", "isSpace", "byte", "other", "answer", "trim", "last", "space", "full", "whole", "parse", "negative", "ok", "value", "digit", "wrong", "high", "edge", "big", "over", "positive", "tooBig", "console", "network", "files", "name", "method", "version", "headers", "body", "complete", "readFrom", "h", "connection", "first", "gotLine", "wellFormed", "reading", "line", "blank", "colon", "hasColon", "header", "size", "hasBody", "gotBody", "request", "headerFrom", "key", "code", "entry", "reason", "table", "status", "type", "response", "sendTo", "reasons", "unset", "untyped", "out", "Strings_m1", "Header_m1", "Headers_m1", "Request_m1", "Reason_m1", "Reasons_m1", "Response_m1", "readFile", "reply", "read", "contents", "writeFile", "written", "messages", "waiting", "message", "sender", "said", "reader", "after", "behind", "route", "root", "page", "saying", "nonEmpty", "hasQuery", "query", "pair", "isAfter", "ahead", "client", "connected", "session", "s", "Strings", "Addresses", "Room", "server", "listen"};
 static Value nr_method1;
 static Value nr_method2;
 static Value nr_method3;
@@ -3898,17 +3813,34 @@ static Value nr_method5;
 static Value nr_method6;
 static Value nr_method7;
 static Value nr_method8;
+static Value nr_method9;
+static Value nr_method10;
+static Value nr_method11;
+static Value nr_method12;
+static Value nr_method13;
+static Value nr_method14;
+static Value nr_method15;
+static Value nr_method16;
+static Value nr_method17;
+static Value nr_method18;
+static Value nr_method19;
 static Str nr_lit0 = {1, 3, 3, (char *)"nil"};
 static Str nr_lit1 = {1, 4, 4, (char *)"true"};
 static Str nr_lit2 = {1, 5, 5, (char *)"false"};
 static Str nr_lit3 = {1, 1, 1, (char *)"["};
 static Str nr_lit4 = {1, 2, 2, (char *)", "};
 static Str nr_lit5 = {1, 1, 1, (char *)"]"};
+static const NrSeg path29[] = {{0, 19}};
+static const NrSeg path30[] = {{0, 20}};
+static const NrSeg path33[] = {{0, 20}};
+static const NrSeg path41[] = {{0, 22}};
+static const NrSeg path42[] = {{0, 45}};
+static const NrSeg path44[] = {{1, 0LL}};
+static const NrSeg path45[] = {{0, 20}};
 static Value nr_exports1[8];
 static Str nr_lit6 = {1, 1, 1, (char *)" "};
-static const NrSeg path18[] = {{0, 0}};
+static const NrSeg path48[] = {{0, 0}};
 static Str nr_lit7 = {1, 1, 1, (char *)":"};
-static const NrSeg path19[] = {{0, 0}};
 static Str nr_lit8 = {1, 14, 14, (char *)"content-length"};
 static Str nr_lit9 = {1, 2, 2, (char *)"OK"};
 static Str nr_lit10 = {1, 7, 7, (char *)"Created"};
@@ -3935,38 +3867,50 @@ static Str nr_lit30 = {1, 4, 4, (char *)"/say"};
 static Str nr_lit31 = {1, 9, 9, (char *)"/messages"};
 static Str nr_lit32 = {1, 1, 1, (char *)"="};
 static Str nr_lit33 = {1, 5, 5, (char *)"after"};
-static const NrSeg path31[] = {{0, 0}};
-static const NrSeg path32[] = {{0, 0}};
-static const NrSeg path33[] = {{0, 0}};
+static const NrSeg path60[] = {{0, 0}};
+static const NrSeg path61[] = {{0, 0}};
+static const NrSeg path62[] = {{0, 0}};
 static Str nr_lit34 = {1, 1, 1, (char *)"\n"};
-static const NrSeg path34[] = {{0, 84}};
+static const NrSeg path63[] = {{0, 19}};
 static Str nr_lit35 = {1, 11, 11, (char *)"nothing at "};
 static Str nr_lit36 = {1, 12, 12, (char *)"bad request\n"};
 static Str nr_lit37 = {1, 29, 29, (char *)"chat on http://localhost:8081"};
-static void fn9(Value *recv, Value *args, Env *env);
-static void fn10(Value *recv, Value *args, Env *env);
-static void fn11(Value *recv, Value *args, Env *env);
-static void fn12(Value *recv, Value *args, Env *env);
-static void fn13(Value *recv, Value *args, Env *env);
-static void fn14(Value *recv, Value *args, Env *env);
-static void fn15(Value *recv, Value *args, Env *env);
-static void fn16(Value *recv, Value *args, Env *env);
 static void fn20(Value *recv, Value *args, Env *env);
-static void fn17(Value *recv, Value *args, Env *env);
-static void fn22(Value *recv, Value *args, Env *env);
 static void fn21(Value *recv, Value *args, Env *env);
+static void fn22(Value *recv, Value *args, Env *env);
 static void fn23(Value *recv, Value *args, Env *env);
 static void fn24(Value *recv, Value *args, Env *env);
-static void fn26(Value *recv, Value *args, Env *env);
 static void fn25(Value *recv, Value *args, Env *env);
+static void fn26(Value *recv, Value *args, Env *env);
 static void fn27(Value *recv, Value *args, Env *env);
 static void fn28(Value *recv, Value *args, Env *env);
-static void fn29(Value *recv, Value *args, Env *env);
-static void fn30(Value *recv, Value *args, Env *env);
-static void fn36(Value *recv, Value *args, Env *env);
+static void fn31(Value *recv, Value *args, Env *env);
+static void fn32(Value *recv, Value *args, Env *env);
+static void fn34(Value *recv, Value *args, Env *env);
 static void fn35(Value *recv, Value *args, Env *env);
+static void fn36(Value *recv, Value *args, Env *env);
+static void fn38(Value *recv, Value *args, Env *env);
+static void fn37(Value *recv, Value *args, Env *env);
+static void fn39(Value *recv, Value *args, Env *env);
+static void fn40(Value *recv, Value *args, Env *env);
+static void fn43(Value *recv, Value *args, Env *env);
+static void fn46(Value *recv, Value *args, Env *env);
+static void fn49(Value *recv, Value *args, Env *env);
+static void fn47(Value *recv, Value *args, Env *env);
+static void fn51(Value *recv, Value *args, Env *env);
+static void fn50(Value *recv, Value *args, Env *env);
+static void fn52(Value *recv, Value *args, Env *env);
+static void fn53(Value *recv, Value *args, Env *env);
+static void fn55(Value *recv, Value *args, Env *env);
+static void fn54(Value *recv, Value *args, Env *env);
+static void fn56(Value *recv, Value *args, Env *env);
+static void fn57(Value *recv, Value *args, Env *env);
+static void fn58(Value *recv, Value *args, Env *env);
+static void fn59(Value *recv, Value *args, Env *env);
+static void fn65(Value *recv, Value *args, Env *env);
+static void fn64(Value *recv, Value *args, Env *env);
 
-static void fn9(Value *recv, Value *args, Env *env) {
+static void fn20(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_r = nr_retain(args[0]);
@@ -3980,7 +3924,7 @@ nr_exit: ;
     nr_release(v_r);
 }
 
-static void fn10(Value *recv, Value *args, Env *env) {
+static void fn21(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_n = nr_retain(args[0]);
@@ -3994,7 +3938,7 @@ nr_exit: ;
     nr_release(v_n);
 }
 
-static void fn11(Value *recv, Value *args, Env *env) {
+static void fn22(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_n = nr_retain(args[0]);
@@ -4007,7 +3951,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
 }
 
-static void fn12(Value *recv, Value *args, Env *env) {
+static void fn23(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_x = nr_retain(args[0]);
@@ -4020,7 +3964,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
 }
 
-static void fn13(Value *recv, Value *args, Env *env) {
+static void fn24(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_b = nr_retain(args[0]);
@@ -4039,7 +3983,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
 }
 
-static void fn14(Value *recv, Value *args, Env *env) {
+static void fn25(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_t = nr_retain(args[0]);
@@ -4053,7 +3997,7 @@ nr_exit: ;
     nr_release(v_t);
 }
 
-static void fn15(Value *recv, Value *args, Env *env) {
+static void fn26(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_a = nr_retain(args[0]);
@@ -4066,7 +4010,7 @@ nr_exit: ;
     nr_frame_exit(my_addr);
 }
 
-static void fn16(Value *recv, Value *args, Env *env) {
+static void fn27(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_items = nr_retain(args[0]);
@@ -4110,6 +4054,603 @@ nr_exit: ;
     nr_release(v_items);
 }
 
+static void fn28(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_needle = nr_retain(args[1]);
+    Value v_start = nr_retain(args[2]);
+    Value v_at = nr_int(0); (void)v_at;
+    Value v_room = nr_int(0); (void)v_room;
+    Value v_fits = nr_bool(0); (void)v_fits;
+    Value v_same = nr_bool(0); (void)v_same;
+    Value v_k = nr_int(0); (void)v_k;
+    Value v_more = nr_bool(0); (void)v_more;
+    Value v_i = nr_int(0); (void)v_i;
+    nr_guard((*recv), nrc_Int, "position");
+    nr_guard(v_text, nrc_String, "text");
+    nr_guard(v_needle, nrc_String, "needle");
+    nr_guard(v_start, nrc_Int, "start");
+    NrSlot slots[] = {{27, recv}, {7, &v_text}, {21, &v_needle}, {22, &v_start}, {23, &v_at}, {24, &v_room}, {25, &v_fits}, {26, &v_same}, {20, &v_k}, {16, &v_more}, {19, &v_i}}; int nslots = 11;
+    /* line 45 */
+    v_at = v_start;
+    /* line 46 */
+    for (;;) {
+    /* line 47 */
+    v_room = v_at;
+    /* line 48 */
+    v_room.as.i += nr_int(v_needle.as.t->len).as.i;
+    /* line 49 */
+    v_fits = nr_bool(0);
+    v_fits = nr_bool(v_room.as.i <= nr_int(v_text.as.t->len).as.i);
+    /* line 50 */
+    if (!(v_fits.as.i)) {
+    /* line 50 */
+    break; /* stop */
+    }
+    /* line 51 */
+    v_same = nr_bool(1);
+    /* line 52 */
+    v_k = nr_int(0LL);
+    /* line 53 */
+    for (;;) {
+    /* line 54 */
+    v_more = nr_bool(0);
+    v_more = nr_bool(v_k.as.i < nr_int(v_needle.as.t->len).as.i);
+    /* line 55 */
+    if (!(v_more.as.i)) {
+    /* line 55 */
+    break; /* stop */
+    }
+    /* line 56 */
+    v_i = v_at;
+    /* line 57 */
+    v_i.as.i += v_k.as.i;
+    /* line 58 */
+    { Value a0 = nr_path1(slots, nslots, v_text, path29, v_i); Value a1 = nr_path1(slots, nslots, v_needle, path30, v_k); nr_b_eq(&v_same, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 59 */
+    if (!(v_same.as.i)) {
+    /* line 59 */
+    break; /* stop */
+    }
+    /* line 60 */
+    v_k.as.i += nr_int(1LL).as.i;
+    }
+    /* line 62 */
+    if ((v_same.as.i)) {
+    /* line 62 */
+    (*recv) = v_at;
+    /* line 62 */
+    break; /* stop */
+    }
+    /* line 63 */
+    v_at.as.i += nr_int(1LL).as.i;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+    nr_release(v_needle);
+}
+
+static void fn31(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_needle = nr_retain(args[1]);
+    nr_guard((*recv), nrc_Int, "position");
+    nr_guard(v_text, nrc_String, "text");
+    nr_guard(v_needle, nrc_String, "needle");
+    /* line 69 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_needle); Value a2 = nr_int(0LL); Value args[] = {a0, a1, a2}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(recv, args, nr_method1.as.f.env); else nr_send(recv, 18, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+    nr_release(v_needle);
+}
+
+static void fn32(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_from = nr_retain(args[1]);
+    Value v_until = nr_retain(args[2]);
+    Value v_k = nr_int(0); (void)v_k;
+    Value v_more = nr_bool(0); (void)v_more;
+    nr_guard((*recv), nrc_String, "part");
+    nr_guard(v_text, nrc_String, "text");
+    nr_guard(v_from, nrc_Int, "from");
+    nr_guard(v_until, nrc_Int, "until");
+    NrSlot slots[] = {{30, recv}, {7, &v_text}, {1, &v_from}, {2, &v_until}, {20, &v_k}, {16, &v_more}}; int nslots = 6;
+    /* line 74 */
+    { Value a0 = nr_new_instance(nrc_String); nr_b_assign(recv, a0); nr_release(a0); }
+    /* line 75 */
+    v_k = v_from;
+    /* line 76 */
+    for (;;) {
+    /* line 77 */
+    v_more = nr_bool(0);
+    v_more = nr_bool(v_k.as.i < v_until.as.i);
+    /* line 78 */
+    if (!(v_more.as.i)) {
+    /* line 78 */
+    break; /* stop */
+    }
+    /* line 79 */
+    { Value a0 = nr_path1(slots, nslots, v_text, path33, v_k); nr_b_push(recv, a0); nr_release(a0); }
+    /* line 80 */
+    v_k.as.i += nr_int(1LL).as.i;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+}
+
+static void fn34(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_separator = nr_retain(args[1]);
+    Value v_start = nr_int(0); (void)v_start;
+    Value v_at = nr_int(0); (void)v_at;
+    Value v_found = nr_bool(0); (void)v_found;
+    Value v_end = nr_int(0); (void)v_end;
+    Value v_piece = nr_nil(); (void)v_piece;
+    nr_guard((*recv), nrc_Strings_m1, "parts");
+    nr_guard(v_text, nrc_String, "text");
+    nr_guard(v_separator, nrc_String, "separator");
+    /* line 87 */
+    v_start = nr_int(0LL);
+    /* line 88 */
+    for (;;) {
+    /* line 89 */
+    v_at = nr_int(-1LL);
+    /* line 90 */
+    v_found = nr_bool(0);
+    v_found = nr_bool(nr_int(v_separator.as.t->len).as.i > nr_int(0LL).as.i);
+    /* line 91 */
+    if ((v_found.as.i)) {
+    /* line 91 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_separator); Value a2 = nr_retain(v_start); Value args[] = {a0, a1, a2}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(&v_at, args, nr_method1.as.f.env); else nr_send(&v_at, 18, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    }
+    /* line 92 */
+    v_found = nr_bool(v_at.as.i >= nr_int(0LL).as.i);
+    /* line 93 */
+    v_end = nr_int(v_text.as.t->len);
+    /* line 94 */
+    if ((v_found.as.i)) {
+    /* line 94 */
+    v_end = v_at;
+    }
+    /* line 95 */
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_piece, a0, "piece"); nr_release(a0); }
+    /* line 96 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_start); Value a2 = nr_retain(v_end); Value args[] = {a0, a1, a2}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_piece, args, nr_method3.as.f.env); else nr_send(&v_piece, 29, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    /* line 97 */
+    { Value a0 = nr_retain(v_piece); nr_b_push(recv, a0); nr_release(a0); }
+    /* line 98 */
+    if (!(v_found.as.i)) {
+    /* line 98 */
+    break; /* stop */
+    }
+    /* line 99 */
+    v_start = v_at;
+    /* line 100 */
+    v_start.as.i += nr_int(v_separator.as.t->len).as.i;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+    nr_release(v_separator);
+    nr_release(v_piece);
+}
+
+static void fn35(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_separator = nr_retain(args[1]);
+    Value v_start = nr_int(0); (void)v_start;
+    Value v_at = nr_int(0); (void)v_at;
+    Value v_found = nr_bool(0); (void)v_found;
+    Value v_end = nr_int(0); (void)v_end;
+    Value v_piece = nr_nil(); (void)v_piece;
+    nr_guard((*recv), nrc_Strings, "parts");
+    nr_guard(v_text, nrc_String, "text");
+    nr_guard(v_separator, nrc_String, "separator");
+    /* line 87 */
+    v_start = nr_int(0LL);
+    /* line 88 */
+    for (;;) {
+    /* line 89 */
+    v_at = nr_int(-1LL);
+    /* line 90 */
+    v_found = nr_bool(0);
+    v_found = nr_bool(nr_int(v_separator.as.t->len).as.i > nr_int(0LL).as.i);
+    /* line 91 */
+    if ((v_found.as.i)) {
+    /* line 91 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_separator); Value a2 = nr_retain(v_start); Value args[] = {a0, a1, a2}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(&v_at, args, nr_method1.as.f.env); else nr_send(&v_at, 18, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    }
+    /* line 92 */
+    v_found = nr_bool(v_at.as.i >= nr_int(0LL).as.i);
+    /* line 93 */
+    v_end = nr_int(v_text.as.t->len);
+    /* line 94 */
+    if ((v_found.as.i)) {
+    /* line 94 */
+    v_end = v_at;
+    }
+    /* line 95 */
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_piece, a0, "piece"); nr_release(a0); }
+    /* line 96 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_start); Value a2 = nr_retain(v_end); Value args[] = {a0, a1, a2}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_piece, args, nr_method3.as.f.env); else nr_send(&v_piece, 29, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    /* line 97 */
+    { Value a0 = nr_retain(v_piece); nr_b_push(recv, a0); nr_release(a0); }
+    /* line 98 */
+    if (!(v_found.as.i)) {
+    /* line 98 */
+    break; /* stop */
+    }
+    /* line 99 */
+    v_start = v_at;
+    /* line 100 */
+    v_start.as.i += nr_int(v_separator.as.t->len).as.i;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+    nr_release(v_separator);
+    nr_release(v_piece);
+}
+
+static void fn36(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_separator = nr_retain(args[1]);
+    Value v_start = nr_int(0); (void)v_start;
+    Value v_at = nr_int(0); (void)v_at;
+    Value v_found = nr_bool(0); (void)v_found;
+    Value v_end = nr_int(0); (void)v_end;
+    Value v_piece = nr_nil(); (void)v_piece;
+    nr_guard((*recv), nrc_Array, "parts");
+    nr_guard(v_text, nrc_String, "text");
+    nr_guard(v_separator, nrc_String, "separator");
+    /* line 87 */
+    v_start = nr_int(0LL);
+    /* line 88 */
+    for (;;) {
+    /* line 89 */
+    v_at = nr_int(-1LL);
+    /* line 90 */
+    v_found = nr_bool(0);
+    v_found = nr_bool(nr_int(v_separator.as.t->len).as.i > nr_int(0LL).as.i);
+    /* line 91 */
+    if ((v_found.as.i)) {
+    /* line 91 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_separator); Value a2 = nr_retain(v_start); Value args[] = {a0, a1, a2}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(&v_at, args, nr_method1.as.f.env); else nr_send(&v_at, 18, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    }
+    /* line 92 */
+    v_found = nr_bool(v_at.as.i >= nr_int(0LL).as.i);
+    /* line 93 */
+    v_end = nr_int(v_text.as.t->len);
+    /* line 94 */
+    if ((v_found.as.i)) {
+    /* line 94 */
+    v_end = v_at;
+    }
+    /* line 95 */
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_piece, a0, "piece"); nr_release(a0); }
+    /* line 96 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_start); Value a2 = nr_retain(v_end); Value args[] = {a0, a1, a2}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_piece, args, nr_method3.as.f.env); else nr_send(&v_piece, 29, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    /* line 97 */
+    { Value a0 = nr_retain(v_piece); nr_b_push(recv, a0); nr_release(a0); }
+    /* line 98 */
+    if (!(v_found.as.i)) {
+    /* line 98 */
+    break; /* stop */
+    }
+    /* line 99 */
+    v_start = v_at;
+    /* line 100 */
+    v_start.as.i += nr_int(v_separator.as.t->len).as.i;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+    nr_release(v_separator);
+    nr_release(v_piece);
+}
+
+static void fn38(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_upper = nr_bool(0); (void)v_upper;
+    Value v_letter = nr_bool(0); (void)v_letter;
+    nr_guard((*recv), nrc_Int, "b");
+    /* line 107 */
+    v_upper = nr_bool(0);
+    v_upper = nr_bool((*recv).as.i >= nr_int(65LL).as.i);
+    /* line 108 */
+    v_letter = nr_bool(0);
+    v_letter = nr_bool((*recv).as.i <= nr_int(90LL).as.i);
+    /* line 109 */
+    { Value a0 = nr_retain(v_letter); nr_b_and(&v_upper, a0); nr_release(a0); }
+    /* line 110 */
+    if ((v_upper.as.i)) {
+    /* line 110 */
+    (*recv).as.i += nr_int(32LL).as.i;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+}
+
+static void fn37(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    nr_guard((*recv), nrc_String, "text");
+    /* line 106 */
+    { Value a0 = nr_closure(fn38, 1, 0); nr_b_map(recv, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+}
+
+static void fn39(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_byte = nr_retain(args[0]);
+    Value v_other = nr_bool(0); (void)v_other;
+    nr_guard((*recv), nrc_Bool, "answer");
+    nr_guard(v_byte, nrc_Int, "byte");
+    /* line 116 */
+    (*recv) = nr_bool(v_byte.as.i == nr_int(32LL).as.i);
+    /* line 117 */
+    v_other = nr_bool(0);
+    v_other = nr_bool(v_byte.as.i == nr_int(9LL).as.i);
+    /* line 118 */
+    { Value a0 = nr_retain(v_other); nr_b_or(recv, a0); nr_release(a0); }
+    /* line 119 */
+    v_other = nr_bool(v_byte.as.i == nr_int(13LL).as.i);
+    /* line 120 */
+    { Value a0 = nr_retain(v_other); nr_b_or(recv, a0); nr_release(a0); }
+    /* line 121 */
+    v_other = nr_bool(v_byte.as.i == nr_int(10LL).as.i);
+    /* line 122 */
+    { Value a0 = nr_retain(v_other); nr_b_or(recv, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+}
+
+static void fn40(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_start = nr_int(0); (void)v_start;
+    Value v_end = nr_int(0); (void)v_end;
+    Value v_more = nr_bool(0); (void)v_more;
+    Value v_space = nr_bool(0); (void)v_space;
+    Value v_last = nr_int(0); (void)v_last;
+    Value v_same = nr_bool(0); (void)v_same;
+    Value v_full = nr_bool(0); (void)v_full;
+    Value v_whole = nr_nil(); (void)v_whole;
+    nr_guard((*recv), nrc_String, "text");
+    NrSlot slots[] = {{7, recv}, {22, &v_start}, {34, &v_end}, {16, &v_more}, {46, &v_space}, {45, &v_last}, {26, &v_same}, {47, &v_full}, {48, &v_whole}}; int nslots = 9;
+    /* line 127 */
+    v_start = nr_int(0LL);
+    /* line 128 */
+    v_end = nr_int((*recv).as.t->len);
+    /* line 129 */
+    for (;;) {
+    /* line 130 */
+    v_more = nr_bool(0);
+    v_more = nr_bool(v_start.as.i < v_end.as.i);
+    /* line 131 */
+    if (!(v_more.as.i)) {
+    /* line 131 */
+    break; /* stop */
+    }
+    /* line 132 */
+    v_space = nr_bool(0);
+    { Value a0 = nr_path1(slots, nslots, (*recv), path41, v_start); Value args[] = {a0}; if (nr_method8.tag == T_BLOCK) nr_method8.as.f.fn(&v_space, args, nr_method8.as.f.env); else nr_send(&v_space, 40, 1, args); nr_release(a0); }
+    /* line 133 */
+    if (!(v_space.as.i)) {
+    /* line 133 */
+    break; /* stop */
+    }
+    /* line 134 */
+    v_start.as.i += nr_int(1LL).as.i;
+    }
+    /* line 136 */
+    for (;;) {
+    /* line 137 */
+    v_more = nr_bool(0);
+    v_more = nr_bool(v_start.as.i < v_end.as.i);
+    /* line 138 */
+    if (!(v_more.as.i)) {
+    /* line 138 */
+    break; /* stop */
+    }
+    /* line 139 */
+    v_last = v_end;
+    /* line 140 */
+    v_last.as.i -= nr_int(1LL).as.i;
+    /* line 141 */
+    v_space = nr_bool(0);
+    { Value a0 = nr_path1(slots, nslots, (*recv), path42, v_last); Value args[] = {a0}; if (nr_method8.tag == T_BLOCK) nr_method8.as.f.fn(&v_space, args, nr_method8.as.f.env); else nr_send(&v_space, 40, 1, args); nr_release(a0); }
+    /* line 142 */
+    if (!(v_space.as.i)) {
+    /* line 142 */
+    break; /* stop */
+    }
+    /* line 143 */
+    v_end.as.i -= nr_int(1LL).as.i;
+    }
+    /* line 145 */
+    v_same = nr_bool(0);
+    v_same = nr_bool(v_start.as.i == nr_int(0LL).as.i);
+    /* line 146 */
+    v_full = nr_bool(0);
+    v_full = nr_bool(v_end.as.i == nr_int((*recv).as.t->len).as.i);
+    /* line 147 */
+    { Value a0 = nr_retain(v_full); nr_b_and(&v_same, a0); nr_release(a0); }
+    /* line 148 */
+    if (!(v_same.as.i)) {
+    /* line 149 */
+    { Value a0 = nr_retain((*recv)); nr_let(&v_whole, a0, "whole"); nr_release(a0); }
+    /* line 150 */
+    { Value a0 = nr_retain(v_whole); Value a1 = nr_retain(v_start); Value a2 = nr_retain(v_end); Value args[] = {a0, a1, a2}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(recv, args, nr_method3.as.f.env); else nr_send(recv, 29, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_whole);
+}
+
+static void fn43(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    Value v_k = nr_int(0); (void)v_k;
+    Value v_negative = nr_bool(0); (void)v_negative;
+    Value v_ok = nr_bool(0); (void)v_ok;
+    Value v_value = nr_int(0); (void)v_value;
+    Value v_more = nr_bool(0); (void)v_more;
+    Value v_digit = nr_int(0); (void)v_digit;
+    Value v_wrong = nr_bool(0); (void)v_wrong;
+    Value v_high = nr_bool(0); (void)v_high;
+    Value v_edge = nr_bool(0); (void)v_edge;
+    Value v_big = nr_bool(0); (void)v_big;
+    Value v_over = nr_bool(0); (void)v_over;
+    Value v_positive = nr_bool(0); (void)v_positive;
+    Value v_tooBig = nr_bool(0); (void)v_tooBig;
+    nr_guard((*recv), nrc_Int, "n");
+    nr_guard(v_text, nrc_String, "text");
+    NrSlot slots[] = {{9, recv}, {7, &v_text}, {20, &v_k}, {50, &v_negative}, {51, &v_ok}, {52, &v_value}, {16, &v_more}, {53, &v_digit}, {54, &v_wrong}, {55, &v_high}, {56, &v_edge}, {57, &v_big}, {58, &v_over}, {59, &v_positive}, {60, &v_tooBig}}; int nslots = 15;
+    /* line 157 */
+    v_k = nr_int(0LL);
+    /* line 158 */
+    v_negative = nr_bool(0);
+    v_negative = nr_bool(nr_int(v_text.as.t->len).as.i > nr_int(0LL).as.i);
+    /* line 159 */
+    if ((v_negative.as.i)) {
+    /* line 159 */
+    { Value a0 = nr_path1(slots, nslots, v_text, path44, nr_int(0LL)); Value a1 = nr_int(45LL); nr_b_eq(&v_negative, a0, a1); nr_release(a0); nr_release(a1); }
+    }
+    /* line 160 */
+    if ((v_negative.as.i)) {
+    /* line 160 */
+    v_k = nr_int(1LL);
+    }
+    /* line 161 */
+    v_ok = nr_bool(0);
+    v_ok = nr_bool(v_k.as.i < nr_int(v_text.as.t->len).as.i);
+    /* line 163 */
+    v_value = nr_int(0LL);
+    /* line 164 */
+    for (;;) {
+    /* line 165 */
+    v_more = nr_bool(0);
+    v_more = nr_bool(v_k.as.i < nr_int(v_text.as.t->len).as.i);
+    /* line 166 */
+    if (!(v_more.as.i)) {
+    /* line 166 */
+    break; /* stop */
+    }
+    /* line 167 */
+    { Value a0 = nr_path1(slots, nslots, v_text, path45, v_k); nr_let(&v_digit, a0, "digit"); nr_release(a0); }
+    /* line 168 */
+    v_digit.as.i -= nr_int(48LL).as.i;
+    /* line 169 */
+    v_wrong = nr_bool(0);
+    v_wrong = nr_bool(v_digit.as.i < nr_int(0LL).as.i);
+    /* line 170 */
+    v_high = nr_bool(0);
+    v_high = nr_bool(v_digit.as.i > nr_int(9LL).as.i);
+    /* line 171 */
+    { Value a0 = nr_retain(v_high); nr_b_or(&v_wrong, a0); nr_release(a0); }
+    /* line 172 */
+    v_edge = nr_bool(0);
+    v_edge = nr_bool(v_value.as.i == nr_int(-922337203685477580LL).as.i);
+    /* line 173 */
+    v_big = nr_bool(0);
+    v_big = nr_bool(v_digit.as.i > nr_int(8LL).as.i);
+    /* line 174 */
+    { Value a0 = nr_retain(v_big); nr_b_and(&v_edge, a0); nr_release(a0); }
+    /* line 175 */
+    v_over = nr_bool(0);
+    v_over = nr_bool(v_value.as.i < nr_int(-922337203685477580LL).as.i);
+    /* line 176 */
+    { Value a0 = nr_retain(v_edge); nr_b_or(&v_over, a0); nr_release(a0); }
+    /* line 177 */
+    { Value a0 = nr_retain(v_over); nr_b_or(&v_wrong, a0); nr_release(a0); }
+    /* line 178 */
+    if ((v_wrong.as.i)) {
+    /* line 178 */
+    v_ok = nr_bool(0);
+    /* line 178 */
+    break; /* stop */
+    }
+    /* line 179 */
+    v_value.as.i *= nr_int(10LL).as.i;
+    /* line 180 */
+    v_value.as.i -= v_digit.as.i;
+    /* line 181 */
+    v_k.as.i += nr_int(1LL).as.i;
+    }
+    /* line 183 */
+    v_positive = v_negative;
+    /* line 184 */
+    { nr_b_not(&v_positive); }
+    /* line 185 */
+    v_tooBig = nr_bool(0);
+    v_tooBig = nr_bool(v_value.as.i < nr_int(-9223372036854775807LL).as.i);
+    /* line 186 */
+    { Value a0 = nr_retain(v_positive); nr_b_and(&v_tooBig, a0); nr_release(a0); }
+    /* line 187 */
+    if ((v_tooBig.as.i)) {
+    /* line 187 */
+    v_ok = nr_bool(0);
+    }
+    /* line 188 */
+    { Value a0 = nr_retain(v_ok); nr_b_and(&v_positive, a0); nr_release(a0); }
+    /* line 189 */
+    if ((v_positive.as.i)) {
+    /* line 189 */
+    v_value.as.i *= nr_int(-1LL).as.i;
+    }
+    /* line 190 */
+    if ((v_ok.as.i)) {
+    /* line 190 */
+    (*recv) = v_value;
+    }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+}
+
+static void fn46(Value *recv, Value *args, Env *env) {
+    (void)args; (void)env;
+    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
+    Value v_text = nr_retain(args[0]);
+    nr_guard((*recv), nrc_Float, "x");
+    nr_guard(v_text, nrc_String, "text");
+    /* line 195 */
+    { Value a0 = nr_retain(v_text); nr_b_readFloat(recv, a0); nr_release(a0); }
+    goto nr_exit;
+nr_exit: ;
+    nr_frame_exit(my_addr);
+    nr_release(v_text);
+}
+
 static void nr_module0(void) {
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_console = nr_address(NR_CONSOLE_ADDR);
@@ -4118,33 +4659,62 @@ static void nr_module0(void) {
     (void)v_console; (void)v_network; (void)v_files;
     /* line 8 */
     /* line 10 */
-    { Value a0 = nr_closure(fn9, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn20, 2, 0); nr_set_format(nrc_Record, a0); nr_release(a0); }
     /* line 12 */
-    { Value a0 = nr_closure(fn10, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn21, 2, 0); nr_set_format(nrc_Nil, a0); nr_release(a0); }
     /* line 14 */
-    { Value a0 = nr_closure(fn11, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn22, 2, 0); nr_set_format(nrc_Int, a0); nr_release(a0); }
     /* line 16 */
-    { Value a0 = nr_closure(fn12, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn23, 2, 0); nr_set_format(nrc_Float, a0); nr_release(a0); }
     /* line 18 */
-    { Value a0 = nr_closure(fn13, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn24, 2, 0); nr_set_format(nrc_Bool, a0); nr_release(a0); }
     /* line 22 */
-    { Value a0 = nr_closure(fn14, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn25, 2, 0); nr_set_format(nrc_String, a0); nr_release(a0); }
     /* line 24 */
-    { Value a0 = nr_closure(fn15, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn26, 2, 0); nr_set_format(nrc_Address, a0); nr_release(a0); }
     /* line 26 */
-    { Value a0 = nr_closure(fn16, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn27, 2, 0); nr_set_format(nrc_Array, a0); nr_release(a0); }
+    /* line 44 */
+    { Value a0 = nr_closure(fn28, 4, 0); nr_assign(&nr_method1, a0); nr_release(a0); }
+    nr_define(nrc_Int, 18, nr_method1);
+    /* line 68 */
+    { Value a0 = nr_closure(fn31, 3, 0); nr_assign(&nr_method2, a0); nr_release(a0); }
+    nr_define(nrc_Int, 28, nr_method2);
+    /* line 73 */
+    { Value a0 = nr_closure(fn32, 4, 0); nr_assign(&nr_method3, a0); nr_release(a0); }
+    nr_define(nrc_String, 29, nr_method3);
+    /* line 86 */
+    { Value a0 = nr_closure(fn34, 3, 0); nr_assign(&nr_method4, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn35, 3, 0); nr_assign(&nr_method5, a0); nr_release(a0); }
+    { Value a0 = nr_closure(fn36, 3, 0); nr_assign(&nr_method6, a0); nr_release(a0); }
+    nr_define(nrc_Array, 31, nr_method6);
+    /* line 105 */
+    { Value a0 = nr_closure(fn37, 1, 0); nr_assign(&nr_method7, a0); nr_release(a0); }
+    nr_define(nrc_String, 37, nr_method7);
+    /* line 115 */
+    { Value a0 = nr_closure(fn39, 2, 0); nr_assign(&nr_method8, a0); nr_release(a0); }
+    nr_define(nrc_Bool, 40, nr_method8);
+    /* line 126 */
+    { Value a0 = nr_closure(fn40, 1, 0); nr_assign(&nr_method9, a0); nr_release(a0); }
+    nr_define(nrc_String, 44, nr_method9);
+    /* line 156 */
+    { Value a0 = nr_closure(fn43, 2, 0); nr_assign(&nr_method10, a0); nr_release(a0); }
+    nr_define(nrc_Int, 49, nr_method10);
+    /* line 195 */
+    { Value a0 = nr_closure(fn46, 2, 0); nr_assign(&nr_method11, a0); nr_release(a0); }
+    nr_define(nrc_Float, 49, nr_method11);
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
 }
 
-static void fn20(Value *recv, Value *args, Env *env) {
+static void fn49(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_h = nr_retain(args[0]);
     nr_guard((*recv), nrc_Bool, "answer");
     nr_guard(v_h, nrc_Header_m1, "h");
-    /* line 77 */
+    /* line 81 */
     { Value a0 = nr_retain(v_h.as.r->f[0]); Value a1 = nr_lit(&nr_lit8); nr_b_eq(recv, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -4152,12 +4722,13 @@ nr_exit: ;
     nr_release(v_h);
 }
 
-static void fn17(Value *recv, Value *args, Env *env) {
+static void fn47(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_connection = nr_retain(args[0]);
     Value v_first = nr_nil(); (void)v_first;
     Value v_gotLine = nr_bool(0); (void)v_gotLine;
+    Value v_text = nr_nil(); (void)v_text;
     Value v_parts = nr_nil(); (void)v_parts;
     Value v_wellFormed = nr_bool(0); (void)v_wellFormed;
     Value v_reading = nr_bool(0); (void)v_reading;
@@ -4174,7 +4745,7 @@ static void fn17(Value *recv, Value *args, Env *env) {
     Value v_gotBody = nr_bool(0); (void)v_gotBody;
     nr_guard((*recv), nrc_Request_m1, "request");
     nr_guard(v_connection, nrc_Address, "connection");
-    NrSlot slots[] = {{47, recv}, {31, &v_connection}, {32, &v_first}, {33, &v_gotLine}, {34, &v_parts}, {35, &v_wellFormed}, {36, &v_reading}, {37, &v_line}, {38, &v_blank}, {39, &v_colon}, {40, &v_hasColon}, {41, &v_header}, {42, &v_start}, {43, &v_size}, {44, &v_found}, {45, &v_hasBody}, {26, &v_body}, {46, &v_gotBody}}; int nslots = 18;
+    NrSlot slots[] = {{85, recv}, {72, &v_connection}, {73, &v_first}, {74, &v_gotLine}, {7, &v_text}, {36, &v_parts}, {75, &v_wellFormed}, {76, &v_reading}, {77, &v_line}, {78, &v_blank}, {79, &v_colon}, {80, &v_hasColon}, {81, &v_header}, {22, &v_start}, {82, &v_size}, {33, &v_found}, {83, &v_hasBody}, {68, &v_body}, {84, &v_gotBody}}; int nslots = 19;
     /* line 30 */
     { Value a0 = nr_retain(v_connection); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 31 */
@@ -4185,115 +4756,123 @@ static void fn17(Value *recv, Value *args, Env *env) {
     /* line 33 */
     if ((v_gotLine.as.i)) {
     /* line 34 */
-    { Value a0 = nr_new_instance(nrc_Strings_m1); nr_let(&v_parts, a0, "parts"); nr_release(a0); }
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_text, a0, "text"); nr_release(a0); }
     /* line 35 */
-    { Value a0 = nr_retain(v_first); Value a1 = nr_lit(&nr_lit6); nr_b_split(&v_parts, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_first); nr_b_assign(&v_text, a0); nr_release(a0); }
     /* line 36 */
+    { Value a0 = nr_new_instance(nrc_Strings_m1); nr_let(&v_parts, a0, "parts"); nr_release(a0); }
+    /* line 37 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_lit(&nr_lit6); Value args[] = {a0, a1}; if (nr_method4.tag == T_BLOCK) nr_method4.as.f.fn(&v_parts, args, nr_method4.as.f.env); else nr_send(&v_parts, 31, 2, args); nr_release(a0); nr_release(a1); }
+    /* line 38 */
     v_wellFormed = nr_bool(0);
     v_wellFormed = nr_bool(nr_int(v_parts.as.a->len).as.i == nr_int(3LL).as.i);
-    /* line 37 */
-    if ((v_wellFormed.as.i)) {
-    /* line 38 */
-    { Value a0 = nr_retain(nr_get_fast(v_parts, 0LL)); Value *pe = recv; pe = nr_field_ref(pe, 0); nr_b_assign(pe, a0); nr_release(a0); }
     /* line 39 */
-    { Value a0 = nr_retain(nr_get_fast(v_parts, 1LL)); Value *pe = recv; pe = nr_field_ref(pe, 1); nr_b_assign(pe, a0); nr_release(a0); }
+    if ((v_wellFormed.as.i)) {
     /* line 40 */
-    { Value a0 = nr_retain(nr_get_fast(v_parts, 2LL)); Value *pe = recv; pe = nr_field_ref(pe, 2); nr_b_assign(pe, a0); nr_release(a0); }
+    { Value a0 = nr_retain(nr_get_fast(v_parts, 0LL)); Value *pe = recv; pe = nr_field_ref(pe, 0); nr_b_assign(pe, a0); nr_release(a0); }
     /* line 41 */
+    { Value a0 = nr_retain(nr_get_fast(v_parts, 1LL)); Value *pe = recv; pe = nr_field_ref(pe, 1); nr_b_assign(pe, a0); nr_release(a0); }
+    /* line 42 */
+    { Value a0 = nr_retain(nr_get_fast(v_parts, 2LL)); Value *pe = recv; pe = nr_field_ref(pe, 2); nr_b_assign(pe, a0); nr_release(a0); }
+    /* line 43 */
     { Value *pe = recv; pe = nr_field_ref(pe, 5);
     (*pe) = nr_bool(1);
     }
     }
     }
-    /* line 46 */
+    /* line 48 */
     v_reading = (*recv).as.r->f[5];
-    /* line 47 */
+    /* line 49 */
     for (;;) {
-    /* line 48 */
+    /* line 50 */
     if (!(v_reading.as.i)) {
-    /* line 48 */
+    /* line 50 */
     break; /* stop */
     }
-    /* line 49 */
-    { Value a0 = nr_retain(v_connection); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 50 */
-    nr_receive(&my_addr, &v_line);
     /* line 51 */
+    { Value a0 = nr_retain(v_connection); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 52 */
+    nr_receive(&my_addr, &v_line);
+    /* line 53 */
     v_gotLine = nr_bool(0);
     { Value a0 = nr_retain(v_line);  nr_b_is(&v_gotLine, a0, nrc_String); nr_release(a0); }
-    /* line 52 */
+    /* line 54 */
     if (v_gotLine.as.i) {
-    /* line 53 */
+    /* line 55 */
     v_blank = nr_bool(0);
-    { Value a0 = nr_path1(slots, nslots, v_line, path18, nr_nil()); Value a1 = nr_int(0LL); nr_b_eq(&v_blank, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 54 */
+    { Value a0 = nr_path1(slots, nslots, v_line, path48, nr_nil()); Value a1 = nr_int(0LL); nr_b_eq(&v_blank, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 56 */
     if (v_blank.as.i) {
-    /* line 54 */
+    /* line 56 */
     v_reading = nr_bool(0);
     } else {
-    /* line 55 */
-    v_colon = nr_int(-1LL);
-    /* line 56 */
-    { Value a0 = nr_retain(v_line); Value a1 = nr_lit(&nr_lit7); nr_b_indexOf(&v_colon, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 57 */
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_text, a0, "text"); nr_release(a0); }
+    /* line 58 */
+    { Value a0 = nr_retain(v_line); nr_b_assign(&v_text, a0); nr_release(a0); }
+    /* line 59 */
+    v_colon = nr_int(-1LL);
+    /* line 60 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_lit(&nr_lit7); Value args[] = {a0, a1}; if (nr_method2.tag == T_BLOCK) nr_method2.as.f.fn(&v_colon, args, nr_method2.as.f.env); else nr_send(&v_colon, 28, 2, args); nr_release(a0); nr_release(a1); }
+    /* line 61 */
     v_hasColon = nr_bool(0);
     v_hasColon = nr_bool(v_colon.as.i > nr_int(0LL).as.i);
-    /* line 58 */
-    if ((v_hasColon.as.i)) {
-    /* line 59 */
-    nr_let_new(&v_header, nrc_Header_m1, "header");
-    /* line 60 */
-    { Value a0 = nr_retain(v_line); Value a1 = nr_int(0LL); Value a2 = nr_retain(v_colon); Value *pe = &v_header; pe = nr_field_ref(pe, 0); nr_b_slice(pe, a0, a1, a2); nr_release(a0); nr_release(a1); nr_release(a2); }
-    /* line 61 */
-    { Value *pe = &v_header; pe = nr_field_ref(pe, 0); nr_b_toLowerCase(pe); }
     /* line 62 */
+    if ((v_hasColon.as.i)) {
+    /* line 63 */
+    nr_let_new(&v_header, nrc_Header_m1, "header");
+    /* line 64 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_int(0LL); Value a2 = nr_retain(v_colon); Value *pe = &v_header; pe = nr_field_ref(pe, 0); Value args[] = {a0, a1, a2}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(pe, args, nr_method3.as.f.env); else nr_send(pe, 29, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    /* line 65 */
+    { Value *pe = &v_header; pe = nr_field_ref(pe, 0); if (nr_method7.tag == T_BLOCK) nr_method7.as.f.fn(pe, NULL, nr_method7.as.f.env); else nr_send(pe, 37, 0, NULL); }
+    /* line 66 */
     v_start = v_colon;
     v_start.as.i += nr_int(1LL).as.i;
-    /* line 63 */
-    { Value a0 = nr_retain(v_line); Value a1 = nr_retain(v_start); Value a2 = nr_path1(slots, nslots, v_line, path19, nr_nil()); Value *pe = &v_header; pe = nr_field_ref(pe, 1); nr_b_slice(pe, a0, a1, a2); nr_release(a0); nr_release(a1); nr_release(a2); }
-    /* line 64 */
-    { Value *pe = &v_header; pe = nr_field_ref(pe, 1); nr_b_trim(pe); }
-    /* line 65 */
+    /* line 67 */
+    { Value a0 = nr_retain(v_text); Value a1 = nr_retain(v_start); Value a2 = nr_int(v_text.as.t->len); Value *pe = &v_header; pe = nr_field_ref(pe, 1); Value args[] = {a0, a1, a2}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(pe, args, nr_method3.as.f.env); else nr_send(pe, 29, 3, args); nr_release(a0); nr_release(a1); nr_release(a2); }
+    /* line 68 */
+    { Value *pe = &v_header; pe = nr_field_ref(pe, 1); if (nr_method9.tag == T_BLOCK) nr_method9.as.f.fn(pe, NULL, nr_method9.as.f.env); else nr_send(pe, 44, 0, NULL); }
+    /* line 69 */
     { Value a0 = nr_retain(v_header); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_push(pe, a0); nr_release(a0); }
     }
     }
     } else {
-    /* line 69 */
+    /* line 73 */
     v_reading = nr_bool(0);
-    /* line 70 */
+    /* line 74 */
     { Value *pe = recv; pe = nr_field_ref(pe, 5);
     (*pe) = nr_bool(0);
     }
     }
     }
-    /* line 75 */
-    v_size = nr_int(0LL);
-    /* line 76 */
-    nr_let_new(&v_found, nrc_Header_m1, "found");
-    /* line 77 */
-    { Value a0 = nr_retain((*recv).as.r->f[3]); Value a1 = nr_closure(fn20, 2, 0); nr_b_find(&v_found, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 78 */
-    { Value a0 = nr_retain(v_found.as.r->f[1]); nr_b_parse(&v_size, a0); nr_release(a0); }
     /* line 79 */
+    v_size = nr_int(0LL);
+    /* line 80 */
+    nr_let_new(&v_found, nrc_Header_m1, "found");
+    /* line 81 */
+    { Value a0 = nr_retain((*recv).as.r->f[3]); Value a1 = nr_closure(fn49, 2, 0); nr_b_find(&v_found, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 82 */
+    { Value a0 = nr_retain(v_found.as.r->f[1]); Value args[] = {a0}; if (nr_method10.tag == T_BLOCK) nr_method10.as.f.fn(&v_size, args, nr_method10.as.f.env); else nr_send(&v_size, 49, 1, args); nr_release(a0); }
+    /* line 83 */
     v_hasBody = nr_bool(0);
     v_hasBody = nr_bool(v_size.as.i > nr_int(0LL).as.i);
-    /* line 80 */
-    if ((v_hasBody.as.i)) {
-    /* line 81 */
-    if (((*recv).as.r->f[5].as.i)) {
-    /* line 82 */
-    { Value a0 = nr_retain(v_connection); Value a1 = nr_retain(v_size); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 83 */
-    nr_receive(&my_addr, &v_body);
     /* line 84 */
+    if ((v_hasBody.as.i)) {
+    /* line 85 */
+    if (((*recv).as.r->f[5].as.i)) {
+    /* line 86 */
+    { Value a0 = nr_retain(v_connection); Value a1 = nr_retain(v_size); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 87 */
+    nr_receive(&my_addr, &v_body);
+    /* line 88 */
     v_gotBody = nr_bool(0);
     { Value a0 = nr_retain(v_body);  nr_b_is(&v_gotBody, a0, nrc_String); nr_release(a0); }
-    /* line 85 */
+    /* line 89 */
     if (v_gotBody.as.i) {
-    /* line 86 */
+    /* line 90 */
     { Value a0 = nr_retain(v_body); Value *pe = recv; pe = nr_field_ref(pe, 4); nr_b_assign(pe, a0); nr_release(a0); }
     } else {
-    /* line 87 */
+    /* line 91 */
     { Value *pe = recv; pe = nr_field_ref(pe, 5);
     (*pe) = nr_bool(0);
     }
@@ -4304,6 +4883,7 @@ static void fn17(Value *recv, Value *args, Env *env) {
 nr_exit: ;
     nr_frame_exit(my_addr);
     nr_release(v_first);
+    nr_release(v_text);
     nr_release(v_parts);
     nr_release(v_line);
     nr_release(v_header);
@@ -4311,7 +4891,7 @@ nr_exit: ;
     nr_release(v_body);
 }
 
-static void fn22(Value *recv, Value *args, Env *env) {
+static void fn51(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_h = nr_retain(args[0]);
@@ -4319,7 +4899,7 @@ static void fn22(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Bool, "answer");
     nr_guard(v_h, nrc_Header_m1, "h");
     nr_guard(v_key, nrc_String, "key");
-    /* line 100 */
+    /* line 104 */
     { Value a0 = nr_retain(v_h.as.r->f[0]); Value a1 = nr_retain(v_key); nr_b_eq(recv, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -4328,7 +4908,7 @@ nr_exit: ;
     nr_release(v_key);
 }
 
-static void fn21(Value *recv, Value *args, Env *env) {
+static void fn50(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_request = nr_retain(args[0]);
@@ -4338,20 +4918,20 @@ static void fn21(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_String, "value");
     nr_guard(v_request, nrc_Request_m1, "request");
     nr_guard(v_name, nrc_String, "name");
-    /* line 95 */
-    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_key, a0, "key"); nr_release(a0); }
-    /* line 96 */
-    { Value a0 = nr_retain(v_name); nr_b_appendString(&v_key, a0); nr_release(a0); }
-    { nr_b_toLowerCase(&v_key); }
-    /* line 97 */
-    nr_let_new(&v_found, nrc_Header_m1, "found");
-    /* line 98 */
-    { Value a0 = nr_retain(v_key); Value *pe = &v_found; pe = nr_field_ref(pe, 0); nr_b_appendString(pe, a0); nr_release(a0); }
     /* line 99 */
-    { Value a0 = nr_retain((*recv)); Value *pe = &v_found; pe = nr_field_ref(pe, 1); nr_b_assign(pe, a0); nr_release(a0); }
+    { Value a0 = nr_new_instance(nrc_String); nr_let(&v_key, a0, "key"); nr_release(a0); }
     /* line 100 */
-    { Value a0 = nr_retain(v_request.as.r->f[3]); Value a1 = nr_closure(fn22, 2, 1, v_key); nr_b_find(&v_found, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_name); nr_b_appendString(&v_key, a0); nr_release(a0); }
+    { if (nr_method7.tag == T_BLOCK) nr_method7.as.f.fn(&v_key, NULL, nr_method7.as.f.env); else nr_send(&v_key, 37, 0, NULL); }
     /* line 101 */
+    nr_let_new(&v_found, nrc_Header_m1, "found");
+    /* line 102 */
+    { Value a0 = nr_retain(v_key); Value *pe = &v_found; pe = nr_field_ref(pe, 0); nr_b_appendString(pe, a0); nr_release(a0); }
+    /* line 103 */
+    { Value a0 = nr_retain((*recv)); Value *pe = &v_found; pe = nr_field_ref(pe, 1); nr_b_assign(pe, a0); nr_release(a0); }
+    /* line 104 */
+    { Value a0 = nr_retain(v_request.as.r->f[3]); Value a1 = nr_closure(fn51, 2, 1, v_key); nr_b_find(&v_found, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 105 */
     { Value a0 = nr_retain(v_found.as.r->f[1]); nr_b_assign(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -4362,7 +4942,7 @@ nr_exit: ;
     nr_release(v_found);
 }
 
-static void fn23(Value *recv, Value *args, Env *env) {
+static void fn52(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_code = nr_retain(args[0]);
@@ -4371,15 +4951,15 @@ static void fn23(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Reasons_m1, "table");
     nr_guard(v_code, nrc_Int, "code");
     nr_guard(v_text, nrc_String, "text");
-    /* line 110 */
+    /* line 114 */
     nr_let_new(&v_reason, nrc_Reason_m1, "reason");
-    /* line 111 */
+    /* line 115 */
     { Value *pe = &v_reason; pe = nr_field_ref(pe, 0);
     (*pe) = v_code;
     }
-    /* line 112 */
+    /* line 116 */
     { Value a0 = nr_retain(v_text); Value *pe = &v_reason; pe = nr_field_ref(pe, 1); nr_b_appendString(pe, a0); nr_release(a0); }
-    /* line 113 */
+    /* line 117 */
     { Value a0 = nr_retain(v_reason); nr_b_push(recv, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -4388,7 +4968,7 @@ nr_exit: ;
     nr_release(v_reason);
 }
 
-static void fn24(Value *recv, Value *args, Env *env) {
+static void fn53(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_name = nr_retain(args[0]);
@@ -4397,13 +4977,13 @@ static void fn24(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Response_m1, "response");
     nr_guard(v_name, nrc_String, "name");
     nr_guard(v_value, nrc_String, "value");
-    /* line 134 */
+    /* line 138 */
     nr_let_new(&v_header, nrc_Header_m1, "header");
-    /* line 135 */
+    /* line 139 */
     { Value a0 = nr_retain(v_name); Value *pe = &v_header; pe = nr_field_ref(pe, 0); nr_b_appendString(pe, a0); nr_release(a0); }
-    /* line 136 */
+    /* line 140 */
     { Value a0 = nr_retain(v_value); Value *pe = &v_header; pe = nr_field_ref(pe, 1); nr_b_appendString(pe, a0); nr_release(a0); }
-    /* line 137 */
+    /* line 141 */
     { Value a0 = nr_retain(v_header); Value *pe = recv; pe = nr_field_ref(pe, 2); nr_b_push(pe, a0); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
@@ -4413,7 +4993,7 @@ nr_exit: ;
     nr_release(v_header);
 }
 
-static void fn26(Value *recv, Value *args, Env *env) {
+static void fn55(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_r = nr_retain(args[0]);
@@ -4421,7 +5001,7 @@ static void fn26(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Bool, "answer");
     nr_guard(v_r, nrc_Reason_m1, "r");
     nr_guard(v_status, nrc_Int, "status");
-    /* line 146 */
+    /* line 150 */
     (*recv) = nr_bool(v_r.as.r->f[0].as.i == v_status.as.i);
     goto nr_exit;
 nr_exit: ;
@@ -4429,7 +5009,7 @@ nr_exit: ;
     nr_release(v_r);
 }
 
-static void fn25(Value *recv, Value *args, Env *env) {
+static void fn54(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_connection = nr_retain(args[0]);
@@ -4444,65 +5024,65 @@ static void fn25(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Response_m1, "response");
     nr_guard(v_connection, nrc_Address, "connection");
     nr_guard(v_reasons, nrc_Reasons_m1, "reasons");
-    /* line 141 */
+    /* line 145 */
     v_status = (*recv).as.r->f[0];
-    /* line 142 */
+    /* line 146 */
     v_unset = nr_bool(0);
     v_unset = nr_bool(v_status.as.i == nr_int(0LL).as.i);
-    /* line 143 */
+    /* line 147 */
     if ((v_unset.as.i)) {
-    /* line 143 */
+    /* line 147 */
     v_status = nr_int(200LL);
     }
-    /* line 144 */
-    nr_let_new(&v_reason, nrc_Reason_m1, "reason");
-    /* line 145 */
-    { Value a0 = nr_lit(&nr_lit17); Value *pe = &v_reason; pe = nr_field_ref(pe, 1); nr_b_appendString(pe, a0); nr_release(a0); }
-    /* line 146 */
-    { Value a0 = nr_retain(v_reasons); Value a1 = nr_closure(fn26, 2, 1, v_status); nr_b_find(&v_reason, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 147 */
-    { Value a0 = nr_retain((*recv).as.r->f[1]); nr_let(&v_type, a0, "type"); nr_release(a0); }
     /* line 148 */
+    nr_let_new(&v_reason, nrc_Reason_m1, "reason");
+    /* line 149 */
+    { Value a0 = nr_lit(&nr_lit17); Value *pe = &v_reason; pe = nr_field_ref(pe, 1); nr_b_appendString(pe, a0); nr_release(a0); }
+    /* line 150 */
+    { Value a0 = nr_retain(v_reasons); Value a1 = nr_closure(fn55, 2, 1, v_status); nr_b_find(&v_reason, a0, a1); nr_release(a0); nr_release(a1); }
+    /* line 151 */
+    { Value a0 = nr_retain((*recv).as.r->f[1]); nr_let(&v_type, a0, "type"); nr_release(a0); }
+    /* line 152 */
     v_untyped = nr_bool(0);
     v_untyped = nr_bool(nr_int(v_type.as.t->len).as.i == nr_int(0LL).as.i);
-    /* line 149 */
+    /* line 153 */
     if ((v_untyped.as.i)) {
-    /* line 149 */
+    /* line 153 */
     { Value a0 = nr_lit(&nr_lit18); nr_b_appendString(&v_type, a0); nr_release(a0); }
     }
-    /* line 151 */
+    /* line 155 */
     { Value a0 = nr_new_instance(nrc_String); nr_let(&v_out, a0, "out"); nr_release(a0); }
-    /* line 152 */
+    /* line 156 */
     { Value a0 = nr_lit(&nr_lit19); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_status); nr_b_appendDecimal(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit6); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_reason.as.r->f[1]); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit20); nr_b_appendString(&v_out, a0); nr_release(a0); }
-    /* line 153 */
+    /* line 157 */
     { Value a0 = nr_lit(&nr_lit21); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_type); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit20); nr_b_appendString(&v_out, a0); nr_release(a0); }
-    /* line 154 */
+    /* line 158 */
     { Value src = nr_retain((*recv).as.r->f[2]); long n = nr_source_len(src, "for");
       for (long k = 0; k < n; k++) {
         nr_assign(&v_header, src.as.a->data[k]);
-    /* line 155 */
+    /* line 159 */
     { Value a0 = nr_retain(v_header.as.r->f[0]); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit22); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_retain(v_header.as.r->f[1]); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit20); nr_b_appendString(&v_out, a0); nr_release(a0); }
       }
       nr_release(src); }
-    /* line 157 */
+    /* line 161 */
     { Value a0 = nr_lit(&nr_lit23); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_int((*recv).as.r->f[3].as.t->len); nr_b_appendDecimal(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_lit(&nr_lit20); nr_b_appendString(&v_out, a0); nr_release(a0); }
-    /* line 158 */
+    /* line 162 */
     { Value a0 = nr_lit(&nr_lit24); nr_b_appendString(&v_out, a0); nr_release(a0); }
     { Value a0 = nr_retain((*recv).as.r->f[3]); nr_b_appendString(&v_out, a0); nr_release(a0); }
-    /* line 159 */
+    /* line 163 */
     { Value a0 = nr_retain(v_connection); Value a1 = nr_retain(v_out); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
-    /* line 160 */
+    /* line 164 */
     { Value a0 = nr_retain(v_connection); Value a1 = nr_nil(); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     goto nr_exit;
 nr_exit: ;
@@ -4530,61 +5110,62 @@ static void nr_module1(void) {
     Value v_Response_m1 = nr_nil(); (void)v_Response_m1;
     /* line 14 */
     nrc_Strings_m1 = nr_subclass("Strings", nrc_Array);
+    nr_define(nrc_Strings_m1, 31, nr_method4);
     nr_class_of_elements(nrc_Strings_m1, nrc_String);
     /* line 16 */
     nrc_Header_m1 = nr_subclass("Header", nrc_Record);
-    nr_add_field(nrc_Header_m1, 21, nrc_String);
-    nr_add_field(nrc_Header_m1, 22, nrc_String);
+    nr_add_field(nrc_Header_m1, 64, nrc_String);
+    nr_add_field(nrc_Header_m1, 52, nrc_String);
     /* line 19 */
     nrc_Headers_m1 = nr_subclass("Headers", nrc_Array);
     nr_class_of_elements(nrc_Headers_m1, nrc_Header_m1);
     /* line 21 */
     nrc_Request_m1 = nr_subclass("Request", nrc_Record);
-    nr_add_field(nrc_Request_m1, 23, nrc_String);
+    nr_add_field(nrc_Request_m1, 65, nrc_String);
     nr_add_field(nrc_Request_m1, 6, nrc_String);
-    nr_add_field(nrc_Request_m1, 24, nrc_String);
-    nr_add_field(nrc_Request_m1, 25, nrc_Headers_m1);
-    nr_add_field(nrc_Request_m1, 26, nrc_String);
-    nr_add_field(nrc_Request_m1, 27, nrc_Bool);
+    nr_add_field(nrc_Request_m1, 66, nrc_String);
+    nr_add_field(nrc_Request_m1, 67, nrc_Headers_m1);
+    nr_add_field(nrc_Request_m1, 68, nrc_String);
+    nr_add_field(nrc_Request_m1, 69, nrc_Bool);
     /* line 29 */
-    { Value a0 = nr_closure(fn17, 2, 0); nr_assign(&nr_method1, a0); nr_release(a0); }
-    nr_define(nrc_Request_m1, 28, nr_method1);
-    /* line 94 */
-    { Value a0 = nr_closure(fn21, 3, 0); nr_assign(&nr_method2, a0); nr_release(a0); }
-    nr_define(nrc_String, 48, nr_method2);
-    /* line 104 */
+    { Value a0 = nr_closure(fn47, 2, 0); nr_assign(&nr_method12, a0); nr_release(a0); }
+    nr_define(nrc_Request_m1, 70, nr_method12);
+    /* line 98 */
+    { Value a0 = nr_closure(fn50, 3, 0); nr_assign(&nr_method13, a0); nr_release(a0); }
+    nr_define(nrc_String, 86, nr_method13);
+    /* line 108 */
     nrc_Reason_m1 = nr_subclass("Reason", nrc_Record);
-    nr_add_field(nrc_Reason_m1, 50, nrc_Int);
+    nr_add_field(nrc_Reason_m1, 88, nrc_Int);
     nr_add_field(nrc_Reason_m1, 7, nrc_String);
-    /* line 107 */
+    /* line 111 */
     nrc_Reasons_m1 = nr_subclass("Reasons", nrc_Array);
     nr_class_of_elements(nrc_Reasons_m1, nrc_Reason_m1);
-    /* line 109 */
-    { Value a0 = nr_closure(fn23, 3, 0); nr_assign(&nr_method3, a0); nr_release(a0); }
-    nr_define(nrc_Reasons_m1, 51, nr_method3);
-    /* line 116 */
+    /* line 113 */
+    { Value a0 = nr_closure(fn52, 3, 0); nr_assign(&nr_method14, a0); nr_release(a0); }
+    nr_define(nrc_Reasons_m1, 89, nr_method14);
+    /* line 120 */
     { Value a0 = nr_new_instance(nrc_Reasons_m1); nr_let(&v_reasons, a0, "reasons"); nr_release(a0); }
-    /* line 117 */
-    { Value a0 = nr_int(200LL); Value a1 = nr_lit(&nr_lit9); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(201LL); Value a1 = nr_lit(&nr_lit10); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(204LL); Value a1 = nr_lit(&nr_lit11); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(303LL); Value a1 = nr_lit(&nr_lit12); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(400LL); Value a1 = nr_lit(&nr_lit13); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(404LL); Value a1 = nr_lit(&nr_lit14); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(405LL); Value a1 = nr_lit(&nr_lit15); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    { Value a0 = nr_int(500LL); Value a1 = nr_lit(&nr_lit16); Value args[] = {a0, a1}; if (nr_method3.tag == T_BLOCK) nr_method3.as.f.fn(&v_reasons, args, nr_method3.as.f.env); else nr_send(&v_reasons, 51, 2, args); nr_release(a0); nr_release(a1); }
-    /* line 127 */
+    /* line 121 */
+    { Value a0 = nr_int(200LL); Value a1 = nr_lit(&nr_lit9); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(201LL); Value a1 = nr_lit(&nr_lit10); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(204LL); Value a1 = nr_lit(&nr_lit11); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(303LL); Value a1 = nr_lit(&nr_lit12); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(400LL); Value a1 = nr_lit(&nr_lit13); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(404LL); Value a1 = nr_lit(&nr_lit14); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(405LL); Value a1 = nr_lit(&nr_lit15); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(500LL); Value a1 = nr_lit(&nr_lit16); Value args[] = {a0, a1}; if (nr_method14.tag == T_BLOCK) nr_method14.as.f.fn(&v_reasons, args, nr_method14.as.f.env); else nr_send(&v_reasons, 89, 2, args); nr_release(a0); nr_release(a1); }
+    /* line 131 */
     nrc_Response_m1 = nr_subclass("Response", nrc_Record);
-    nr_add_field(nrc_Response_m1, 54, nrc_Int);
-    nr_add_field(nrc_Response_m1, 55, nrc_String);
-    nr_add_field(nrc_Response_m1, 25, nrc_Headers_m1);
-    nr_add_field(nrc_Response_m1, 26, nrc_String);
-    /* line 133 */
-    { Value a0 = nr_closure(fn24, 3, 0); nr_assign(&nr_method4, a0); nr_release(a0); }
-    nr_define(nrc_Response_m1, 41, nr_method4);
-    /* line 140 */
-    { Value a0 = nr_closure(fn25, 2, 1, v_reasons); nr_assign(&nr_method5, a0); nr_release(a0); }
-    nr_define(nrc_Response_m1, 57, nr_method5);
+    nr_add_field(nrc_Response_m1, 92, nrc_Int);
+    nr_add_field(nrc_Response_m1, 93, nrc_String);
+    nr_add_field(nrc_Response_m1, 67, nrc_Headers_m1);
+    nr_add_field(nrc_Response_m1, 68, nrc_String);
+    /* line 137 */
+    { Value a0 = nr_closure(fn53, 3, 0); nr_assign(&nr_method15, a0); nr_release(a0); }
+    nr_define(nrc_Response_m1, 81, nr_method15);
+    /* line 144 */
+    { Value a0 = nr_closure(fn54, 2, 1, v_reasons); nr_assign(&nr_method16, a0); nr_release(a0); }
+    nr_define(nrc_Response_m1, 95, nr_method16);
     goto nr_exit;
 nr_exit: ;
     nr_assign(&nr_exports1[0], v_Strings_m1);
@@ -4606,7 +5187,7 @@ nr_exit: ;
     nr_release(v_Response_m1);
 }
 
-static void fn27(Value *recv, Value *args, Env *env) {
+static void fn56(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_path = nr_retain(args[0]);
@@ -4635,7 +5216,7 @@ nr_exit: ;
     nr_release(v_reply);
 }
 
-static void fn28(Value *recv, Value *args, Env *env) {
+static void fn57(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_path = nr_retain(args[0]);
@@ -4675,17 +5256,17 @@ static void nr_module2(void) {
     Value v_files = nr_address(NR_FILES_ADDR);
     (void)v_console; (void)v_network; (void)v_files;
     /* line 6 */
-    { Value a0 = nr_closure(fn27, 2, 1, v_files); nr_assign(&nr_method6, a0); nr_release(a0); }
-    nr_define(nrc_String, 69, nr_method6);
+    { Value a0 = nr_closure(fn56, 2, 1, v_files); nr_assign(&nr_method17, a0); nr_release(a0); }
+    nr_define(nrc_String, 107, nr_method17);
     /* line 13 */
-    { Value a0 = nr_closure(fn28, 3, 1, v_files); nr_assign(&nr_method7, a0); nr_release(a0); }
-    nr_define(nrc_Bool, 73, nr_method7);
+    { Value a0 = nr_closure(fn57, 3, 1, v_files); nr_assign(&nr_method18, a0); nr_release(a0); }
+    nr_define(nrc_Bool, 111, nr_method18);
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
 }
 
-static void fn29(Value *recv, Value *args, Env *env) {
+static void fn58(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_message = nr_retain(args[0]);
@@ -4744,7 +5325,7 @@ nr_exit: ;
     nr_release(v_text);
 }
 
-static void fn30(Value *recv, Value *args, Env *env) {
+static void fn59(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_request = nr_retain(args[0]);
@@ -4770,11 +5351,11 @@ static void fn30(Value *recv, Value *args, Env *env) {
     nr_guard((*recv), nrc_Response_m1, "response");
     nr_guard(v_request, nrc_Request_m1, "request");
     nr_guard(v_room, nrc_Address, "room");
-    NrSlot slots[] = {{56, recv}, {47, &v_request}, {85, &v_room}, {34, &v_parts}, {6, &v_path}, {86, &v_root}, {87, &v_page}, {44, &v_found}, {88, &v_saying}, {79, &v_said}, {89, &v_nonEmpty}, {36, &v_reading}, {81, &v_after}, {90, &v_hasQuery}, {91, &v_query}, {92, &v_pair}, {93, &v_isAfter}, {75, &v_messages}, {94, &v_ahead}, {84, &v_i}}; int nslots = 20;
+    NrSlot slots[] = {{94, recv}, {85, &v_request}, {24, &v_room}, {36, &v_parts}, {6, &v_path}, {122, &v_root}, {123, &v_page}, {33, &v_found}, {124, &v_saying}, {117, &v_said}, {125, &v_nonEmpty}, {76, &v_reading}, {119, &v_after}, {126, &v_hasQuery}, {127, &v_query}, {128, &v_pair}, {129, &v_isAfter}, {113, &v_messages}, {130, &v_ahead}, {19, &v_i}}; int nslots = 20;
     /* line 43 */
     { Value a0 = nr_new_instance(nrc_Strings); nr_let(&v_parts, a0, "parts"); nr_release(a0); }
     /* line 44 */
-    { Value a0 = nr_retain(v_request.as.r->f[1]); Value a1 = nr_lit(&nr_lit25); nr_b_split(&v_parts, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_request.as.r->f[1]); Value a1 = nr_lit(&nr_lit25); Value args[] = {a0, a1}; if (nr_method5.tag == T_BLOCK) nr_method5.as.f.fn(&v_parts, args, nr_method5.as.f.env); else nr_send(&v_parts, 31, 2, args); nr_release(a0); nr_release(a1); }
     /* line 45 */
     { Value a0 = nr_retain(nr_get_fast(v_parts, 0LL)); nr_let(&v_path, a0, "path"); nr_release(a0); }
     /* line 46 */
@@ -4785,7 +5366,7 @@ static void fn30(Value *recv, Value *args, Env *env) {
     /* line 48 */
     { Value a0 = nr_new_instance(nrc_String); nr_let(&v_page, a0, "page"); nr_release(a0); }
     /* line 49 */
-    { Value a0 = nr_lit(&nr_lit27); Value args[] = {a0}; if (nr_method6.tag == T_BLOCK) nr_method6.as.f.fn(&v_page, args, nr_method6.as.f.env); else nr_send(&v_page, 69, 1, args); nr_release(a0); }
+    { Value a0 = nr_lit(&nr_lit27); Value args[] = {a0}; if (nr_method17.tag == T_BLOCK) nr_method17.as.f.fn(&v_page, args, nr_method17.as.f.env); else nr_send(&v_page, 107, 1, args); nr_release(a0); }
     /* line 50 */
     v_found = nr_bool(0);
     v_found = nr_bool(nr_int(v_page.as.t->len).as.i > nr_int(0LL).as.i);
@@ -4812,7 +5393,7 @@ static void fn30(Value *recv, Value *args, Env *env) {
     /* line 61 */
     { Value a0 = nr_retain(v_request.as.r->f[4]); nr_let(&v_said, a0, "said"); nr_release(a0); }
     /* line 62 */
-    { nr_b_trim(&v_said); }
+    { if (nr_method9.tag == T_BLOCK) nr_method9.as.f.fn(&v_said, NULL, nr_method9.as.f.env); else nr_send(&v_said, 44, 0, NULL); }
     /* line 63 */
     v_nonEmpty = nr_bool(0);
     v_nonEmpty = nr_bool(nr_int(v_said.as.t->len).as.i > nr_int(0LL).as.i);
@@ -4841,7 +5422,7 @@ static void fn30(Value *recv, Value *args, Env *env) {
     /* line 73 */
     { Value a0 = nr_new_instance(nrc_Strings); nr_let(&v_query, a0, "query"); nr_release(a0); }
     /* line 74 */
-    { Value a0 = nr_retain(nr_get_fast(v_parts, 1LL)); Value a1 = nr_lit(&nr_lit32); nr_b_split(&v_query, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(nr_get_fast(v_parts, 1LL)); Value a1 = nr_lit(&nr_lit32); Value args[] = {a0, a1}; if (nr_method5.tag == T_BLOCK) nr_method5.as.f.fn(&v_query, args, nr_method5.as.f.env); else nr_send(&v_query, 31, 2, args); nr_release(a0); nr_release(a1); }
     /* line 75 */
     v_pair = nr_bool(0);
     v_pair = nr_bool(nr_int(v_query.as.a->len).as.i == nr_int(2LL).as.i);
@@ -4853,7 +5434,7 @@ static void fn30(Value *recv, Value *args, Env *env) {
     /* line 78 */
     if ((v_isAfter.as.i)) {
     /* line 78 */
-    { Value a0 = nr_retain(nr_get_fast(v_query, 1LL)); nr_b_parse(&v_after, a0); nr_release(a0); }
+    { Value a0 = nr_retain(nr_get_fast(v_query, 1LL)); Value args[] = {a0}; if (nr_method10.tag == T_BLOCK) nr_method10.as.f.fn(&v_after, args, nr_method10.as.f.env); else nr_send(&v_after, 49, 1, args); nr_release(a0); }
     }
     }
     }
@@ -4863,25 +5444,25 @@ static void fn30(Value *recv, Value *args, Env *env) {
     nr_receive(&my_addr, &v_messages);
     /* line 84 */
     v_ahead = nr_bool(0);
-    { Value a0 = nr_retain(v_after); Value a1 = nr_path1(slots, nslots, v_messages, path31, nr_nil()); nr_b_gt(&v_ahead, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_after); Value a1 = nr_path1(slots, nslots, v_messages, path60, nr_nil()); nr_b_gt(&v_ahead, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 85 */
     if ((v_ahead.as.i)) {
     /* line 85 */
     v_after = nr_int(0LL);
     }
     /* line 86 */
-    { Value a0 = nr_path1(slots, nslots, v_messages, path32, nr_nil()); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_append(pe, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_messages, path61, nr_nil()); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_append(pe, a0); nr_release(a0); }
     /* line 87 */
     r_newer_from = 0; r_newer_until = 0; r_newer_step = 1;
     r_newer_from = v_after.as.i;
-    r_newer_until = nr_as_int(nr_path1(slots, nslots, v_messages, path33, nr_nil()), "until");
+    r_newer_until = nr_as_int(nr_path1(slots, nslots, v_messages, path62, nr_nil()), "until");
     /* line 88 */
     { int64_t x = r_newer_from, step = r_newer_step; long n = nr_range_len(x, r_newer_until, step);
       for (long k = 0; k < n; k++, x += step) {
         v_i = nr_int(x);
     /* line 88 */
     { Value a0 = nr_lit(&nr_lit34); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
-    { Value a0 = nr_path1(slots, nslots, v_messages, path34, v_i); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_append(pe, a0); nr_release(a0); }
+    { Value a0 = nr_path1(slots, nslots, v_messages, path63, v_i); Value *pe = recv; pe = nr_field_ref(pe, 3); nr_b_append(pe, a0); nr_release(a0); }
       } }
     } else {
     /* line 90 */
@@ -4907,7 +5488,7 @@ nr_exit: ;
     nr_release(v_messages);
 }
 
-static void fn36(Value *recv, Value *args, Env *env) {
+static void fn65(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_start = nr_retain(args[0]);
@@ -4919,13 +5500,13 @@ static void fn36(Value *recv, Value *args, Env *env) {
     /* line 104 */
     nr_let_new(&v_request, nrc_Request_m1, "request");
     /* line 105 */
-    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; if (nr_method1.tag == T_BLOCK) nr_method1.as.f.fn(&v_request, args, nr_method1.as.f.env); else nr_send(&v_request, 28, 1, args); nr_release(a0); }
+    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; if (nr_method12.tag == T_BLOCK) nr_method12.as.f.fn(&v_request, args, nr_method12.as.f.env); else nr_send(&v_request, 70, 1, args); nr_release(a0); }
     /* line 106 */
     nr_let_new(&v_response, nrc_Response_m1, "response");
     /* line 107 */
     if (v_request.as.r->f[5].as.i) {
     /* line 108 */
-    { Value a0 = nr_retain(v_request); Value args[] = {a0}; if (nr_method8.tag == T_BLOCK) nr_method8.as.f.fn(&v_response, args, nr_method8.as.f.env); else nr_send(&v_response, 83, 1, args); nr_release(a0); }
+    { Value a0 = nr_retain(v_request); Value args[] = {a0}; if (nr_method19.tag == T_BLOCK) nr_method19.as.f.fn(&v_response, args, nr_method19.as.f.env); else nr_send(&v_response, 121, 1, args); nr_release(a0); }
     } else {
     /* line 110 */
     { Value *pe = &v_response; pe = nr_field_ref(pe, 0);
@@ -4935,7 +5516,7 @@ static void fn36(Value *recv, Value *args, Env *env) {
     { Value a0 = nr_lit(&nr_lit36); Value *pe = &v_response; pe = nr_field_ref(pe, 3); nr_b_appendString(pe, a0); nr_release(a0); }
     }
     /* line 113 */
-    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; if (nr_method5.tag == T_BLOCK) nr_method5.as.f.fn(&v_response, args, nr_method5.as.f.env); else nr_send(&v_response, 57, 1, args); nr_release(a0); }
+    { Value a0 = nr_retain((*recv)); Value args[] = {a0}; if (nr_method16.tag == T_BLOCK) nr_method16.as.f.fn(&v_response, args, nr_method16.as.f.env); else nr_send(&v_response, 95, 1, args); nr_release(a0); }
     goto nr_exit;
 nr_exit: ;
     nr_frame_exit(my_addr);
@@ -4944,7 +5525,7 @@ nr_exit: ;
     nr_release(v_response);
 }
 
-static void fn35(Value *recv, Value *args, Env *env) {
+static void fn64(Value *recv, Value *args, Env *env) {
     (void)args; (void)env;
     int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */
     Value v_connection = nr_retain(args[0]);
@@ -4966,7 +5547,7 @@ static void fn35(Value *recv, Value *args, Env *env) {
     /* line 102 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_session, a0, "session"); nr_release(a0); }
     /* line 103 */
-    { Value a0 = nr_retain(v_client); Value a1 = nr_closure(fn36, 3, 0); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_retain(v_client); Value a1 = nr_closure(fn65, 3, 0); nr_b_actor(&v_session, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 115 */
     { Value a0 = nr_retain(v_session); Value a1 = nr_int(0LL); nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }
     }
@@ -4995,25 +5576,26 @@ static void nr_main(void) {
     /* line 12 */
     /* line 14 */
     nrc_Strings = nr_subclass("Strings", nrc_Array);
+    nr_define(nrc_Strings, 31, nr_method5);
     nr_class_of_elements(nrc_Strings, nrc_String);
     /* line 15 */
     nrc_Addresses = nr_subclass("Addresses", nrc_Array);
     nr_class_of_elements(nrc_Addresses, nrc_Address);
     /* line 17 */
     nrc_Room = nr_subclass("Room", nrc_Record);
-    nr_add_field(nrc_Room, 75, nrc_Strings);
-    nr_add_field(nrc_Room, 76, nrc_Addresses);
+    nr_add_field(nrc_Room, 113, nrc_Strings);
+    nr_add_field(nrc_Room, 114, nrc_Addresses);
     /* line 23 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_room, a0, "room"); nr_release(a0); }
     /* line 24 */
-    { Value a0 = nr_new_instance(nrc_Room); Value a1 = nr_closure(fn29, 3, 0); nr_b_actor(&v_room, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_new_instance(nrc_Room); Value a1 = nr_closure(fn58, 3, 0); nr_b_actor(&v_room, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 42 */
-    { Value a0 = nr_closure(fn30, 2, 1, v_room); nr_assign(&nr_method8, a0); nr_release(a0); }
-    nr_define(nrc_Response_m1, 83, nr_method8);
+    { Value a0 = nr_closure(fn59, 2, 1, v_room); nr_assign(&nr_method19, a0); nr_release(a0); }
+    nr_define(nrc_Response_m1, 121, nr_method19);
     /* line 96 */
     { Value a0 = nr_new_instance(nrc_Address); nr_let(&v_server, a0, "server"); nr_release(a0); }
     /* line 97 */
-    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn35, 3, 0); nr_b_actor(&v_server, a0, a1); nr_release(a0); nr_release(a1); }
+    { Value a0 = nr_int(0LL); Value a1 = nr_closure(fn64, 3, 0); nr_b_actor(&v_server, a0, a1); nr_release(a0); nr_release(a1); }
     /* line 119 */
     nr_let_new(&v_listen, nrc_Listen, "listen");
     /* line 120 */

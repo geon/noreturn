@@ -19,12 +19,13 @@ See README.md and docs/spec.md for the language. In short:
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this frame
     console network files                      the addresses of the terminal, network and files
-    parts split line " "                       Strings: split indexOf slice toLowerCase trim parse
+    parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,
+                                               methods in the prelude
     import "./lib/geometry" Point as Vec       ./ and ../: relative to this file
     import "math"                              a library: from -I dirs, NORETURN_PATH, std/
 
 prelude.noreturn is compiled ahead of every program: the format blocks of
-the built-in classes.
+the built-in classes, and the String methods.
 
 Compilation: each block with parameters becomes a C function (a frame). A body
 is compiled in place, and control flow becomes the matching C statement.
@@ -62,13 +63,7 @@ BUILTINS = {
     # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
     #   let r Range from 2 until 10 by 2     2, 4, 6, 8
     "from": 1, "until": 1, "by": 1,
-    # Reading Strings. Positions count bytes.
-    "split": 2,        # parts split text separator: push the pieces between separators
-    "indexOf": 2,      # position indexOf text needle: where needle first is; unchanged if nowhere
-    "slice": 3,        # part slice text from until: the bytes from up to, not including, until
-    "toLowerCase": 0,  # text toLowerCase: ASCII letters
-    "trim": 0,         # text trim: drop whitespace from both ends
-    "parse": 1,        # n parse text: the Int (or Float) text spells; unchanged if none
+    "readFloat": 1,  # x readFloat text: the Float text spells; unchanged if none. Float parse uses it
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.

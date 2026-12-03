@@ -1,0 +1,41 @@
+# headers.noreturn: a String benchmark of our own, shaped like std/http's
+# header reading.
+#
+# Builds a text of 100000 lines like "  Content-Length: 42  \r\n", then five
+# times splits it into lines and reads each as a header: the name before the
+# colon, lowercased and trimmed, and the Int after it. Prints the sum of the
+# Ints and the names' lengths.
+
+let Strings Array of String
+let text String
+let ks Range until 100000
+for k ks [ text append "  Content-Length: " append k append "  \r\n" ]
+let total 0
+let rounds Range until 5
+for r rounds [
+    let lines Strings
+    lines split text "\n"
+    for line lines [
+        let colon -1
+        colon indexOf line ":"
+        let has Bool > colon 0
+        if has [
+            let name String
+            name slice line 0 colon
+            name toLowerCase
+            name trim
+            let start colon
+            start + 1
+            let value String
+            value slice line start line.length
+            value trim
+            let n 0
+            n parse value
+            total + n
+            total + name.length
+        ]
+    ]
+]
+let out String
+out append total
+send console out

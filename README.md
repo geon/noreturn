@@ -168,11 +168,15 @@ A `String` is a sequence of bytes, not of characters: a literal holds its UTF-8 
 ```
 parts split line " "              # push the pieces between separators
 colon indexOf header ":"          # where it first is; unchanged if nowhere, so start at -1
+at indexOfFrom header ":" 5       # the same, at or after 5
 name slice header 0 colon         # the bytes from 0 up to, not including, colon
 name toLowerCase                  # ASCII letters
 value trim                        # drop spaces, tabs and line ends from both ends
 size parse value                  # the Int (or Float) value spells; unchanged if it isn't one
+space isSpace text.0              # a space, a tab, a carriage return or a newline
 ```
+
+These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is unboxed before it is passed (`let text String` then `text := line`). `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` calls `readFloat`, a primitive like `appendFloat`: reading a Float exactly needs C.
 
 A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A path can't change a Byte in place: write `text put 0 72`, not `text.0 := 72`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
 
@@ -328,4 +332,4 @@ python3 noreturnc.py program.noreturn -I my-libraries --run
 benchmarks/run.py
 ```
 
-`benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times.
+`benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), and Headers, a String benchmark shaped like reading HTTP headers, each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times.

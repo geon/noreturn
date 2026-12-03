@@ -31,8 +31,10 @@ Request define readFrom [ request connection Address |
     receive first
     let gotLine Bool is first String
     if gotLine [
+        let text String
+        text := first
         let parts Strings
-        parts split first " "
+        parts split text " "
         let wellFormed Bool == parts.length 3
         if wellFormed [
             request.method := parts.0
@@ -52,15 +54,17 @@ Request define readFrom [ request connection Address |
         ifElse gotLine [
             let blank Bool == line.length 0
             ifElse blank [ reading := false ] [
+                let text String
+                text := line
                 let colon -1
-                colon indexOf line ":"
+                colon indexOf text ":"
                 let hasColon Bool > colon 0
                 if hasColon [
                     let header Header
-                    header.name slice line 0 colon
+                    header.name slice text 0 colon
                     header.name toLowerCase
                     let start colon + 1
-                    header.value slice line start line.length
+                    header.value slice text start text.length
                     header.value trim
                     request.headers push header
                 ]

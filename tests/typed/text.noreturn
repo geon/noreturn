@@ -1,0 +1,76 @@
+# text.noreturn: the prelude's String methods, written over Array of Byte:
+# split, indexOf, slice, toLowerCase, trim and parse, at their edges. Each
+# gives what the built-ins they replace gave.
+
+let Strings Array of String
+let line String
+
+let parts Strings
+parts split "a,b,,c," ","
+parts split "" ","
+parts split "one::two" "::"
+parts split "none" ";"
+line append parts
+send console line
+
+let found -1
+found indexOf "hello" "l"
+line := ""
+line append found
+found := -1
+found indexOf "hello" "lo"
+line append " " append found
+found := -1
+found indexOf "hello" "x"
+line append " " append found
+found := -1
+found indexOf "hello" ""
+line append " " append found
+found := -1
+found indexOf "hi" "high"
+line append " " append found
+send console line
+
+let part String
+part slice "hello world" 6 11
+let whole "Hello"
+whole slice whole 1 4
+let empty String
+empty slice "abc" 2 2
+line := ""
+line append part append "|" append whole append "|" append empty append "|"
+send console line
+
+let mixed "MiXeD 123 ÅÄ"
+mixed toLowerCase
+let padded "\t  padded \r\n"
+padded trim
+let blank "   "
+blank trim
+let tight "x"
+tight trim
+line := ""
+line append mixed append "|" append padded append "|" append blank append "|" append tight append "|"
+send console line
+
+let texts Strings
+texts push "123" push "-45" push "" push "-" push "+5" push " 5" push "12a" push "007"
+texts push "9223372036854775807" push "9223372036854775808"
+texts push "-9223372036854775808" push "-9223372036854775809"
+line := ""
+for t texts [
+    let n 99
+    n parse t
+    line append n append " "
+]
+send console line
+
+let floats Strings
+floats push "2.5" push "1e3" push "x" push "+1" push "-0.125" push ""
+line := ""
+for t floats [
+    let x 0.5
+    x parse t
+    line append x append " "
+]
+send console line

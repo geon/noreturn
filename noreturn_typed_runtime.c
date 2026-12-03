@@ -186,6 +186,20 @@ NR_FN void nr_str_append_bool(NrString **s, uint8_t b) {
     if (b) nr_str_append(s, "true", 4); else nr_str_append(s, "false", 5);
 }
 
+/* `x readFloat text`: x becomes the Float text spells, the whole of it.
+ * Unchanged if text isn't one. */
+NR_FN void nr_read_float(double *x, NrString *t) {
+    char buf[64];
+    long n = NrString_len(t);
+    if (n == 0 || n >= (long)sizeof buf) return;
+    memcpy(buf, t->data, (size_t)n);
+    buf[n] = 0;
+    if (buf[0] == ' ' || buf[0] == '\t' || buf[0] == '\r' || buf[0] == '\n' || buf[0] == '+') return;
+    char *end;
+    double v = strtod(buf, &end);
+    if (*end == 0) *x = v;
+}
+
 /* A literal: made where it is first used and held there forever, so every copy
  * shares it and a change copies it. "" is the empty array. */
 #define NR_LIT(text, n) ({ static NrString *nr_lit; if (!nr_lit) nr_str_append(&nr_lit, text, n); nr_lit; })

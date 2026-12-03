@@ -453,31 +453,6 @@ class Checker:
                 raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
         return t
 
-    def check_string_msg(self, name, t, args, line):
-        def text(a, what):
-            if a != OBJECT and a != "String":
-                raise CompileError(line, f"{name}: {what} must be a String, got {name_of(a)}")
-        if name == "split":
-            if not self.classes.is_array(t) or not self.fits(self.classes.element(t), "String"):
-                raise CompileError(line, f"split: the receiver must be an array of Strings, got {name_of(t)}")
-            text(args[0], "the text")
-            text(args[1], "the separator")
-        elif name == "indexOf":
-            self.expect("Int", t, line, "indexOf receiver")
-            text(args[0], "the text")
-            text(args[1], "what to find")
-        elif name == "slice":
-            self.expect("String", t, line, "slice receiver")
-            text(args[0], "the text")
-            self.expect("Int", args[1], line, "slice start")
-            self.expect("Int", args[2], line, "slice end")
-        elif name in ("toLowerCase", "trim"):
-            self.expect("String", t, line, f"{name} receiver")
-        else:  # parse
-            if t not in ("Int", "Float", OBJECT):
-                raise CompileError(line, f"parse: the receiver must be an Int or a Float, got {name_of(t)}")
-            text(args[0], "the text")
-
     # -- blocks with parameters
 
     def check_function(self, fn, param_types, line, what):
@@ -625,8 +600,9 @@ class Checker:
             if elem is None:
                 raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
             self.check_function(args[0], [elem], line, "each")
-        elif name in ("split", "indexOf", "slice", "toLowerCase", "trim", "parse"):
-            self.check_string_msg(name, t, args, line)
+        elif name == "readFloat":
+            self.expect("Float", t, line, "readFloat receiver")
+            self.expect("String", args[0], line, "readFloat")
         elif name in ("from", "until", "by"):
             if not (t == OBJECT or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")

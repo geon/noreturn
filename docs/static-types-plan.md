@@ -176,21 +176,28 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
-- Stage 4's first two slices are done: formats, and String as `Array of
-  Byte`. Twelve examples run on the typed back end: the six benchmarks,
+- Stage 4's first three slices are done: formats, String as `Array of
+  Byte`, and the String operations as prelude methods. Twelve examples run on the typed back end: the six benchmarks,
   `floats`, `math`, `pipelines`, `format`, `generics` and `quicksort`. The
   rest need Object or actors (`modules` too: its library's actor appends the
   message it receives).
 - `tests/typed/` holds the typed back end's own tests: copy on write, records,
-  nested arrays, Floats, modules, blocks, formats and Strings. `run_tests.sh` runs each on both
+  nested arrays, Floats, modules, blocks, formats, Strings and the String
+  methods (`text`, whose expected output came from the old built-ins). `run_tests.sh` runs each on both
   back ends against one `.expected`. Add one there for any case no example
   reaches; drop it once an example covers the same ground.
 - The typed back end decides `append` when compiling: a class's last
   `format`. The old one uses the format set when `append` runs, so a program
   that appends before replacing a format prints differently on the two. No
   example does; decide whether the language says so when the old back end goes.
-- Next: stage 4's third slice, the String operations in the library. It
-  changes the language: ask the user first. Otherwise slice 4, Object.
+- `headers` (examples, benchmarks) is a String benchmark of our own, shaped
+  like `std/http`'s header reading: C 61 ms, old back end 19x, typed 3.3x.
+  Most of the typed time is malloc and free, and `slice` growing its result a
+  byte at a time: a bulk copy, or reserving room first, would cut it. A run
+  at 1.3x turned out to be a literal bug (each `NR_LIT` expansion is a buffer
+  of its own, so holding a literal argument around a message freed one still
+  in use); a literal argument is now taken into a temporary once.
+- Next: stage 4's fourth slice, Object.
 
 ## Stage 4
 
@@ -215,9 +222,16 @@ Slices, in order:
    `NrString`, an array of `uint8_t`; a literal is a buffer made where it is
    first used and held there forever, so literals work anywhere a String does.
    That is what `quicksort` was waiting for.
-3. **String operations in the library**: `split`, `indexOf`, `slice`,
-   `toLowerCase`, `trim` and `parse` written in noreturn over `Array of Byte`,
-   no longer built in, on both back ends. A language change: ask first.
+3. **String operations in the library** (done). `split`, `indexOf`, `slice`,
+   `toLowerCase`, `trim` and Int's `parse` are methods in the prelude, written
+   in noreturn over `Array of Byte`, on both back ends, with `indexOfFrom` and
+   `isSpace` beside them. Float's `parse` calls `readFloat`, a primitive like
+   `appendFloat`, since reading a Float exactly needs `strtod`. What changed
+   for programs: a String received as an Object is unboxed before it is
+   passed (`std/http` does); an empty separator gives the whole text as one
+   piece instead of an error; a slice outside the text fails with the path
+   error. The typed back end now marks every method `NR_FN`: the prelude's
+   are checked, so compiled, in every program, and C drops the unused ones.
 4. **Object**: boxes, `is`, unboxing with `:=`, dispatch at run time.
    `records`; stage 5's actor messages need it too.
 

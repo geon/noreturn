@@ -1157,106 +1157,21 @@ static void nr_expect_string(Value v, const char *name, const char **data, long 
     if (!nr_string_bytes(v, data, len)) nr_fail("%s: expected a String, got %s", name, nr_type_name(v));
 }
 
-/* Where needle first occurs in text at or after from, or -1. */
-static long nr_string_find(const char *text, long n, const char *needle, long m, long from) {
-    for (long k = from; k + m <= n; k++)
-        if (m == 0 || memcmp(text + k, needle, (size_t)m) == 0) return k;
-    return -1;
-}
-
-/* `parts split text separator`: push the pieces of text between separators. */
-static void nr_b_split(Value *self, Value text, Value sep) {
-    nr_expect(self, T_ARRAY, "split", "receiver");
-    const char *t, *p;
-    long n, m;
-    nr_expect_string(text, "split", &t, &n);
-    nr_expect_string(sep, "split", &p, &m);
-    if (m == 0) nr_fail("split: the separator is empty");
-    long start = 0;
-    for (;;) {
-        long at = nr_string_find(t, n, p, m, start), end = at < 0 ? n : at;
-        Value part = nr_new_string();
-        if (end > start) nr_str_append(&part, t + start, (size_t)(end - start));
-        nr_b_push(self, part);
-        nr_release(part);
-        if (at < 0) break;
-        start = at + m;
-    }
-}
-
-/* `position indexOf text needle`: where needle first occurs. Unchanged if it doesn't. */
-static void nr_b_indexOf(Value *self, Value text, Value needle) {
-    nr_expect(self, T_INT, "indexOf", "receiver");
-    const char *t, *p;
-    long n, m;
-    nr_expect_string(text, "indexOf", &t, &n);
-    nr_expect_string(needle, "indexOf", &p, &m);
-    long at = nr_string_find(t, n, p, m, 0);
-    if (at >= 0) self->as.i = at;
-}
-
-/* `part slice text from until`: part becomes the bytes from up to, not including, until. */
-static void nr_b_slice(Value *self, Value text, Value from, Value until) {
-    nr_expect(self, T_STRING, "slice", "receiver");
-    nr_expect(&from, T_INT, "slice", "start");
-    nr_expect(&until, T_INT, "slice", "end");
+/* `x readFloat text`: x becomes the Float text spells, the whole of it.
+ * Unchanged if text isn't one. The prelude's Float parse. */
+static void nr_b_readFloat(Value *self, Value text) {
+    nr_expect(self, T_FLOAT, "readFloat", "receiver");
     const char *t;
     long n;
-    nr_expect_string(text, "slice", &t, &n);
-    if (from.as.i < 0 || from.as.i > until.as.i || until.as.i > n)
-        nr_fail("slice: %lld until %lld is outside 0 until %ld", (long long)from.as.i, (long long)until.as.i, n);
-    Value part = nr_new_string();
-    if (until.as.i > from.as.i) nr_str_append(&part, t + from.as.i, (size_t)(until.as.i - from.as.i));
-    nr_assign(self, part);
-    nr_release(part);
-}
-
-/* `text toLowerCase`: ASCII letters only; other bytes stay. */
-static void nr_b_toLowerCase(Value *self) {
-    nr_expect(self, T_STRING, "toLowerCase", "receiver");
-    nr_str_unique(self);
-    Str *t = self->as.t;
-    for (long k = 0; k < t->len; k++)
-        if (t->data[k] >= 'A' && t->data[k] <= 'Z') t->data[k] += 'a' - 'A';
-}
-
-static int nr_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
-
-/* `text trim`: drop spaces, tabs, carriage returns and newlines from both ends. */
-static void nr_b_trim(Value *self) {
-    nr_expect(self, T_STRING, "trim", "receiver");
-    Str *t = self->as.t;
-    long start = 0, end = t->len;
-    while (start < end && nr_space(t->data[start])) start++;
-    while (end > start && nr_space(t->data[end - 1])) end--;
-    if (start == 0 && end == t->len) return;
-    nr_str_unique(self);
-    t = self->as.t;
-    memmove(t->data, t->data + start, (size_t)(end - start));
-    t->len = end - start;
-}
-
-/* `n parse text`: n becomes the number text spells, the whole of it. Unchanged if
- * text isn't one: an Int receiver reads an Int, a Float receiver a Float. */
-static void nr_b_parse(Value *self, Value text) {
-    const char *t;
-    long n;
-    nr_expect_string(text, "parse", &t, &n);
+    nr_expect_string(text, "readFloat", &t, &n);
     char buf[64];
     if (n == 0 || n >= (long)sizeof buf) return;
     memcpy(buf, t, (size_t)n);
     buf[n] = 0;
+    if (buf[0] == ' ' || buf[0] == '\t' || buf[0] == '\r' || buf[0] == '\n' || buf[0] == '+') return;
     char *end;
-    errno = 0;
-    if (self->tag == T_INT) {
-        long long v = strtoll(buf, &end, 10);
-        if (*end == 0 && errno == 0 && !nr_space(buf[0]) && buf[0] != '+') self->as.i = v;
-    } else if (self->tag == T_FLOAT) {
-        double v = strtod(buf, &end);
-        if (*end == 0 && !nr_space(buf[0]) && buf[0] != '+') self->as.d = v;
-    } else {
-        nr_fail("parse: the receiver must be an Int or a Float, got %s", nr_type_name(*self));
-    }
+    double v = strtod(buf, &end);
+    if (*end == 0) self->as.d = v;
 }
 
 /* ---- mailboxes ----

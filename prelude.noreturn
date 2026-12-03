@@ -36,3 +36,160 @@ Array format [ text items |
     ]
     text appendString "]"
 ]
+
+# ---- Strings: text over Array of Byte. Positions count bytes. ----
+
+# `position indexOfFrom text needle start`: where needle first occurs in text,
+# at or after start. Unchanged if it doesn't.
+Int define indexOfFrom [ position text String needle String start Int |
+    let at start
+    loop [
+        let room at
+        room + needle.length
+        let fits Bool <= room text.length
+        unless fits [ stop ]
+        let same true
+        let k 0
+        loop [
+            let more Bool < k needle.length
+            unless more [ stop ]
+            let i at
+            i + k
+            same == text.i needle.k
+            unless same [ stop ]
+            k + 1
+        ]
+        if same [ position := at; stop ]
+        at + 1
+    ]
+]
+
+# `position indexOf text needle`: where needle first occurs. Unchanged if it doesn't.
+Int define indexOf [ position text String needle String |
+    position indexOfFrom text needle 0
+]
+
+# `part slice text from until`: part becomes the bytes from up to, not including, until.
+String define slice [ part text String from Int until Int |
+    part := String
+    let k from
+    loop [
+        let more Bool < k until
+        unless more [ stop ]
+        part push text.k
+        k + 1
+    ]
+]
+
+# `parts split text separator`: push the pieces of text between separators.
+# With an empty separator, the whole text is one piece.
+Array define split [ parts text String separator String |
+    let start 0
+    loop [
+        let at -1
+        let found Bool > separator.length 0
+        if found [ at indexOfFrom text separator start ]
+        found >= at 0
+        let end text.length
+        if found [ end := at ]
+        let piece String
+        piece slice text start end
+        parts push piece
+        unless found [ stop ]
+        start := at
+        start + separator.length
+    ]
+]
+
+# `text toLowerCase`: ASCII letters only; other bytes stay.
+String define toLowerCase [ text |
+    text map [ b |
+        let upper Bool >= b 65
+        let letter Bool <= b 90
+        upper && letter
+        if upper [ b + 32 ]
+    ]
+]
+
+# `answer isSpace byte`: whether byte is a space, a tab, a carriage return or a newline.
+Bool define isSpace [ answer byte Int |
+    answer == byte 32
+    let other Bool == byte 9
+    answer || other
+    other == byte 13
+    answer || other
+    other == byte 10
+    answer || other
+]
+
+# `text trim`: drop spaces, tabs, carriage returns and newlines from both ends.
+String define trim [ text |
+    let start 0
+    let end text.length
+    loop [
+        let more Bool < start end
+        unless more [ stop ]
+        let space Bool isSpace text.start
+        unless space [ stop ]
+        start + 1
+    ]
+    loop [
+        let more Bool < start end
+        unless more [ stop ]
+        let last end
+        last - 1
+        let space Bool isSpace text.last
+        unless space [ stop ]
+        end - 1
+    ]
+    let same Bool == start 0
+    let full Bool == end text.length
+    same && full
+    unless same [
+        let whole text
+        text slice whole start end
+    ]
+]
+
+# `n parse text`: n becomes the Int text spells, the whole of it: digits, after
+# an optional -. Unchanged if text isn't one, or the number doesn't fit an Int.
+Int define parse [ n text String |
+    let k 0
+    let negative Bool > text.length 0
+    if negative [ negative == text.0 45 ]
+    if negative [ k := 1 ]
+    let ok Bool < k text.length
+    # The number read so far, negated: an Int has room for one more below 0 than above.
+    let value 0
+    loop [
+        let more Bool < k text.length
+        unless more [ stop ]
+        let digit text.k
+        digit - 48
+        let wrong Bool < digit 0
+        let high Bool > digit 9
+        wrong || high
+        let edge Bool == value -922337203685477580
+        let big Bool > digit 8
+        edge && big
+        let over Bool < value -922337203685477580
+        over || edge
+        wrong || over
+        if wrong [ ok := false; stop ]
+        value * 10
+        value - digit
+        k + 1
+    ]
+    let positive negative
+    positive !
+    let tooBig Bool < value -9223372036854775807
+    tooBig && positive
+    if tooBig [ ok := false ]
+    positive && ok
+    if positive [ value * -1 ]
+    if ok [ n := value ]
+]
+
+# `x parse text`: x becomes the Float text spells, the whole of it. Unchanged if
+# text isn't one.
+Float define parse [ x text String | x readFloat text ]

@@ -459,7 +459,8 @@ class Frame:
                 out.append((self.make_block(a, m, depth), "Block"))
                 continue
             c, t = self.expr(a)
-            constant = a.kind in ("int", "float", "str") or (a.kind == "name" and (a.val in ("true", "false")
+            # A literal is taken once too: each NR_LIT is a buffer of its own.
+            constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
                                                                              or a.val[0].isupper()))
             if not constant and c != "NULL":
                 # Taken now: the message may replace the variable it came from.
@@ -542,6 +543,8 @@ class Frame:
             self.emit(f"{x} = {x} {name} {a[0]};", depth)
         elif name in FLOAT_OPS:
             self.emit(f"{x} = {FLOAT_OPS[name]}({x});", depth)
+        elif name == "readFloat":
+            self.emit(f"nr_read_float({p}, {a[0]});", depth)
         elif name == "fromInt":
             self.emit(f"{x} = (double){a[0]};", depth)
         elif name == "fromFloat":
@@ -778,7 +781,8 @@ class Frame:
                         ps.append(f"const {self.em.ctype(t, 0)} *pv_{name}")
                     else:
                         ps.append(f"{self.em.ctype(t, 0)} v_{name}")
-            proto = f"static void {self.fn}({', '.join(ps)})"
+            # Unused is no warning: the prelude's methods are in every program.
+            proto = f"NR_FN void {self.fn}({', '.join(ps)})"
         out = [proto + " {"]
         for p in self.owned_params:
             t = self.vtype(p, 0)

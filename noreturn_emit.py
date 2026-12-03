@@ -461,7 +461,7 @@ class Emitter:
     def finish_objects(self):
         """Fill in the dispatch cases, until no new class meets Object, then the
         functions of the boxes themselves."""
-        self.site("append")  # the console writes any message
+        self.site("append")  # std/console writes any message
         progress = True
         while progress:
             progress = False
@@ -603,8 +603,6 @@ class Frame:
     def vtype(self, name, line):
         t = self.scope.vars.get(name)
         if t is None:
-            if name == "console":
-                return "Address"
             t = self.scope.lookup(name)
             if t is None:
                 raise CompileError(line, f"'{name}' is used before its let")
@@ -615,8 +613,6 @@ class Frame:
     def var(self, name, line):
         """The C lvalue of a variable, and its class."""
         t = self.vtype(name, line)
-        if name == "console" and t == "Address":
-            return "NR_CONSOLE_ADDR", t
         if name == self.receiver:
             return "(*self)", t
         if name in self.record_params and name not in self.owned_params:
@@ -1244,20 +1240,6 @@ class Frame:
             self.emit("break;", depth)
         elif m.name == "for":
             self.gen_for(m, depth)
-        elif m.name == "send" and a[0].kind == "name" and a[0].val == "console":
-            # Written straight away, by the message's class's format.
-            if a[1].kind == "str":
-                text = a[1].val
-                self.emit(f"nr_console_print_text({c_string(text)}, {len(text.encode('utf-8'))});", depth)
-                return
-            c, t = self.expr(a[1])
-            if t == "String":
-                self.emit(f"nr_console_print({c});", depth)
-                return
-            text = self.temp()
-            self.emit(f"{{ NrString *{text} = NULL;", depth)
-            self.gen_append(f"&{text}", (c, t), m, depth + 1)
-            self.emit(f"nr_console_print({text}); NrString_release({text}); }}", depth + 1)
         elif m.name == "send":  # the message is an Object
             self.uses_mailbox = True
             to, tt = self.expr(a[0])

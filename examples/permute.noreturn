@@ -4,6 +4,8 @@
 # 8660 per run. The count and the elements live in one record, the receiver,
 # so the recursion changes them through paths: p.count, p.v.
 
+import "console" console
+
 let Ints Array of Int
 let Permuter Record
     field count Int

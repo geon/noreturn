@@ -7,6 +7,7 @@
 # conversation as straight-line code, waiting for that client's lines, and
 # ends with it.
 
+import "console" console
 import "network" Listen Listener network
 
 let AddressArray Array of Address

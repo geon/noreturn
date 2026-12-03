@@ -4,6 +4,8 @@
 # that there are 669. Like the original harness, each run allocates and
 # fills a fresh array of flags.
 
+import "console" console
+
 let BoolArray Array of Bool
 
 # Count the primes up to size. flags.n says whether n + 1 may still be prime.

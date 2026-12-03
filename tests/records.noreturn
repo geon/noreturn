@@ -1,6 +1,8 @@
 # records.noreturn: records holding arrays and records. Copies share arrays
 # until changed; a record passed to its own method; a Range field.
 
+import "console" console
+
 let Ints Array of Int
 let Bag Record
     field items Ints

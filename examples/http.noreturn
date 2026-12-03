@@ -8,6 +8,7 @@
 #     GET  /messages?after=N    the messages after the first N, as soon as there
 #                               are any: the first line is how many there are now
 
+import "console" console
 import "http" Request Response
 import "files"
 import "network" Listen Listener network

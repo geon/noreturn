@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,22 +2647,18 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
 NR_ARRAY(nr_A_BoolArray, uint8_t)
-enum { NR_CLS_Nil };
+enum { NR_CLS_Nil, NR_CLS_String };
 
+static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2689,8 +2682,11 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_size);
 static void nr_module0(void);
+static void nr_module1(void);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3185,30 +3181,30 @@ NR_FN void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_siz
     int64_t v_first = 0; (void)v_first;
     NrRange v_multiples = ((NrRange){0, 0, 1}); (void)v_multiples;
     int64_t v_multiple = 0; (void)v_multiple;
-    /* line 11 */
+    /* line 13 */
     v_end = v_size;
     v_end += 1LL;
-    /* line 12 */
+    /* line 14 */
     v_candidates = ((NrRange){0, 0, 1});
     v_candidates.from = 2LL;
     int64_t t1 = v_end;
     v_candidates.until = t1;
-    /* line 13 */
+    /* line 15 */
     { NrRange t2 = v_candidates; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
         for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
             v_number = t4;
-            /* line 14 */
+            /* line 16 */
             v_index = v_number;
             v_index -= 1LL;
-            /* line 15 */
+            /* line 17 */
             if ((nr_A_BoolArray_at(v_flags, v_index))) {
-                /* line 16 */
+                /* line 18 */
                 (*self) += 1LL;
-                /* line 17 */
+                /* line 19 */
                 v_first = v_number;
                 int64_t t5 = v_number;
                 v_first += t5;
-                /* line 18 */
+                /* line 20 */
                 v_multiples = ((NrRange){0, 0, 1});
                 int64_t t6 = v_first;
                 v_multiples.from = t6;
@@ -3216,14 +3212,14 @@ NR_FN void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_siz
                 v_multiples.until = t7;
                 int64_t t8 = v_number;
                 v_multiples.step = t8;
-                /* line 19 */
+                /* line 21 */
                 { NrRange t9 = v_multiples; long t10 = nr_range_len(t9); int64_t t11 = t9.from;
                     for (long kt9 = 0; kt9 < t10; kt9++, t11 += t9.step) {
                         v_multiple = t11;
-                        /* line 20 */
+                        /* line 22 */
                         v_index = v_multiple;
                         v_index -= 1LL;
-                        /* line 21 */
+                        /* line 23 */
                         { uint8_t *t12 = nr_A_BoolArray_ref(&v_flags, v_index);
                             (*t12) = 0;
                         }
@@ -3236,7 +3232,20 @@ NR_FN void nr_m_Int_sieve(int64_t *self, nr_A_BoolArray * v_flags, int64_t v_siz
 static void nr_module0(void) {
 }
 
+static void nr_module1(void) {
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
 static void nr_main(void) {
+    int64_t my_addr = -1;
+    int64_t v_console = -1; (void)v_console;
     int64_t v_iterations = 0; (void)v_iterations;
     NrRange v_runs = ((NrRange){0, 0, 1}); (void)v_runs;
     NrRange v_all = ((NrRange){0, 0, 1}); (void)v_all;
@@ -3247,57 +3256,61 @@ static void nr_main(void) {
     int64_t v_count = 0; (void)v_count;
     uint8_t v_wrong = 0; (void)v_wrong;
     NrString * v_line = NULL; (void)v_line;
-    /* line 27 */
+    v_console = nr_x1_console;
+    /* line 29 */
     v_iterations = 3000LL;
-    /* line 28 */
+    /* line 30 */
     v_runs = ((NrRange){0, 0, 1});
     int64_t t1 = v_iterations;
     v_runs.until = t1;
-    /* line 29 */
+    /* line 31 */
     v_all = ((NrRange){0, 0, 1});
     v_all.until = 5000LL;
-    /* line 30 */
+    /* line 32 */
     v_allCorrect = 1;
-    /* line 31 */
+    /* line 33 */
     { NrRange t2 = v_runs; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
         for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
             v_run = t4;
-            /* line 32 */
+            /* line 34 */
             nr_A_BoolArray_assign(&v_flags, NULL);
-            /* line 33 */
+            /* line 35 */
             { NrRange t5 = v_all; long t6 = nr_range_len(t5); int64_t t7 = t5.from;
                 for (long kt5 = 0; kt5 < t6; kt5++, t7 += t5.step) {
                     v_i = t7;
-                    /* line 33 */
+                    /* line 35 */
                     nr_A_BoolArray_push(&v_flags, 1);
                 } }
-            /* line 34 */
+            /* line 36 */
             v_count = 0LL;
-            /* line 35 */
+            /* line 37 */
             nr_A_BoolArray * t8 = v_flags;
             nr_m_Int_sieve(&v_count, t8, 5000LL);
-            /* line 36 */
+            /* line 38 */
             v_wrong = 0;
             int64_t t9 = v_count;
             v_wrong = t9 != 669LL;
-            /* line 37 */
+            /* line 39 */
             if ((v_wrong)) {
-                /* line 37 */
+                /* line 39 */
                 v_allCorrect = 0;
             }
         } }
-    /* line 40 */
+    /* line 42 */
     NrString_assign(&v_line, NULL);
-    /* line 41 */
+    /* line 43 */
     nr_str_append(&v_line, "Sieve: ", 7);
     int64_t t10 = v_iterations;
     nr_str_append_int(&v_line, t10);
     nr_str_append(&v_line, " runs, all found 669 primes: ", 29);
     uint8_t t11 = v_allCorrect;
     nr_str_append_bool(&v_line, t11);
-    /* line 46 */
-    nr_console_print(v_line);
+    /* line 48 */
+    NrBox *t12 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t12);
+    nr_Object_release(t12);
     nr_finish();
+    nr_frame_exit(my_addr);
     nr_A_BoolArray_release(v_flags);
     NrString_release(v_line);
 }
@@ -3305,12 +3318,27 @@ static void nr_main(void) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
     }
+}
+
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
+    return b;
+}
+
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
+    case NR_CLS_String: return "String";
     }
     return "Object";
 }
@@ -3318,6 +3346,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3327,6 +3356,7 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
+    case NR_CLS_String: size = sizeof(NrString *); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3334,7 +3364,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }

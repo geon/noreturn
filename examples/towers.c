@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,16 +2647,11 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
@@ -2669,8 +2661,9 @@ typedef struct { nr_A_Piles * f_piles; int64_t f_moves; uint8_t f_valid; } nr_R_
 NR_FN inline void nr_R_Towers_retain(nr_R_Towers v) { nr_A_Piles_retain(v.f_piles); }
 NR_FN inline void nr_R_Towers_release(nr_R_Towers v) { nr_A_Piles_release(v.f_piles); }
 NR_FN inline void nr_R_Towers_assign(nr_R_Towers *p, nr_R_Towers v) { nr_R_Towers_retain(v); nr_R_Towers_release(*p); *p = v; }
-enum { NR_CLS_Nil };
+enum { NR_CLS_Nil, NR_CLS_String };
 
+static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2695,8 +2688,11 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Towers_moveTopDisk(nr_R_Towers *self, int64_t v_from, int64_t v_to);
 NR_FN void nr_m_Towers_moveDisks(nr_R_Towers *self, int64_t v_disks, int64_t v_from, int64_t v_to);
 static void nr_module0(void);
+static void nr_module1(void);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3188,43 +3184,43 @@ NR_FN void nr_m_Towers_moveTopDisk(nr_R_Towers *self, int64_t v_from, int64_t v_
     int64_t v_below = 0; (void)v_below;
     uint8_t v_occupied = 0; (void)v_occupied;
     uint8_t v_tooBig = 0; (void)v_tooBig;
-    /* line 15 */
+    /* line 17 */
     v_top = nr_A_Pile_len(nr_A_Piles_at((*self).f_piles, v_from));
     v_top -= 1LL;
-    /* line 16 */
+    /* line 18 */
     v_disk = nr_A_Pile_at(nr_A_Piles_at((*self).f_piles, v_from), v_top);
-    /* line 17 */
+    /* line 19 */
     { nr_A_Pile * *t1 = nr_A_Piles_ref(&(self)->f_piles, v_from);
         nr_A_Pile_pop(t1, "Pile");
     }
-    /* line 18 */
+    /* line 20 */
     v_below = nr_A_Pile_len(nr_A_Piles_at((*self).f_piles, v_to));
     v_below -= 1LL;
-    /* line 19 */
+    /* line 21 */
     v_occupied = 0;
     int64_t t2 = v_below;
     v_occupied = t2 >= 0LL;
-    /* line 20 */
+    /* line 22 */
     if ((v_occupied)) {
-        /* line 21 */
+        /* line 23 */
         v_tooBig = 0;
         int64_t t3 = v_disk;
         int64_t t4 = nr_A_Pile_at(nr_A_Piles_at((*self).f_piles, v_to), v_below);
         v_tooBig = t3 >= t4;
-        /* line 22 */
+        /* line 24 */
         if ((v_tooBig)) {
-            /* line 22 */
+            /* line 24 */
             { uint8_t *t5 = &(self)->f_valid;
                 (*t5) = 0;
             }
         }
     }
-    /* line 24 */
+    /* line 26 */
     int64_t t6 = v_disk;
     { nr_A_Pile * *t7 = nr_A_Piles_ref(&(self)->f_piles, v_to);
         nr_A_Pile_push(t7, t6);
     }
-    /* line 25 */
+    /* line 27 */
     { int64_t *t8 = &(self)->f_moves;
         (*t8) += 1LL;
     }
@@ -3234,37 +3230,37 @@ NR_FN void nr_m_Towers_moveDisks(nr_R_Towers *self, int64_t v_disks, int64_t v_f
     uint8_t v_single = 0; (void)v_single;
     int64_t v_other = 0; (void)v_other;
     int64_t v_fewer = 0; (void)v_fewer;
-    /* line 29 */
+    /* line 31 */
     v_single = 0;
     int64_t t1 = v_disks;
     v_single = t1 == 1LL;
-    /* line 30 */
+    /* line 32 */
     if (v_single) {
-        /* line 30 */
+        /* line 32 */
         int64_t t2 = v_from;
         int64_t t3 = v_to;
         nr_m_Towers_moveTopDisk(self, t2, t3);
     } else {
-        /* line 31 */
+        /* line 33 */
         v_other = 3LL;
-        /* line 32 */
+        /* line 34 */
         int64_t t4 = v_from;
         v_other -= t4;
         int64_t t5 = v_to;
         v_other -= t5;
-        /* line 33 */
+        /* line 35 */
         v_fewer = v_disks;
         v_fewer -= 1LL;
-        /* line 34 */
+        /* line 36 */
         int64_t t6 = v_fewer;
         int64_t t7 = v_from;
         int64_t t8 = v_other;
         nr_m_Towers_moveDisks(self, t6, t7, t8);
-        /* line 35 */
+        /* line 37 */
         int64_t t9 = v_from;
         int64_t t10 = v_to;
         nr_m_Towers_moveTopDisk(self, t9, t10);
-        /* line 36 */
+        /* line 38 */
         int64_t t11 = v_fewer;
         int64_t t12 = v_other;
         int64_t t13 = v_to;
@@ -3275,7 +3271,20 @@ NR_FN void nr_m_Towers_moveDisks(nr_R_Towers *self, int64_t v_disks, int64_t v_f
 static void nr_module0(void) {
 }
 
+static void nr_module1(void) {
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
 static void nr_main(void) {
+    int64_t my_addr = -1;
+    int64_t v_console = -1; (void)v_console;
     int64_t v_iterations = 0; (void)v_iterations;
     NrRange v_runs = ((NrRange){0, 0, 1}); (void)v_runs;
     NrRange v_disks = ((NrRange){0, 0, 1}); (void)v_disks;
@@ -3285,30 +3294,31 @@ static void nr_main(void) {
     int64_t v_disk = 0; (void)v_disk;
     uint8_t v_wrong = 0; (void)v_wrong;
     NrString * v_line = NULL; (void)v_line;
-    /* line 40 */
+    v_console = nr_x1_console;
+    /* line 42 */
     v_iterations = 300LL;
-    /* line 41 */
+    /* line 43 */
     v_runs = ((NrRange){0, 0, 1});
     int64_t t1 = v_iterations;
     v_runs.until = t1;
-    /* line 42 */
+    /* line 44 */
     v_disks = ((NrRange){0, 0, 1});
     v_disks.from = 13LL;
     v_disks.until = -1LL;
     v_disks.step = -1LL;
-    /* line 43 */
+    /* line 45 */
     v_allCorrect = 1;
-    /* line 44 */
+    /* line 46 */
     { NrRange t2 = v_runs; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
         for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
             v_run = t4;
-            /* line 45 */
+            /* line 47 */
             nr_R_Towers_assign(&v_t, ((nr_R_Towers){NULL, 0, 0}));
-            /* line 46 */
+            /* line 48 */
             { uint8_t *t5 = &(&v_t)->f_valid;
                 (*t5) = 1;
             }
-            /* line 47 */
+            /* line 49 */
             { nr_A_Piles * *t6 = &(&v_t)->f_piles;
                 nr_A_Piles_push(t6, NULL);
             }
@@ -3318,45 +3328,48 @@ static void nr_main(void) {
             { nr_A_Piles * *t8 = &(&v_t)->f_piles;
                 nr_A_Piles_push(t8, NULL);
             }
-            /* line 48 */
+            /* line 50 */
             { NrRange t9 = v_disks; long t10 = nr_range_len(t9); int64_t t11 = t9.from;
                 for (long kt9 = 0; kt9 < t10; kt9++, t11 += t9.step) {
                     v_disk = t11;
-                    /* line 48 */
+                    /* line 50 */
                     int64_t t12 = v_disk;
                     { nr_A_Pile * *t13 = nr_A_Piles_ref(&(&v_t)->f_piles, 0LL);
                         nr_A_Pile_push(t13, t12);
                     }
                 } }
-            /* line 49 */
+            /* line 51 */
             nr_m_Towers_moveDisks(&v_t, 13LL, 0LL, 1LL);
-            /* line 50 */
+            /* line 52 */
             v_wrong = 0;
             int64_t t14 = v_t.f_moves;
             v_wrong = t14 != 8191LL;
-            /* line 51 */
+            /* line 53 */
             if ((v_wrong)) {
-                /* line 51 */
+                /* line 53 */
                 v_allCorrect = 0;
             }
-            /* line 52 */
+            /* line 54 */
             if (!(v_t.f_valid)) {
-                /* line 52 */
+                /* line 54 */
                 v_allCorrect = 0;
             }
         } }
-    /* line 55 */
+    /* line 57 */
     NrString_assign(&v_line, NULL);
-    /* line 56 */
+    /* line 58 */
     nr_str_append(&v_line, "Towers: ", 8);
     int64_t t15 = v_iterations;
     nr_str_append_int(&v_line, t15);
     nr_str_append(&v_line, " runs, all made 8191 valid moves: ", 34);
     uint8_t t16 = v_allCorrect;
     nr_str_append_bool(&v_line, t16);
-    /* line 57 */
-    nr_console_print(v_line);
+    /* line 59 */
+    NrBox *t17 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t17);
+    nr_Object_release(t17);
     nr_finish();
+    nr_frame_exit(my_addr);
     nr_R_Towers_release(v_t);
     NrString_release(v_line);
 }
@@ -3364,12 +3377,27 @@ static void nr_main(void) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
     }
+}
+
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
+    return b;
+}
+
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
+    case NR_CLS_String: return "String";
     }
     return "Object";
 }
@@ -3377,6 +3405,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3386,6 +3415,7 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
+    case NR_CLS_String: size = sizeof(NrString *); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3393,7 +3423,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }

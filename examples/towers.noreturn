@@ -4,6 +4,8 @@
 # The original keeps each pile as a linked list of disks; here a pile is an
 # array used as a stack, inside an array of piles, inside the record.
 
+import "console" console
+
 let Pile Array of Int
 let Piles Array of Pile
 let Towers Record

@@ -1,5 +1,7 @@
 # records.noreturn: classes with fields, made by copying Object.
 
+import "console" console
+
 let Point Record
     field x Int
     field y Int

@@ -4,6 +4,8 @@
 # the program's own format for Int. A class's last format is used everywhere,
 # by appends before it too.
 
+import "console" console
+
 Int format [ text n | text appendString "#" appendDecimal n ]
 
 let Point Record

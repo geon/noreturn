@@ -2,6 +2,8 @@
 # arrays, with the values a block uses copied when it is made. Messages run
 # left to right: t + i * j adds i, then multiplies by j.
 
+import "console" console
+
 let Ints Array of Int
 let Point Record
     field x Int

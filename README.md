@@ -322,9 +322,11 @@ Int define priceOf [ price item String |
 
 When a frame or an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
 
-`console` is the address of an actor that prints every message it gets:
+The `console` library's `console` is the address of an actor that prints every message it gets, as `append` writes it, on a line of its own. It prints as the message is sent, so what was sent before a run-time error comes out ahead of it:
 
 ```
+import "console" console
+
 let line String
 line append "total: " append total
 send console line
@@ -381,7 +383,7 @@ import "./lib/tally" tally
 import "math"
 ```
 
-`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays), `files` (`readFile` and `writeFile`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `console` (the terminal), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays), `files` (`readFile` and `writeFile`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

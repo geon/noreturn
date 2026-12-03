@@ -4,6 +4,7 @@
 # Only the receiver changes. Arguments are immutable copies.
 # console is the address of an actor that prints every message it gets.
 
+import "console" console
 import "quicksort"
 
 let IntArray Array of Int

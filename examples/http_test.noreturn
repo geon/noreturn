@@ -4,6 +4,7 @@
 #     /echo    POST: the request's body, back
 #     /agent   the User-Agent header
 
+import "console" console
 import "http" Request Response
 import "network" Listen Listener network
 

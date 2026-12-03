@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,24 +2647,20 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
 typedef struct { double f_x; double f_y; double f_z; double f_vx; double f_vy; double f_vz; double f_mass; } nr_R_Body;
 NR_ARRAY(nr_A_Bodies, nr_R_Body)
 NR_ARRAY(nr_A_Floats, double)
-enum { NR_CLS_Nil };
+enum { NR_CLS_Nil, NR_CLS_String };
 
+static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2693,8 +2686,11 @@ NR_FN void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, d
 NR_FN void nr_m_Bodies_advance(nr_A_Bodies * *self, double v_dt);
 NR_FN void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies);
 static void nr_module0(void);
+static void nr_module1(void);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3182,27 +3178,27 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
 
 NR_FN void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, double v_vx, double v_vy, double v_vz, double v_mass) {
     double v_solarMass = 0.0; (void)v_solarMass;
-    /* line 20 */
-    v_solarMass = 4.0;
-    /* line 21 */
-    v_solarMass *= 3.141592653589793;
-    v_solarMass *= 3.141592653589793;
     /* line 22 */
+    v_solarMass = 4.0;
+    /* line 23 */
+    v_solarMass *= 3.141592653589793;
+    v_solarMass *= 3.141592653589793;
+    /* line 24 */
     double t1 = v_x;
     { double *t2 = &(self)->f_x;
         (*t2) = t1;
     }
-    /* line 23 */
+    /* line 25 */
     double t3 = v_y;
     { double *t4 = &(self)->f_y;
         (*t4) = t3;
     }
-    /* line 24 */
+    /* line 26 */
     double t5 = v_z;
     { double *t6 = &(self)->f_z;
         (*t6) = t5;
     }
-    /* line 25 */
+    /* line 27 */
     double t7 = v_vx;
     { double *t8 = &(self)->f_vx;
         (*t8) = t7;
@@ -3210,7 +3206,7 @@ NR_FN void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, d
     { double *t9 = &(self)->f_vx;
         (*t9) *= 365.24;
     }
-    /* line 26 */
+    /* line 28 */
     double t10 = v_vy;
     { double *t11 = &(self)->f_vy;
         (*t11) = t10;
@@ -3218,7 +3214,7 @@ NR_FN void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, d
     { double *t12 = &(self)->f_vy;
         (*t12) *= 365.24;
     }
-    /* line 27 */
+    /* line 29 */
     double t13 = v_vz;
     { double *t14 = &(self)->f_vz;
         (*t14) = t13;
@@ -3226,7 +3222,7 @@ NR_FN void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, d
     { double *t15 = &(self)->f_vz;
         (*t15) *= 365.24;
     }
-    /* line 28 */
+    /* line 30 */
     double t16 = v_mass;
     { double *t17 = &(self)->f_mass;
         (*t17) = t16;
@@ -3251,179 +3247,179 @@ NR_FN void nr_m_Bodies_advance(nr_A_Bodies * *self, double v_dt) {
     double v_distance = 0.0; (void)v_distance;
     double v_mag = 0.0; (void)v_mag;
     double v_step = 0.0; (void)v_step;
-    /* line 32 */
+    /* line 34 */
     v_five = ((NrRange){0, 0, 1});
     v_five.until = 5LL;
-    /* line 33 */
+    /* line 35 */
     { NrRange t1 = v_five; long t2 = nr_range_len(t1); int64_t t3 = t1.from;
         for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
             v_i = t3;
-            /* line 34 */
+            /* line 36 */
             v_next = v_i;
             v_next += 1LL;
-            /* line 35 */
+            /* line 37 */
             v_others = ((NrRange){0, 0, 1});
             int64_t t4 = v_next;
             v_others.from = t4;
             v_others.until = 5LL;
-            /* line 36 */
+            /* line 38 */
             { NrRange t5 = v_others; long t6 = nr_range_len(t5); int64_t t7 = t5.from;
                 for (long kt5 = 0; kt5 < t6; kt5++, t7 += t5.step) {
                     v_j = t7;
-                    /* line 37 */
+                    /* line 39 */
                     v_dx = nr_A_Bodies_at((*self), v_i).f_x;
-                    /* line 38 */
+                    /* line 40 */
                     double t8 = nr_A_Bodies_at((*self), v_j).f_x;
                     v_dx -= t8;
-                    /* line 39 */
+                    /* line 41 */
                     v_dy = nr_A_Bodies_at((*self), v_i).f_y;
-                    /* line 40 */
+                    /* line 42 */
                     double t9 = nr_A_Bodies_at((*self), v_j).f_y;
                     v_dy -= t9;
-                    /* line 41 */
+                    /* line 43 */
                     v_dz = nr_A_Bodies_at((*self), v_i).f_z;
-                    /* line 42 */
+                    /* line 44 */
                     double t10 = nr_A_Bodies_at((*self), v_j).f_z;
                     v_dz -= t10;
-                    /* line 43 */
+                    /* line 45 */
                     v_dSquared = v_dx;
-                    /* line 44 */
+                    /* line 46 */
                     double t11 = v_dx;
                     v_dSquared *= t11;
-                    /* line 45 */
+                    /* line 47 */
                     v_t = v_dy;
-                    /* line 46 */
+                    /* line 48 */
                     double t12 = v_dy;
                     v_t *= t12;
-                    /* line 47 */
+                    /* line 49 */
                     double t13 = v_t;
                     v_dSquared += t13;
-                    /* line 48 */
+                    /* line 50 */
                     v_t = v_dz;
-                    /* line 49 */
+                    /* line 51 */
                     double t14 = v_dz;
                     v_t *= t14;
-                    /* line 50 */
+                    /* line 52 */
                     double t15 = v_t;
                     v_dSquared += t15;
-                    /* line 51 */
-                    v_distance = v_dSquared;
-                    /* line 52 */
-                    nr_m_Float_sqrt(&v_distance);
                     /* line 53 */
-                    v_mag = v_dSquared;
+                    v_distance = v_dSquared;
                     /* line 54 */
+                    nr_m_Float_sqrt(&v_distance);
+                    /* line 55 */
+                    v_mag = v_dSquared;
+                    /* line 56 */
                     double t16 = v_distance;
                     v_mag *= t16;
-                    /* line 55 */
+                    /* line 57 */
                     v_step = v_dt;
-                    /* line 56 */
+                    /* line 58 */
                     double t17 = v_mag;
                     v_step /= t17;
-                    /* line 57 */
+                    /* line 59 */
                     v_t = v_dx;
-                    /* line 58 */
+                    /* line 60 */
                     double t18 = nr_A_Bodies_at((*self), v_j).f_mass;
                     v_t *= t18;
                     double t19 = v_step;
                     v_t *= t19;
-                    /* line 59 */
+                    /* line 61 */
                     double t20 = v_t;
                     { double *t21 = &(nr_A_Bodies_ref(self, v_i))->f_vx;
                         (*t21) -= t20;
                     }
-                    /* line 60 */
+                    /* line 62 */
                     v_t = v_dy;
-                    /* line 61 */
+                    /* line 63 */
                     double t22 = nr_A_Bodies_at((*self), v_j).f_mass;
                     v_t *= t22;
                     double t23 = v_step;
                     v_t *= t23;
-                    /* line 62 */
+                    /* line 64 */
                     double t24 = v_t;
                     { double *t25 = &(nr_A_Bodies_ref(self, v_i))->f_vy;
                         (*t25) -= t24;
                     }
-                    /* line 63 */
+                    /* line 65 */
                     v_t = v_dz;
-                    /* line 64 */
+                    /* line 66 */
                     double t26 = nr_A_Bodies_at((*self), v_j).f_mass;
                     v_t *= t26;
                     double t27 = v_step;
                     v_t *= t27;
-                    /* line 65 */
+                    /* line 67 */
                     double t28 = v_t;
                     { double *t29 = &(nr_A_Bodies_ref(self, v_i))->f_vz;
                         (*t29) -= t28;
                     }
-                    /* line 66 */
+                    /* line 68 */
                     v_t = v_dx;
-                    /* line 67 */
+                    /* line 69 */
                     double t30 = nr_A_Bodies_at((*self), v_i).f_mass;
                     v_t *= t30;
                     double t31 = v_step;
                     v_t *= t31;
-                    /* line 68 */
+                    /* line 70 */
                     double t32 = v_t;
                     { double *t33 = &(nr_A_Bodies_ref(self, v_j))->f_vx;
                         (*t33) += t32;
                     }
-                    /* line 69 */
+                    /* line 71 */
                     v_t = v_dy;
-                    /* line 70 */
+                    /* line 72 */
                     double t34 = nr_A_Bodies_at((*self), v_i).f_mass;
                     v_t *= t34;
                     double t35 = v_step;
                     v_t *= t35;
-                    /* line 71 */
+                    /* line 73 */
                     double t36 = v_t;
                     { double *t37 = &(nr_A_Bodies_ref(self, v_j))->f_vy;
                         (*t37) += t36;
                     }
-                    /* line 72 */
+                    /* line 74 */
                     v_t = v_dz;
-                    /* line 73 */
+                    /* line 75 */
                     double t38 = nr_A_Bodies_at((*self), v_i).f_mass;
                     v_t *= t38;
                     double t39 = v_step;
                     v_t *= t39;
-                    /* line 74 */
+                    /* line 76 */
                     double t40 = v_t;
                     { double *t41 = &(nr_A_Bodies_ref(self, v_j))->f_vz;
                         (*t41) += t40;
                     }
                 } }
         } }
-    /* line 77 */
+    /* line 79 */
     { NrRange t42 = v_five; long t43 = nr_range_len(t42); int64_t t44 = t42.from;
         for (long kt42 = 0; kt42 < t43; kt42++, t44 += t42.step) {
             v_i = t44;
-            /* line 78 */
+            /* line 80 */
             v_t = v_dt;
-            /* line 79 */
+            /* line 81 */
             double t45 = nr_A_Bodies_at((*self), v_i).f_vx;
             v_t *= t45;
-            /* line 80 */
+            /* line 82 */
             double t46 = v_t;
             { double *t47 = &(nr_A_Bodies_ref(self, v_i))->f_x;
                 (*t47) += t46;
             }
-            /* line 81 */
+            /* line 83 */
             v_t = v_dt;
-            /* line 82 */
+            /* line 84 */
             double t48 = nr_A_Bodies_at((*self), v_i).f_vy;
             v_t *= t48;
-            /* line 83 */
+            /* line 85 */
             double t49 = v_t;
             { double *t50 = &(nr_A_Bodies_ref(self, v_i))->f_y;
                 (*t50) += t49;
             }
-            /* line 84 */
+            /* line 86 */
             v_t = v_dt;
-            /* line 85 */
+            /* line 87 */
             double t51 = nr_A_Bodies_at((*self), v_i).f_vz;
             v_t *= t51;
-            /* line 86 */
+            /* line 88 */
             double t52 = v_t;
             { double *t53 = &(nr_A_Bodies_ref(self, v_i))->f_z;
                 (*t53) += t52;
@@ -3445,104 +3441,104 @@ NR_FN void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies) {
     double v_dz = 0.0; (void)v_dz;
     double v_distance = 0.0; (void)v_distance;
     double v_p = 0.0; (void)v_p;
-    /* line 94 */
+    /* line 96 */
     v_five = ((NrRange){0, 0, 1});
     v_five.until = 5LL;
-    /* line 95 */
+    /* line 97 */
     { NrRange t1 = v_five; long t2 = nr_range_len(t1); int64_t t3 = t1.from;
         for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
             v_i = t3;
-            /* line 96 */
+            /* line 98 */
             v_v = nr_A_Bodies_at(v_bodies, v_i).f_vx;
-            /* line 97 */
+            /* line 99 */
             double t4 = nr_A_Bodies_at(v_bodies, v_i).f_vx;
             v_v *= t4;
-            /* line 98 */
+            /* line 100 */
             v_t = nr_A_Bodies_at(v_bodies, v_i).f_vy;
-            /* line 99 */
+            /* line 101 */
             double t5 = nr_A_Bodies_at(v_bodies, v_i).f_vy;
             v_t *= t5;
-            /* line 100 */
+            /* line 102 */
             double t6 = v_t;
             v_v += t6;
-            /* line 101 */
+            /* line 103 */
             v_t = nr_A_Bodies_at(v_bodies, v_i).f_vz;
-            /* line 102 */
+            /* line 104 */
             double t7 = nr_A_Bodies_at(v_bodies, v_i).f_vz;
             v_t *= t7;
-            /* line 103 */
+            /* line 105 */
             double t8 = v_t;
             v_v += t8;
-            /* line 104 */
+            /* line 106 */
             v_k = 0.5;
-            /* line 105 */
+            /* line 107 */
             double t9 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
             v_k *= t9;
             double t10 = v_v;
             v_k *= t10;
-            /* line 106 */
+            /* line 108 */
             double t11 = v_k;
             { double *t12 = nr_A_Floats_ref(self, 0LL);
                 (*t12) += t11;
             }
-            /* line 107 */
+            /* line 109 */
             v_next = v_i;
             v_next += 1LL;
-            /* line 108 */
+            /* line 110 */
             v_others = ((NrRange){0, 0, 1});
             int64_t t13 = v_next;
             v_others.from = t13;
             v_others.until = 5LL;
-            /* line 109 */
+            /* line 111 */
             { NrRange t14 = v_others; long t15 = nr_range_len(t14); int64_t t16 = t14.from;
                 for (long kt14 = 0; kt14 < t15; kt14++, t16 += t14.step) {
                     v_j = t16;
-                    /* line 110 */
+                    /* line 112 */
                     v_dx = nr_A_Bodies_at(v_bodies, v_i).f_x;
-                    /* line 111 */
+                    /* line 113 */
                     double t17 = nr_A_Bodies_at(v_bodies, v_j).f_x;
                     v_dx -= t17;
-                    /* line 112 */
+                    /* line 114 */
                     v_dy = nr_A_Bodies_at(v_bodies, v_i).f_y;
-                    /* line 113 */
+                    /* line 115 */
                     double t18 = nr_A_Bodies_at(v_bodies, v_j).f_y;
                     v_dy -= t18;
-                    /* line 114 */
+                    /* line 116 */
                     v_dz = nr_A_Bodies_at(v_bodies, v_i).f_z;
-                    /* line 115 */
+                    /* line 117 */
                     double t19 = nr_A_Bodies_at(v_bodies, v_j).f_z;
                     v_dz -= t19;
-                    /* line 116 */
+                    /* line 118 */
                     v_distance = v_dx;
-                    /* line 117 */
+                    /* line 119 */
                     double t20 = v_dx;
                     v_distance *= t20;
-                    /* line 118 */
+                    /* line 120 */
                     v_t = v_dy;
-                    /* line 119 */
+                    /* line 121 */
                     double t21 = v_dy;
                     v_t *= t21;
-                    /* line 120 */
+                    /* line 122 */
                     double t22 = v_t;
                     v_distance += t22;
-                    /* line 121 */
+                    /* line 123 */
                     v_t = v_dz;
-                    /* line 122 */
+                    /* line 124 */
                     double t23 = v_dz;
                     v_t *= t23;
-                    /* line 123 */
+                    /* line 125 */
                     double t24 = v_t;
                     v_distance += t24;
-                    /* line 124 */
-                    nr_m_Float_sqrt(&v_distance);
-                    /* line 125 */
-                    v_p = nr_A_Bodies_at(v_bodies, v_i).f_mass;
                     /* line 126 */
+                    nr_m_Float_sqrt(&v_distance);
+                    /* line 127 */
+                    v_p = nr_A_Bodies_at(v_bodies, v_i).f_mass;
+                    /* line 128 */
                     double t25 = nr_A_Bodies_at(v_bodies, v_j).f_mass;
                     v_p *= t25;
                     double t26 = v_distance;
                     v_p /= t26;
-                    /* line 127 */
+                    /* line 129 */
                     double t27 = v_p;
                     { double *t28 = nr_A_Floats_ref(self, 0LL);
                         (*t28) -= t27;
@@ -3554,7 +3550,20 @@ NR_FN void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies) {
 static void nr_module0(void) {
 }
 
+static void nr_module1(void) {
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
 static void nr_main(void) {
+    int64_t my_addr = -1;
+    int64_t v_console = -1; (void)v_console;
     nr_A_Bodies * v_bodies = NULL; (void)v_bodies;
     nr_R_Body v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}); (void)v_b;
     double v_solarMass = 0.0; (void)v_solarMass;
@@ -3569,88 +3578,89 @@ static void nr_main(void) {
     int64_t v_step = 0; (void)v_step;
     nr_A_Floats * v_e = NULL; (void)v_e;
     NrString * v_line = NULL; (void)v_line;
-    /* line 132 */
-    nr_A_Bodies_assign(&v_bodies, NULL);
-    /* line 133 */
-    v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    v_console = nr_x1_console;
     /* line 134 */
-    nr_m_Body_init(&v_b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    nr_A_Bodies_assign(&v_bodies, NULL);
     /* line 135 */
+    v_b = ((nr_R_Body){0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    /* line 136 */
+    nr_m_Body_init(&v_b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    /* line 137 */
     nr_R_Body t1 = v_b;
     nr_A_Bodies_push(&v_bodies, t1);
-    /* line 136 */
+    /* line 138 */
     nr_m_Body_init(&v_b, 4.841431442464721, -1.1603200440274284, -0.10362204447112311, 0.001660076642744037, 0.007699011184197404, -6.90460016972063e-05, 0.0009547919384243266);
-    /* line 137 */
+    /* line 139 */
     nr_R_Body t2 = v_b;
     nr_A_Bodies_push(&v_bodies, t2);
-    /* line 138 */
+    /* line 140 */
     nr_m_Body_init(&v_b, 8.34336671824458, 4.124798564124305, -0.4035234171143214, -0.002767425107268624, 0.004998528012349172, 2.3041729757376393e-05, 0.0002858859806661308);
-    /* line 139 */
+    /* line 141 */
     nr_R_Body t3 = v_b;
     nr_A_Bodies_push(&v_bodies, t3);
-    /* line 140 */
+    /* line 142 */
     nr_m_Body_init(&v_b, 12.894369562139131, -15.111151401698631, -0.22330757889265573, 0.002964601375647616, 0.0023784717395948095, -2.9658956854023756e-05, 4.366244043351563e-05);
-    /* line 141 */
+    /* line 143 */
     nr_R_Body t4 = v_b;
     nr_A_Bodies_push(&v_bodies, t4);
-    /* line 142 */
+    /* line 144 */
     nr_m_Body_init(&v_b, 15.379697114850917, -25.919314609987964, 0.17925877295037118, 0.0026806777249038932, 0.001628241700382423, -9.515922545197159e-05, 5.1513890204661145e-05);
-    /* line 143 */
+    /* line 145 */
     nr_R_Body t5 = v_b;
     nr_A_Bodies_push(&v_bodies, t5);
-    /* line 146 */
-    v_solarMass = 4.0;
-    /* line 147 */
-    v_solarMass *= 3.141592653589793;
-    v_solarMass *= 3.141592653589793;
     /* line 148 */
-    v_px = 0.0;
+    v_solarMass = 4.0;
     /* line 149 */
-    v_py = 0.0;
+    v_solarMass *= 3.141592653589793;
+    v_solarMass *= 3.141592653589793;
     /* line 150 */
-    v_pz = 0.0;
+    v_px = 0.0;
     /* line 151 */
+    v_py = 0.0;
+    /* line 152 */
+    v_pz = 0.0;
+    /* line 153 */
     v_five = ((NrRange){0, 0, 1});
     v_five.until = 5LL;
-    /* line 152 */
+    /* line 154 */
     { NrRange t6 = v_five; long t7 = nr_range_len(t6); int64_t t8 = t6.from;
         for (long kt6 = 0; kt6 < t7; kt6++, t8 += t6.step) {
             v_i = t8;
-            /* line 153 */
+            /* line 155 */
             v_t = nr_A_Bodies_at(v_bodies, v_i).f_vx;
-            /* line 154 */
+            /* line 156 */
             double t9 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
             v_t *= t9;
-            /* line 155 */
+            /* line 157 */
             double t10 = v_t;
             v_px += t10;
-            /* line 156 */
+            /* line 158 */
             v_t = nr_A_Bodies_at(v_bodies, v_i).f_vy;
-            /* line 157 */
+            /* line 159 */
             double t11 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
             v_t *= t11;
-            /* line 158 */
+            /* line 160 */
             double t12 = v_t;
             v_py += t12;
-            /* line 159 */
+            /* line 161 */
             v_t = nr_A_Bodies_at(v_bodies, v_i).f_vz;
-            /* line 160 */
+            /* line 162 */
             double t13 = nr_A_Bodies_at(v_bodies, v_i).f_mass;
             v_t *= t13;
-            /* line 161 */
+            /* line 163 */
             double t14 = v_t;
             v_pz += t14;
         } }
-    /* line 163 */
+    /* line 165 */
     double t15 = v_solarMass;
     v_px /= t15;
-    /* line 164 */
+    /* line 166 */
     double t16 = v_solarMass;
     v_py /= t16;
-    /* line 165 */
+    /* line 167 */
     double t17 = v_solarMass;
     v_pz /= t17;
-    /* line 166 */
+    /* line 168 */
     { double *t18 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vx;
         (*t18) = 0.0;
     }
@@ -3658,7 +3668,7 @@ static void nr_main(void) {
     { double *t20 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vx;
         (*t20) -= t19;
     }
-    /* line 167 */
+    /* line 169 */
     { double *t21 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vy;
         (*t21) = 0.0;
     }
@@ -3666,7 +3676,7 @@ static void nr_main(void) {
     { double *t23 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vy;
         (*t23) -= t22;
     }
-    /* line 168 */
+    /* line 170 */
     { double *t24 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vz;
         (*t24) = 0.0;
     }
@@ -3674,40 +3684,43 @@ static void nr_main(void) {
     { double *t26 = &(nr_A_Bodies_ref(&v_bodies, 0LL))->f_vz;
         (*t26) -= t25;
     }
-    /* line 170 */
+    /* line 172 */
     v_steps = 250000LL;
-    /* line 171 */
+    /* line 173 */
     v_allSteps = ((NrRange){0, 0, 1});
     int64_t t27 = v_steps;
     v_allSteps.until = t27;
-    /* line 172 */
+    /* line 174 */
     { NrRange t28 = v_allSteps; long t29 = nr_range_len(t28); int64_t t30 = t28.from;
         for (long kt28 = 0; kt28 < t29; kt28++, t30 += t28.step) {
             v_step = t30;
-            /* line 172 */
+            /* line 174 */
             nr_m_Bodies_advance(&v_bodies, 0.01);
         } }
-    /* line 174 */
-    nr_A_Floats_assign(&v_e, NULL);
-    /* line 175 */
-    nr_A_Floats_push(&v_e, 0.0);
     /* line 176 */
+    nr_A_Floats_assign(&v_e, NULL);
+    /* line 177 */
+    nr_A_Floats_push(&v_e, 0.0);
+    /* line 178 */
     nr_A_Bodies * t31 = v_bodies;
     nr_A_Bodies_retain(t31);
     nr_m_Floats_energy(&v_e, t31);
     nr_A_Bodies_release(t31);
-    /* line 177 */
+    /* line 179 */
     NrString_assign(&v_line, NULL);
-    /* line 178 */
+    /* line 180 */
     nr_str_append(&v_line, "NBody: ", 7);
     int64_t t32 = v_steps;
     nr_str_append_int(&v_line, t32);
     nr_str_append(&v_line, " steps, energy ", 15);
     double t33 = nr_A_Floats_at(v_e, 0LL);
     nr_str_append_float(&v_line, t33);
-    /* line 179 */
-    nr_console_print(v_line);
+    /* line 181 */
+    NrBox *t34 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t34);
+    nr_Object_release(t34);
     nr_finish();
+    nr_frame_exit(my_addr);
     nr_A_Bodies_release(v_bodies);
     nr_A_Floats_release(v_e);
     NrString_release(v_line);
@@ -3716,12 +3729,27 @@ static void nr_main(void) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
     }
+}
+
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
+    return b;
+}
+
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
+    case NR_CLS_String: return "String";
     }
     return "Object";
 }
@@ -3729,6 +3757,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3738,6 +3767,7 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
+    case NR_CLS_String: size = sizeof(NrString *); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3745,7 +3775,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }

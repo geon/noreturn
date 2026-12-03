@@ -1,5 +1,6 @@
 # math.noreturn: the math library's abs, neg, min and max.
 
+import "console" console
 import "math"
 
 let a -7

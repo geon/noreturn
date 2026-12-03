@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,22 +2647,19 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
 typedef struct { int64_t state; } nr_env3;
-enum { NR_CLS_Nil, NR_CLS_Int };
+enum { NR_CLS_Nil, NR_CLS_String, NR_CLS_Int };
 
+static int64_t nr_c_nr_m_Int_report_console;
+static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2690,11 +2684,14 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Int_report(int64_t *self);
 NR_FN void nr_m_Int_fetchTotal(int64_t *self, int64_t v_from);
 static void nr_module0(void);
+static void nr_module1(void);
 NR_FN void nr_block2(int64_t *self);
 static void nr_run4(void *env);
 static void nr_drop5(void *env);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 NR_FN NrBox *nr_box_Int(int64_t v);
 NR_FN int64_t nr_unbox_Int(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
@@ -3183,31 +3180,35 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
 }
 
 NR_FN void nr_m_Int_report(int64_t *self) {
+    int64_t my_addr = -1;
     NrString * v_line = NULL; (void)v_line;
-    /* line 28 */
+    /* line 30 */
     NrString_assign(&v_line, NULL);
-    /* line 29 */
+    /* line 31 */
     nr_str_append(&v_line, "reported ", 9);
     int64_t t1 = (*self);
     nr_str_append_int(&v_line, t1);
-    /* line 32 */
-    nr_console_print(v_line);
+    /* line 34 */
+    NrBox *t2 = nr_box_String(v_line);
+    nr_send(&my_addr, nr_c_nr_m_Int_report_console, t2);
+    nr_Object_release(t2);
+    nr_frame_exit(my_addr);
     NrString_release(v_line);
 }
 
 NR_FN void nr_m_Int_fetchTotal(int64_t *self, int64_t v_from) {
     int64_t my_addr = -1;
     NrBox * v_reply = NULL; (void)v_reply;
-    /* line 40 */
+    /* line 42 */
     NrBox *t1 = nr_box_Int(0LL);
     nr_send(&my_addr, v_from, t1);
     nr_Object_release(t1);
-    /* line 41 */
+    /* line 43 */
     { int64_t t3; NrBox *t2 = nr_receive(&my_addr, &t3);
         (void)t3;
         nr_Object_assign(&v_reply, t2);
         nr_Object_release(t2); }
-    /* line 42 */
+    /* line 44 */
     NrBox * t4 = v_reply;
     int64_t t5 = nr_unbox_Int(t4, ":=: this is Int, cannot hold %s");
     (*self) = t5;
@@ -3218,31 +3219,42 @@ NR_FN void nr_m_Int_fetchTotal(int64_t *self, int64_t v_from) {
 static void nr_module0(void) {
 }
 
+static void nr_module1(void) {
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
 NR_FN void nr_block2(int64_t *self) {
     int64_t my_addr = nr_actor_address();
     NrBox * v_amount = NULL; (void)v_amount;
     int64_t v_sender = -1; (void)v_sender;
     uint8_t v_asking = 0; (void)v_asking;
-    /* line 6 */
+    /* line 8 */
     for (;;) {
-        /* line 7 */
+        /* line 9 */
         { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
             v_sender = t2;
             nr_Object_assign(&v_amount, t1);
             nr_Object_release(t1); }
-        /* line 8 */
+        /* line 10 */
         v_asking = 0;
         NrBox * t3 = v_amount;
         int64_t t4 = nr_unbox_Int(t3, "'==': cannot compare %s with Int");
         v_asking = (t4 == 0LL);
-        /* line 9 */
+        /* line 11 */
         if (v_asking) {
-            /* line 10 */
+            /* line 12 */
             NrBox *t5 = nr_box_Int((*self));
             nr_send(&my_addr, v_sender, t5);
             nr_Object_release(t5);
         } else {
-            /* line 11 */
+            /* line 13 */
             NrBox * t6 = v_amount;
             int64_t t7 = nr_unbox_Int(t6, "+: argument must be Int, got %s");
             (*self) += t7;
@@ -3263,60 +3275,67 @@ static void nr_drop5(void *env) {
 
 static void nr_main(void) {
     int64_t my_addr = -1;
+    int64_t v_console = -1; (void)v_console;
     int64_t v_counter = -1; (void)v_counter;
     NrBox * v_total = NULL; (void)v_total;
     NrString * v_line = NULL; (void)v_line;
     int64_t v_answer = 0; (void)v_answer;
     int64_t v_fetched = 0; (void)v_fetched;
-    /* line 5 */
+    v_console = nr_x1_console;
+    /* line 7 */
     v_counter = -1;
     { nr_env3 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
     nr_run(&v_counter, t1, nr_run4, nr_drop5); }
-    /* line 15 */
+    /* line 17 */
     NrBox *t2 = nr_box_Int(5LL);
     nr_send(&my_addr, v_counter, t2);
     nr_Object_release(t2);
-    /* line 16 */
+    /* line 18 */
     NrBox *t3 = nr_box_Int(7LL);
     nr_send(&my_addr, v_counter, t3);
     nr_Object_release(t3);
-    /* line 17 */
+    /* line 19 */
     NrBox *t4 = nr_box_Int(0LL);
     nr_send(&my_addr, v_counter, t4);
     nr_Object_release(t4);
-    /* line 18 */
+    /* line 20 */
     { int64_t t6; NrBox *t5 = nr_receive(&my_addr, &t6);
         (void)t6;
         nr_Object_assign(&v_total, t5);
         nr_Object_release(t5); }
-    /* line 20 */
+    /* line 22 */
     NrString_assign(&v_line, NULL);
-    /* line 21 */
+    /* line 23 */
     nr_str_append(&v_line, "total: ", 7);
     NrBox * t7 = v_total;
     nr_Object_retain(t7);
     nr_append_Object(&v_line, t7);
     nr_Object_release(t7);
-    /* line 24 */
-    nr_console_print(v_line);
-    /* line 34 */
+    /* line 26 */
+    NrBox *t8 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t8);
+    nr_Object_release(t8);
+    nr_c_nr_m_Int_report_console = v_console;
+    /* line 36 */
     v_answer = 42LL;
-    /* line 35 */
+    /* line 37 */
     nr_m_Int_report(&v_answer);
-    /* line 44 */
+    /* line 46 */
     v_fetched = 0LL;
-    /* line 45 */
-    int64_t t8 = v_counter;
-    nr_m_Int_fetchTotal(&v_fetched, t8);
     /* line 47 */
+    int64_t t9 = v_counter;
+    nr_m_Int_fetchTotal(&v_fetched, t9);
+    /* line 49 */
     NrString_assign(&v_line, NULL);
-    /* line 48 */
+    /* line 50 */
     nr_str_append(&v_line, "fetched ", 8);
-    int64_t t9 = v_fetched;
-    nr_str_append_int(&v_line, t9);
-    /* line 51 */
-    nr_console_print(v_line);
+    int64_t t10 = v_fetched;
+    nr_str_append_int(&v_line, t10);
+    /* line 53 */
+    NrBox *t11 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t11);
+    nr_Object_release(t11);
     nr_finish();
     nr_frame_exit(my_addr);
     nr_Object_release(v_total);
@@ -3326,10 +3345,24 @@ static void nr_main(void) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
     case NR_CLS_Int: {
         nr_str_append_int(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     }
+}
+
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
+    return b;
+}
+
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
 }
 
 NR_FN NrBox *nr_box_Int(int64_t v) {
@@ -3346,6 +3379,7 @@ NR_FN int64_t nr_unbox_Int(NrBox *b, const char *fmt) {
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
+    case NR_CLS_String: return "String";
     case NR_CLS_Int: return "Int";
     }
     return "Object";
@@ -3354,6 +3388,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3363,6 +3398,7 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
+    case NR_CLS_String: size = sizeof(NrString *); break;
     case NR_CLS_Int: size = sizeof(int64_t); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
@@ -3371,7 +3407,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }

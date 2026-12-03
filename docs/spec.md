@@ -189,8 +189,8 @@ the actor's mailbox; an actor that serves many messages loops around
 `receive`. Messages are Objects. The actor ends when the block returns: the
 messages still queued for it are dropped, and its address reaches nothing
 from then on. A frame that takes a message lets the others have a turn
-first. The one built-in address is `console`; the network is a library of
-actors.
+first. No address is built in: the console and the network are libraries
+(`import "console" console`).
 
 `let Room Address of M` makes an address class that takes only M: `send`
 to one checks the message fits M, and run's block receives M (a new

@@ -4,6 +4,8 @@
 # backtracking. Each run solves it 10 times. A board is a record of which
 # rows and diagonals are still free.
 
+import "console" console
+
 let Bools Array of Bool
 let Ints Array of Int
 let Board Record

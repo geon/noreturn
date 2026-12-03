@@ -317,9 +317,7 @@ class Checker:
         self.classes = Classes(self.program, closed)
         self.scopes = []
         for _ in modules:
-            scope = Scope()
-            scope.vars.update(console="Address")
-            self.scopes.append(scope)
+            self.scopes.append(Scope())
         self.main = self.scopes[-1]
         # A method or format block sees the top level of the module that defines it.
         self.block_module = {}

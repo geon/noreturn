@@ -6,6 +6,8 @@
 # time. append and == see the class it holds. Ends with an Object holding a
 # class the closed Object doesn't take.
 
+import "console" console
+
 let Shape Object of Int String Nil
 let Other Object of Nil String Int      # the same class as Shape
 let Wide Object of Shape Float          # Float Int Nil String

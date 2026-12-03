@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,22 +2647,18 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
 NR_ARRAY(nr_A_IntArray, int64_t)
-enum { NR_CLS_Nil };
+enum { NR_CLS_Nil, NR_CLS_String };
 
+static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2691,10 +2684,13 @@ NR_FN void nr_m_IntArray_quicksort(nr_A_IntArray * *self, int64_t v_first, int64
 NR_FN void nr_f_IntArray(NrString * *self, nr_A_IntArray * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
+static void nr_module2(void);
 NR_FN void nr_block2(uint8_t *self, int64_t v_n, int64_t v_limit);
 NR_FN void nr_block3(uint8_t *self, int64_t v_position, nr_A_IntArray * v_random);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3297,10 +3293,21 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
+static void nr_module2(void) {
 }
 
 NR_FN void nr_block2(uint8_t *self, int64_t v_n, int64_t v_limit) {
-    /* line 32 */
+    /* line 33 */
     int64_t t1 = v_n;
     int64_t t2 = v_limit;
     (*self) = t1 < t2;
@@ -3308,16 +3315,18 @@ NR_FN void nr_block2(uint8_t *self, int64_t v_n, int64_t v_limit) {
 
 NR_FN void nr_block3(uint8_t *self, int64_t v_position, nr_A_IntArray * v_random) {
     int64_t v_previous = 0; (void)v_previous;
-    /* line 71 */
+    /* line 72 */
     v_previous = v_position;
     v_previous -= 1LL;
-    /* line 72 */
+    /* line 73 */
     int64_t t1 = nr_A_IntArray_at(v_random, v_previous);
     int64_t t2 = nr_A_IntArray_at(v_random, v_position);
     (*self) = t1 > t2;
 }
 
 static void nr_main(void) {
+    int64_t my_addr = -1;
+    int64_t v_console = -1; (void)v_console;
     nr_A_IntArray * v_numbers = NULL; (void)v_numbers;
     nr_A_IntArray * v_original = NULL; (void)v_original;
     int64_t v_last = 0; (void)v_last;
@@ -3336,9 +3345,10 @@ static void nr_main(void) {
     uint8_t v_unsorted = 0; (void)v_unsorted;
     int64_t v_lowest = 0; (void)v_lowest;
     int64_t v_highest = 0; (void)v_highest;
-    /* line 13 */
-    nr_A_IntArray_assign(&v_numbers, NULL);
+    v_console = nr_x1_console;
     /* line 14 */
+    nr_A_IntArray_assign(&v_numbers, NULL);
+    /* line 15 */
     nr_A_IntArray_push(&v_numbers, 33LL);
     nr_A_IntArray_push(&v_numbers, 7LL);
     nr_A_IntArray_push(&v_numbers, 21LL);
@@ -3349,19 +3359,19 @@ static void nr_main(void) {
     nr_A_IntArray_push(&v_numbers, 7LL);
     nr_A_IntArray_push(&v_numbers, 42LL);
     nr_A_IntArray_push(&v_numbers, 1LL);
-    /* line 26 */
-    nr_A_IntArray_assign(&v_original, v_numbers);
     /* line 27 */
+    nr_A_IntArray_assign(&v_original, v_numbers);
+    /* line 28 */
     v_last = nr_A_IntArray_len(v_numbers);
     v_last -= 1LL;
-    /* line 28 */
+    /* line 29 */
     int64_t t1 = v_last;
     nr_m_IntArray_quicksort(&v_numbers, 0LL, t1);
-    /* line 30 */
-    v_limit = 10LL;
     /* line 31 */
-    nr_A_IntArray_assign(&v_small, v_numbers);
+    v_limit = 10LL;
     /* line 32 */
+    nr_A_IntArray_assign(&v_small, v_numbers);
+    /* line 33 */
     int64_t t2 = v_limit;
     { nr_A_IntArray * t3 = v_small; nr_A_IntArray_retain(t3);
         nr_A_IntArray * t7 = NULL;
@@ -3373,120 +3383,131 @@ static void nr_main(void) {
         nr_A_IntArray_assign(&v_small, t7); nr_A_IntArray_release(t7);
         nr_A_IntArray_release(t3);
     }
-    /* line 34 */
-    NrString_assign(&v_line, NULL);
     /* line 35 */
+    NrString_assign(&v_line, NULL);
+    /* line 36 */
     nr_str_append(&v_line, "before:   ", 10);
     nr_A_IntArray * t9 = v_original;
     nr_A_IntArray_retain(t9);
     nr_f_IntArray(&v_line, t9);
     nr_A_IntArray_release(t9);
-    /* line 38 */
-    nr_console_print(v_line);
-    /* line 40 */
-    NrString_assign(&v_line, NULL);
+    /* line 39 */
+    NrBox *t10 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t10);
+    nr_Object_release(t10);
     /* line 41 */
-    nr_str_append(&v_line, "after:    ", 10);
-    nr_A_IntArray * t10 = v_numbers;
-    nr_A_IntArray_retain(t10);
-    nr_f_IntArray(&v_line, t10);
-    nr_A_IntArray_release(t10);
-    /* line 44 */
-    nr_console_print(v_line);
-    /* line 46 */
     NrString_assign(&v_line, NULL);
-    /* line 47 */
-    nr_str_append(&v_line, "below 10: ", 10);
-    nr_A_IntArray * t11 = v_small;
+    /* line 42 */
+    nr_str_append(&v_line, "after:    ", 10);
+    nr_A_IntArray * t11 = v_numbers;
     nr_A_IntArray_retain(t11);
     nr_f_IntArray(&v_line, t11);
     nr_A_IntArray_release(t11);
-    /* line 50 */
-    nr_console_print(v_line);
-    /* line 55 */
-    v_seed = 12345LL;
+    /* line 45 */
+    NrBox *t12 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t12);
+    nr_Object_release(t12);
+    /* line 47 */
+    NrString_assign(&v_line, NULL);
+    /* line 48 */
+    nr_str_append(&v_line, "below 10: ", 10);
+    nr_A_IntArray * t13 = v_small;
+    nr_A_IntArray_retain(t13);
+    nr_f_IntArray(&v_line, t13);
+    nr_A_IntArray_release(t13);
+    /* line 51 */
+    NrBox *t14 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t14);
+    nr_Object_release(t14);
     /* line 56 */
-    nr_A_IntArray_assign(&v_random, NULL);
+    v_seed = 12345LL;
     /* line 57 */
+    nr_A_IntArray_assign(&v_random, NULL);
+    /* line 58 */
     v_count = ((NrRange){0, 0, 1});
     v_count.until = 2000LL;
-    /* line 58 */
-    { NrRange t12 = v_count; long t13 = nr_range_len(t12); int64_t t14 = t12.from;
-        for (long kt12 = 0; kt12 < t13; kt12++, t14 += t12.step) {
-            v_k = t14;
-            /* line 59 */
+    /* line 59 */
+    { NrRange t15 = v_count; long t16 = nr_range_len(t15); int64_t t17 = t15.from;
+        for (long kt15 = 0; kt15 < t16; kt15++, t17 += t15.step) {
+            v_k = t17;
+            /* line 60 */
             v_seed *= 1103515245LL;
             v_seed += 12345LL;
             v_seed = nr_mod(v_seed, 2147483648LL);
-            /* line 60 */
+            /* line 61 */
             v_value = v_seed;
             v_value = nr_mod(v_value, 1000LL);
-            /* line 61 */
-            int64_t t15 = v_value;
-            nr_A_IntArray_push(&v_random, t15);
+            /* line 62 */
+            int64_t t18 = v_value;
+            nr_A_IntArray_push(&v_random, t18);
         } }
-    /* line 64 */
+    /* line 65 */
     v_lastRandom = nr_A_IntArray_len(v_random);
     v_lastRandom -= 1LL;
-    /* line 65 */
-    int64_t t16 = v_lastRandom;
-    nr_m_IntArray_quicksort(&v_random, 0LL, t16);
-    /* line 68 */
+    /* line 66 */
+    int64_t t19 = v_lastRandom;
+    nr_m_IntArray_quicksort(&v_random, 0LL, t19);
+    /* line 69 */
     v_positions = ((NrRange){0, 0, 1});
     v_positions.from = 1LL;
-    int64_t t17 = nr_A_IntArray_len(v_random);
-    v_positions.until = t17;
-    /* line 69 */
-    v_descent = -1LL;
+    int64_t t20 = nr_A_IntArray_len(v_random);
+    v_positions.until = t20;
     /* line 70 */
-    NrRange t18 = v_positions;
-    nr_A_IntArray * t19 = v_random;
-    nr_A_IntArray_retain(t19);
-    { NrRange t20 = t18; long t21 = nr_range_len(t20); int64_t t23 = t20.from;
-        for (long t22 = 0; t22 < t21; t22++, t23 += t20.step) {
-            uint8_t t25 = 0; nr_block3(&t25, t23, t19);
-            if (t25) { v_descent = t23; break; }
+    v_descent = -1LL;
+    /* line 71 */
+    NrRange t21 = v_positions;
+    nr_A_IntArray * t22 = v_random;
+    nr_A_IntArray_retain(t22);
+    { NrRange t23 = t21; long t24 = nr_range_len(t23); int64_t t26 = t23.from;
+        for (long t25 = 0; t25 < t24; t25++, t26 += t23.step) {
+            uint8_t t28 = 0; nr_block3(&t28, t26, t22);
+            if (t28) { v_descent = t26; break; }
         }
     }
-    nr_A_IntArray_release(t19);
-    /* line 74 */
-    v_sorted = 1;
+    nr_A_IntArray_release(t22);
     /* line 75 */
-    v_unsorted = 0;
-    int64_t t26 = v_descent;
-    v_unsorted = t26 != -1LL;
+    v_sorted = 1;
     /* line 76 */
+    v_unsorted = 0;
+    int64_t t29 = v_descent;
+    v_unsorted = t29 != -1LL;
+    /* line 77 */
     if ((v_unsorted)) {
-        /* line 76 */
+        /* line 77 */
         v_sorted = 0;
     }
-    /* line 78 */
-    v_lowest = nr_A_IntArray_at(v_random, 0LL);
     /* line 79 */
+    v_lowest = nr_A_IntArray_at(v_random, 0LL);
+    /* line 80 */
     v_highest = nr_A_IntArray_at(v_random, v_lastRandom);
-    /* line 81 */
-    NrString_assign(&v_line, NULL);
     /* line 82 */
-    nr_str_append(&v_line, "sorted ", 7);
-    int64_t t27 = nr_A_IntArray_len(v_random);
-    nr_str_append_int(&v_line, t27);
-    nr_str_append(&v_line, " numbers: ", 10);
-    uint8_t t28 = v_sorted;
-    nr_str_append_bool(&v_line, t28);
-    /* line 87 */
-    nr_console_print(v_line);
-    /* line 89 */
     NrString_assign(&v_line, NULL);
-    /* line 90 */
-    nr_str_append(&v_line, "min ", 4);
-    int64_t t29 = v_lowest;
-    nr_str_append_int(&v_line, t29);
-    nr_str_append(&v_line, ", max ", 6);
-    int64_t t30 = v_highest;
+    /* line 83 */
+    nr_str_append(&v_line, "sorted ", 7);
+    int64_t t30 = nr_A_IntArray_len(v_random);
     nr_str_append_int(&v_line, t30);
-    /* line 95 */
-    nr_console_print(v_line);
+    nr_str_append(&v_line, " numbers: ", 10);
+    uint8_t t31 = v_sorted;
+    nr_str_append_bool(&v_line, t31);
+    /* line 88 */
+    NrBox *t32 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t32);
+    nr_Object_release(t32);
+    /* line 90 */
+    NrString_assign(&v_line, NULL);
+    /* line 91 */
+    nr_str_append(&v_line, "min ", 4);
+    int64_t t33 = v_lowest;
+    nr_str_append_int(&v_line, t33);
+    nr_str_append(&v_line, ", max ", 6);
+    int64_t t34 = v_highest;
+    nr_str_append_int(&v_line, t34);
+    /* line 96 */
+    NrBox *t35 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t35);
+    nr_Object_release(t35);
     nr_finish();
+    nr_frame_exit(my_addr);
     nr_A_IntArray_release(v_numbers);
     nr_A_IntArray_release(v_original);
     nr_A_IntArray_release(v_small);
@@ -3497,12 +3518,27 @@ static void nr_main(void) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
     }
+}
+
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
+    return b;
+}
+
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
+    case NR_CLS_String: return "String";
     }
     return "Object";
 }
@@ -3510,6 +3546,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3519,6 +3556,7 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
+    case NR_CLS_String: size = sizeof(NrString *); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3526,7 +3564,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_module2(); nr_main(); return 0; }

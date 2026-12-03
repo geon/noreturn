@@ -3,6 +3,8 @@
 # 1. An actor waits while main waits too. The actor's go-ahead can only come
 #    after main resumes.
 # relay remembers who registered (message 0), then forwards everything else to them.
+import "console" console
+
 let relay Address run console [ target |
     loop [
         receive msg sender

@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,29 +2647,26 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
-typedef struct { int64_t f_x; int64_t f_y; } nr_R_Point_m1;
-NR_ARRAY(nr_A_Points_m1, nr_R_Point_m1)
-typedef struct { int64_t f_width; } nr_R_Board_m1;
+typedef struct { int64_t f_x; int64_t f_y; } nr_R_Point_m2;
+NR_ARRAY(nr_A_Points_m2, nr_R_Point_m2)
+typedef struct { int64_t f_width; } nr_R_Board_m2;
 typedef struct { int64_t f_cells; } nr_R_Board;
-typedef struct { int64_t state; } nr_env5;
-enum { NR_CLS_Nil, NR_CLS_Int, NR_CLS_Point_m1 };
+typedef struct { int64_t state; int64_t t1; } nr_env5;
+enum { NR_CLS_Nil, NR_CLS_Int, NR_CLS_String, NR_CLS_Point_m2 };
 
-static nr_R_Point_m1 nr_x1_origin;
-static nr_R_Point_m1 nr_x1_unit;
-static int64_t nr_x2_tally;
+static int64_t nr_x1_console;
+static nr_R_Point_m2 nr_x2_origin;
+static nr_R_Point_m2 nr_x2_unit;
+static int64_t nr_x3_console;
+static int64_t nr_x3_tally;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2694,24 +2688,27 @@ NR_FN void nr_m_Bool_isSpace(uint8_t *self, int64_t v_byte);
 NR_FN void nr_m_String_trim(NrString * *self);
 NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
-NR_FN void nr_m_Point_m1_translate(nr_R_Point_m1 *self, int64_t v_dx, int64_t v_dy);
+NR_FN void nr_m_Point_m2_translate(nr_R_Point_m2 *self, int64_t v_dx, int64_t v_dy);
 NR_FN void nr_f_Board(NrString * *self, const nr_R_Board *pv_r);
-NR_FN void nr_f_Point_m1(NrString * *self, const nr_R_Point_m1 *pv_p);
-NR_FN void nr_f_Points_m1(NrString * *self, nr_A_Points_m1 * v_items);
+NR_FN void nr_f_Point_m2(NrString * *self, const nr_R_Point_m2 *pv_p);
+NR_FN void nr_f_Points_m2(NrString * *self, nr_A_Points_m2 * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
-NR_FN void nr_block2(int64_t *self);
+static void nr_module2(void);
+NR_FN void nr_block2(int64_t *self, int64_t v_console);
 static void nr_run6(void *env);
 static void nr_drop7(void *env);
-static void nr_module2(void);
+static void nr_module3(void);
 static void nr_main(void);
 static NrBox *nr_read3(NrBox *b);
 static NrBox *nr_read4(NrBox *b);
 static void nr_append_Object(NrString **s, NrBox *b);
 NR_FN NrBox *nr_box_Int(int64_t v);
 NR_FN int64_t nr_unbox_Int(NrBox *b, const char *fmt);
-NR_FN NrBox *nr_box_Point_m1(nr_R_Point_m1 v);
-NR_FN nr_R_Point_m1 nr_unbox_Point_m1(NrBox *b, const char *fmt);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
+NR_FN NrBox *nr_box_Point_m2(nr_R_Point_m2 v);
+NR_FN nr_R_Point_m2 nr_unbox_Point_m2(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3197,7 +3194,7 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
     NrString_release(v_text);
 }
 
-NR_FN void nr_m_Point_m1_translate(nr_R_Point_m1 *self, int64_t v_dx, int64_t v_dy) {
+NR_FN void nr_m_Point_m2_translate(nr_R_Point_m2 *self, int64_t v_dx, int64_t v_dy) {
     /* line 9 */
     int64_t t1 = v_dx;
     { int64_t *t2 = &(self)->f_x;
@@ -3219,7 +3216,7 @@ NR_FN void nr_f_Board(NrString * *self, const nr_R_Board *pv_r) {
     nr_str_append(self, "}", 1);
 }
 
-NR_FN void nr_f_Point_m1(NrString * *self, const nr_R_Point_m1 *pv_p) {
+NR_FN void nr_f_Point_m2(NrString * *self, const nr_R_Point_m2 *pv_p) {
     /* line 14 */
     nr_str_append(self, "(", 1);
     int64_t t1 = (*pv_p).f_x;
@@ -3230,7 +3227,7 @@ NR_FN void nr_f_Point_m1(NrString * *self, const nr_R_Point_m1 *pv_p) {
     nr_str_append(self, ")", 1);
 }
 
-NR_FN void nr_f_Points_m1(NrString * *self, nr_A_Points_m1 * v_items) {
+NR_FN void nr_f_Points_m2(NrString * *self, nr_A_Points_m2 * v_items) {
     int64_t v_index = 0; (void)v_index;
     uint8_t v_more = 0; (void)v_more;
     uint8_t v_later = 0; (void)v_later;
@@ -3246,7 +3243,7 @@ NR_FN void nr_f_Points_m1(NrString * *self, nr_A_Points_m1 * v_items) {
         /* line 50 */
         v_more = 0;
         int64_t t2 = v_index;
-        int64_t t3 = nr_A_Points_m1_len(v_items);
+        int64_t t3 = nr_A_Points_m2_len(v_items);
         v_more = t2 < t3;
         /* line 51 */
         if (!(v_more)) {
@@ -3266,8 +3263,8 @@ NR_FN void nr_f_Points_m1(NrString * *self, nr_A_Points_m1 * v_items) {
             NrString_release(t5);
         }
         /* line 54 */
-        nr_R_Point_m1 t6 = nr_A_Points_m1_at(v_items, v_index);
-        nr_f_Point_m1(self, &t6);
+        nr_R_Point_m2 t6 = nr_A_Points_m2_at(v_items, v_index);
+        nr_f_Point_m2(self, &t6);
         /* line 55 */
         v_index += 1LL;
     }
@@ -3282,12 +3279,23 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
-    nr_R_Point_m1 v_origin = ((nr_R_Point_m1){0, 0}); (void)v_origin;
-    nr_R_Point_m1 v_unit = ((nr_R_Point_m1){0, 0}); (void)v_unit;
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
+static void nr_module2(void) {
+    nr_R_Point_m2 v_origin = ((nr_R_Point_m2){0, 0}); (void)v_origin;
+    nr_R_Point_m2 v_unit = ((nr_R_Point_m2){0, 0}); (void)v_unit;
     /* line 16 */
-    v_origin = ((nr_R_Point_m1){0, 0});
+    v_origin = ((nr_R_Point_m2){0, 0});
     /* line 17 */
-    v_unit = ((nr_R_Point_m1){0, 0});
+    v_unit = ((nr_R_Point_m2){0, 0});
     /* line 18 */
     { int64_t *t1 = &(&v_unit)->f_x;
         (*t1) = 1LL;
@@ -3296,22 +3304,22 @@ static void nr_module1(void) {
     { int64_t *t2 = &(&v_unit)->f_y;
         (*t2) = 1LL;
     }
-    nr_x1_origin = v_origin;
-    nr_x1_unit = v_unit;
+    nr_x2_origin = v_origin;
+    nr_x2_unit = v_unit;
 }
 
-NR_FN void nr_block2(int64_t *self) {
+NR_FN void nr_block2(int64_t *self, int64_t v_console) {
     int64_t my_addr = nr_actor_address();
     NrBox * v_p = NULL; (void)v_p;
     NrString * v_line = NULL; (void)v_line;
-    /* line 7 */
+    /* line 8 */
     for (;;) {
-        /* line 8 */
+        /* line 9 */
         { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
             (void)t2;
             nr_Object_assign(&v_p, t1);
             nr_Object_release(t1); }
-        /* line 9 */
+        /* line 10 */
         NrBox *t3 = nr_read3(v_p);
         NrBox * t4 = t3;
         int64_t t5 = nr_unbox_Int(t4, "+: argument must be Int, got %s");
@@ -3322,9 +3330,9 @@ NR_FN void nr_block2(int64_t *self) {
         (*self) += t8;
         nr_Object_release(t3);
         nr_Object_release(t6);
-        /* line 10 */
-        NrString_assign(&v_line, NULL);
         /* line 11 */
+        NrString_assign(&v_line, NULL);
+        /* line 12 */
         nr_str_append(&v_line, "tally got ", 10);
         NrBox * t9 = v_p;
         nr_Object_retain(t9);
@@ -3333,8 +3341,10 @@ NR_FN void nr_block2(int64_t *self) {
         nr_str_append(&v_line, ", total ", 8);
         int64_t t10 = (*self);
         nr_str_append_int(&v_line, t10);
-        /* line 12 */
-        nr_console_print(v_line);
+        /* line 13 */
+        NrBox *t11 = nr_box_String(v_line);
+        nr_send(&my_addr, v_console, t11);
+        nr_Object_release(t11);
     }
     nr_Object_release(v_p);
     NrString_release(v_line);
@@ -3342,7 +3352,7 @@ NR_FN void nr_block2(int64_t *self) {
 
 static void nr_run6(void *env) {
     nr_env5 *e = env;
-    nr_block2(&e->state);
+    nr_block2(&e->state, e->t1);
 }
 
 static void nr_drop7(void *env) {
@@ -3350,89 +3360,102 @@ static void nr_drop7(void *env) {
     free(e);
 }
 
-static void nr_module2(void) {
+static void nr_module3(void) {
+    int64_t v_console = -1; (void)v_console;
     int64_t v_tally = -1; (void)v_tally;
-    /* line 6 */
+    v_console = nr_x1_console;
+    /* line 7 */
     v_tally = -1;
-    { nr_env5 *t1 = nr_alloc(sizeof *t1);
-        t1->state = 0LL;
-    nr_run(&v_tally, t1, nr_run6, nr_drop7); }
-    nr_x2_tally = v_tally;
+    int64_t t1 = v_console;
+    { nr_env5 *t2 = nr_alloc(sizeof *t2);
+        t2->state = 0LL;
+        t2->t1 = t1;
+    nr_run(&v_tally, t2, nr_run6, nr_drop7); }
+    nr_x3_console = v_console;
+    nr_x3_tally = v_tally;
 }
 
 static void nr_main(void) {
     int64_t my_addr = -1;
-    nr_R_Point_m1 v_origin = ((nr_R_Point_m1){0, 0}); (void)v_origin;
-    nr_R_Point_m1 v_unit = ((nr_R_Point_m1){0, 0}); (void)v_unit;
+    int64_t v_console = -1; (void)v_console;
+    nr_R_Point_m2 v_origin = ((nr_R_Point_m2){0, 0}); (void)v_origin;
+    nr_R_Point_m2 v_unit = ((nr_R_Point_m2){0, 0}); (void)v_unit;
     int64_t v_tally = -1; (void)v_tally;
-    nr_R_Point_m1 v_a = ((nr_R_Point_m1){0, 0}); (void)v_a;
-    nr_A_Points_m1 * v_path = NULL; (void)v_path;
+    nr_R_Point_m2 v_a = ((nr_R_Point_m2){0, 0}); (void)v_a;
+    nr_A_Points_m2 * v_path = NULL; (void)v_path;
     NrString * v_line = NULL; (void)v_line;
     nr_R_Board v_b = ((nr_R_Board){0}); (void)v_b;
-    v_origin = nr_x1_origin;
-    v_unit = nr_x1_unit;
-    v_tally = nr_x2_tally;
-    /* line 13 */
-    v_a = ((nr_R_Point_m1){0, 0});
+    v_console = nr_x1_console;
+    v_origin = nr_x2_origin;
+    v_unit = nr_x2_unit;
+    v_tally = nr_x3_tally;
     /* line 14 */
-    nr_m_Point_m1_translate(&v_a, 3LL, 4LL);
+    v_a = ((nr_R_Point_m2){0, 0});
     /* line 15 */
-    nr_A_Points_m1_assign(&v_path, NULL);
+    nr_m_Point_m2_translate(&v_a, 3LL, 4LL);
     /* line 16 */
-    nr_R_Point_m1 t1 = v_origin;
-    nr_A_Points_m1_push(&v_path, t1);
-    nr_R_Point_m1 t2 = v_a;
-    nr_A_Points_m1_push(&v_path, t2);
-    nr_R_Point_m1 t3 = v_unit;
-    nr_A_Points_m1_push(&v_path, t3);
-    /* line 18 */
-    NrString_assign(&v_line, NULL);
+    nr_A_Points_m2_assign(&v_path, NULL);
+    /* line 17 */
+    nr_R_Point_m2 t1 = v_origin;
+    nr_A_Points_m2_push(&v_path, t1);
+    nr_R_Point_m2 t2 = v_a;
+    nr_A_Points_m2_push(&v_path, t2);
+    nr_R_Point_m2 t3 = v_unit;
+    nr_A_Points_m2_push(&v_path, t3);
     /* line 19 */
-    nr_str_append(&v_line, "path ", 5);
-    nr_A_Points_m1 * t4 = v_path;
-    nr_A_Points_m1_retain(t4);
-    nr_f_Points_m1(&v_line, t4);
-    nr_A_Points_m1_release(t4);
+    NrString_assign(&v_line, NULL);
     /* line 20 */
-    nr_console_print(v_line);
-    /* line 22 */
-    nr_m_Point_m1_translate(&v_unit, 10LL, 10LL);
+    nr_str_append(&v_line, "path ", 5);
+    nr_A_Points_m2 * t4 = v_path;
+    nr_A_Points_m2_retain(t4);
+    nr_f_Points_m2(&v_line, t4);
+    nr_A_Points_m2_release(t4);
+    /* line 21 */
+    NrBox *t5 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t5);
+    nr_Object_release(t5);
     /* line 23 */
-    NrString_assign(&v_line, NULL);
+    nr_m_Point_m2_translate(&v_unit, 10LL, 10LL);
     /* line 24 */
-    nr_str_append(&v_line, "unit here ", 10);
-    nr_R_Point_m1 t5 = v_unit;
-    nr_f_Point_m1(&v_line, &t5);
-    nr_str_append(&v_line, ", origin ", 9);
-    nr_R_Point_m1 t6 = v_origin;
-    nr_f_Point_m1(&v_line, &t6);
-    /* line 25 */
-    nr_console_print(v_line);
-    /* line 27 */
-    v_b = ((nr_R_Board){0});
-    /* line 28 */
-    { int64_t *t7 = &(&v_b)->f_cells;
-        (*t7) = 64LL;
-    }
-    /* line 29 */
     NrString_assign(&v_line, NULL);
+    /* line 25 */
+    nr_str_append(&v_line, "unit here ", 10);
+    nr_R_Point_m2 t6 = v_unit;
+    nr_f_Point_m2(&v_line, &t6);
+    nr_str_append(&v_line, ", origin ", 9);
+    nr_R_Point_m2 t7 = v_origin;
+    nr_f_Point_m2(&v_line, &t7);
+    /* line 26 */
+    NrBox *t8 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t8);
+    nr_Object_release(t8);
+    /* line 28 */
+    v_b = ((nr_R_Board){0});
+    /* line 29 */
+    { int64_t *t9 = &(&v_b)->f_cells;
+        (*t9) = 64LL;
+    }
     /* line 30 */
-    nr_str_append(&v_line, "board ", 6);
-    nr_R_Board t8 = v_b;
-    nr_f_Board(&v_line, &t8);
+    NrString_assign(&v_line, NULL);
     /* line 31 */
-    nr_console_print(v_line);
-    /* line 33 */
-    NrBox *t9 = nr_box_Point_m1(v_a);
-    nr_send(&my_addr, v_tally, t9);
-    nr_Object_release(t9);
+    nr_str_append(&v_line, "board ", 6);
+    nr_R_Board t10 = v_b;
+    nr_f_Board(&v_line, &t10);
+    /* line 32 */
+    NrBox *t11 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t11);
+    nr_Object_release(t11);
     /* line 34 */
-    NrBox *t10 = nr_box_Point_m1(v_unit);
-    nr_send(&my_addr, v_tally, t10);
-    nr_Object_release(t10);
+    NrBox *t12 = nr_box_Point_m2(v_a);
+    nr_send(&my_addr, v_tally, t12);
+    nr_Object_release(t12);
+    /* line 35 */
+    NrBox *t13 = nr_box_Point_m2(v_unit);
+    nr_send(&my_addr, v_tally, t13);
+    nr_Object_release(t13);
     nr_finish();
     nr_frame_exit(my_addr);
-    nr_A_Points_m1_release(v_path);
+    nr_A_Points_m2_release(v_path);
     NrString_release(v_line);
 }
 
@@ -3441,8 +3464,11 @@ static NrBox *nr_read3(NrBox *b) {
     case NR_CLS_Int: {
         nr_fail("path: cannot step into %s", "Int");
         break; }
-    case NR_CLS_Point_m1: {
-        NrBox *t1 = nr_box_Int((*(nr_R_Point_m1 *)NR_PAYLOAD(b)).f_x);
+    case NR_CLS_String: {
+        nr_fail("path: cannot step into %s", "Int");
+        break; }
+    case NR_CLS_Point_m2: {
+        NrBox *t1 = nr_box_Int((*(nr_R_Point_m2 *)NR_PAYLOAD(b)).f_x);
         return t1;
         break; }
     default: nr_fail("path: cannot step into %s", nr_class_name(nr_class_of(b)));
@@ -3455,8 +3481,11 @@ static NrBox *nr_read4(NrBox *b) {
     case NR_CLS_Int: {
         nr_fail("path: cannot step into %s", "Int");
         break; }
-    case NR_CLS_Point_m1: {
-        NrBox *t1 = nr_box_Int((*(nr_R_Point_m1 *)NR_PAYLOAD(b)).f_y);
+    case NR_CLS_String: {
+        nr_fail("path: cannot step into %s", "Int");
+        break; }
+    case NR_CLS_Point_m2: {
+        NrBox *t1 = nr_box_Int((*(nr_R_Point_m2 *)NR_PAYLOAD(b)).f_y);
         return t1;
         break; }
     default: nr_fail("path: cannot step into %s", nr_class_name(nr_class_of(b)));
@@ -3470,8 +3499,11 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     case NR_CLS_Int: {
         nr_str_append_int(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
-    case NR_CLS_Point_m1: {
-        nr_f_Point_m1(s, &(*(nr_R_Point_m1 *)NR_PAYLOAD(b)));
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
+    case NR_CLS_Point_m2: {
+        nr_f_Point_m2(s, &(*(nr_R_Point_m2 *)NR_PAYLOAD(b)));
         break; }
     }
 }
@@ -3487,22 +3519,34 @@ NR_FN int64_t nr_unbox_Int(NrBox *b, const char *fmt) {
     return (*(int64_t *)NR_PAYLOAD(b));
 }
 
-NR_FN NrBox *nr_box_Point_m1(nr_R_Point_m1 v) {
-    NrBox *b = nr_box_new(NR_CLS_Point_m1, sizeof(nr_R_Point_m1));
-    (*(nr_R_Point_m1 *)NR_PAYLOAD(b)) = v;
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
     return b;
 }
 
-NR_FN nr_R_Point_m1 nr_unbox_Point_m1(NrBox *b, const char *fmt) {
-    if (nr_class_of(b) != NR_CLS_Point_m1) nr_fail(fmt, nr_class_name(nr_class_of(b)));
-    return (*(nr_R_Point_m1 *)NR_PAYLOAD(b));
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
+}
+
+NR_FN NrBox *nr_box_Point_m2(nr_R_Point_m2 v) {
+    NrBox *b = nr_box_new(NR_CLS_Point_m2, sizeof(nr_R_Point_m2));
+    (*(nr_R_Point_m2 *)NR_PAYLOAD(b)) = v;
+    return b;
+}
+
+NR_FN nr_R_Point_m2 nr_unbox_Point_m2(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_Point_m2) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(nr_R_Point_m2 *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
     case NR_CLS_Int: return "Int";
-    case NR_CLS_Point_m1: return "Point";
+    case NR_CLS_String: return "String";
+    case NR_CLS_Point_m2: return "Point";
     }
     return "Object";
 }
@@ -3510,6 +3554,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3520,7 +3565,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     size_t size = 0;
     switch (b->cls) {
     case NR_CLS_Int: size = sizeof(int64_t); break;
-    case NR_CLS_Point_m1: size = sizeof(nr_R_Point_m1); break;
+    case NR_CLS_String: size = sizeof(NrString *); break;
+    case NR_CLS_Point_m2: size = sizeof(nr_R_Point_m2); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3528,7 +3574,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_module1(); nr_module2(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_module2(); nr_module3(); nr_main(); return 0; }

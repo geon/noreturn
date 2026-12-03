@@ -3,6 +3,8 @@
 
 # keeper remembers who sent it 0. On any other message it answers twice: to
 # the frame it remembered, and to the sender.
+import "console" console
+
 let keeper Address run console [ saved |
     loop [
         receive msg sender

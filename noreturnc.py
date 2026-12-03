@@ -19,7 +19,7 @@ See README.md and docs/spec.md for the language. In short:
     ]
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this frame
-    console                                    the address of the terminal
+    import "console" console                   the address of the terminal
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,
                                                methods in the prelude
     import "./lib/geometry" Point as Vec       ./ and ../: relative to this file
@@ -89,9 +89,7 @@ LITERALS = ("true", "false", "nil")
 OPS = ("<", ">", "<=", ">=", "==", "!=")
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
-# The addresses every top level starts with.
-WELL_KNOWN = ("console",)
-RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN, *FRAME_MESSAGES} | set(LITERALS)
+RESERVED = {"let", "frame", "define", "length", "import", "as", *FRAME_MESSAGES} | set(LITERALS)
 
 
 class Loc(int):
@@ -434,7 +432,7 @@ class Parser:
             target = ("class", start.val)
         elif start.val == "import":
             raise CompileError(start.line, "import goes at the top level, at the start of a line")
-        elif start.val in RESERVED and start.val not in WELL_KNOWN:
+        elif start.val in RESERVED:
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
             target = ("var", start.val)

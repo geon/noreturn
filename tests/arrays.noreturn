@@ -2,6 +2,8 @@
 # changes it; an array passed to its own method; for over an array the body
 # grows; Int % and an out-of-bounds read, which ends the program.
 
+import "console" console
+
 let Ints Array of Int
 Ints define bump [ items other Ints | items push 9 ]
 Ints define setFirst [ items mine Ints | mine.0 := 7; items push mine.0 ]

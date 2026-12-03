@@ -4,6 +4,8 @@
 # match. A case may change the value it matched. Ends with a box holding a
 # class its closed Object doesn't take, caught where it comes in.
 
+import "console" console
+
 let Point Record field x Int field y Int
 let Shape Object of Int Point String Nil
 let Shapes Array of Shape

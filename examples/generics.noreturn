@@ -1,6 +1,8 @@
 # generics.noreturn: classes with parameters, bound by copies with `of`.
 
 # Two values of classes left open, named by copies.
+import "console" console
+
 let Pair Record
     param First
     param Second

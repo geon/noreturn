@@ -1,5 +1,7 @@
 # format.noreturn: a class says how append writes its values.
 
+import "console" console
+
 let Point Record
     field x Int
     field y Int

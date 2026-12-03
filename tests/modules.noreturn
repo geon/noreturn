@@ -2,6 +2,7 @@
 # top-level values it uses when its define runs; an importer sees a value
 # as its module left it.
 
+import "console" console
 import "./lib/shapes" Box unit scale as factor Ints as Numbers
 let b unit
 b grow

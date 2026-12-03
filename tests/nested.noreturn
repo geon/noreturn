@@ -2,6 +2,8 @@
 # then changed, pop and put of such elements, an element of the receiver
 # pushed onto it.
 
+import "console" console
+
 let Ints Array of Int
 let Grid Array of Ints
 let Bag Record

@@ -6,6 +6,8 @@
 # read through a box, in a condition too. Ends with an unboxing of the wrong
 # class.
 
+import "console" console
+
 let Point Record field x Int field y Int
 let Point3 Point field z Int
 let Ints Array of Int

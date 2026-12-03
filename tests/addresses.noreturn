@@ -6,6 +6,8 @@
 # sender, a plain Address, so it is checked only as it is received: the test
 # ends with an Int sent back to an actor that takes only Strings.
 
+import "console" console
+
 let Msg Object of Int String Nil
 let Counter Address of Msg
 let Words Address of String

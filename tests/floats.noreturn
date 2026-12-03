@@ -1,6 +1,8 @@
 # floats.noreturn: Float arithmetic, inf and nan, rounding, conversions,
 # and how append writes them (100.0 as 1e+02, as the old runtime does).
 
+import "console" console
+
 let line String
 let a 2.0
 let b 0.1

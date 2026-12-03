@@ -1,5 +1,6 @@
 # files.noreturn: reading and writing files with the files library.
 
+import "console" console
 import "files"
 
 let Strings Array of String

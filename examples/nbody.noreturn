@@ -6,6 +6,8 @@
 # exactly the same. Bodies are records of Floats in a typed array; advance
 # changes them in place through paths like bodies.i.vx.
 
+import "console" console
+
 let Body Record
     field x Float
     field y Float

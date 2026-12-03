@@ -6,6 +6,8 @@
 # generation later. A thousand actors made and ended one after another leave
 # the slots as they were.
 
+import "console" console
+
 let Ints Array of Int
 let numbers Ints
 numbers push 1 push 2 push 3

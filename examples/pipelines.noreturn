@@ -8,6 +8,8 @@
 #     found find source [ answer element | ... ]    the first element answering true
 # A source is an array or a Range.
 
+import "console" console
+
 let Ints Array of Int
 let Strings Array of String
 let Point Record

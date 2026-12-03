@@ -2,6 +2,8 @@
 # split, indexOf, slice, toLowerCase, trim and parse, at their edges. Each
 # gives what the built-ins they replace gave.
 
+import "console" console
+
 let Strings Array of String
 let line String
 

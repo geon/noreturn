@@ -2192,7 +2192,7 @@ NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
 
 /* ---- String: an Array of Byte ----
  * With append doing what the prelude's formats do for Strings, Ints, Floats
- * and Bools, and console printing a line. */
+ * and Bools. */
 
 NR_ARRAY(NrString, uint8_t)
 
@@ -2285,7 +2285,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0. */
+ * addresses of it reach nothing. -1 is nowhere. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
@@ -2317,7 +2317,6 @@ typedef struct {
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
-#define NR_CONSOLE_ADDR 0LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2623,8 +2622,6 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2650,16 +2647,11 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* send console text: a String, printed on a line of its own. */
-NR_FN void nr_console_print(NrString *s) {
-    if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
-}
-NR_FN void nr_console_print_text(const char *text, long n) {
-    fwrite(text, 1, (size_t)n, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+/* std/console's address: a mailbox that prints what is sent to it, at once. */
+NR_FN int64_t nr_console(void) {
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
+    return console;
 }
 
 
@@ -2669,8 +2661,9 @@ typedef struct { nr_A_Bools * f_freeRows; nr_A_Bools * f_freeMaxs; nr_A_Bools * 
 NR_FN inline void nr_R_Board_retain(nr_R_Board v) { nr_A_Bools_retain(v.f_freeRows); nr_A_Bools_retain(v.f_freeMaxs); nr_A_Bools_retain(v.f_freeMins); nr_A_Ints_retain(v.f_queenRows); }
 NR_FN inline void nr_R_Board_release(nr_R_Board v) { nr_A_Bools_release(v.f_freeRows); nr_A_Bools_release(v.f_freeMaxs); nr_A_Bools_release(v.f_freeMins); nr_A_Ints_release(v.f_queenRows); }
 NR_FN inline void nr_R_Board_assign(nr_R_Board *p, nr_R_Board v) { nr_R_Board_retain(v); nr_R_Board_release(*p); *p = v; }
-enum { NR_CLS_Nil };
+enum { NR_CLS_Nil, NR_CLS_String };
 
+static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2694,8 +2687,11 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c);
 static void nr_module0(void);
+static void nr_module1(void);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
+NR_FN NrBox *nr_box_String(NrString * v);
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3188,74 +3184,74 @@ NR_FN void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c) {
     int64_t v_minIndex = 0; (void)v_minIndex;
     uint8_t v_lastColumn = 0; (void)v_lastColumn;
     int64_t v_next = 0; (void)v_next;
-    /* line 18 */
+    /* line 20 */
     v_rows = ((NrRange){0, 0, 1});
     v_rows.until = 8LL;
-    /* line 19 */
+    /* line 21 */
     { NrRange t1 = v_rows; long t2 = nr_range_len(t1); int64_t t3 = t1.from;
         for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
             v_r = t3;
-            /* line 20 */
+            /* line 22 */
             v_maxIndex = v_c;
             int64_t t4 = v_r;
             v_maxIndex += t4;
-            /* line 21 */
+            /* line 23 */
             v_minIndex = v_c;
             int64_t t5 = v_r;
             v_minIndex -= t5;
             v_minIndex += 7LL;
-            /* line 22 */
+            /* line 24 */
             if ((nr_A_Bools_at((*self).f_freeRows, v_r))) {
-                /* line 23 */
+                /* line 25 */
                 if ((nr_A_Bools_at((*self).f_freeMaxs, v_maxIndex))) {
-                    /* line 24 */
+                    /* line 26 */
                     if ((nr_A_Bools_at((*self).f_freeMins, v_minIndex))) {
-                        /* line 25 */
+                        /* line 27 */
                         int64_t t6 = v_c;
                         { int64_t *t7 = nr_A_Ints_ref(&(self)->f_queenRows, v_r);
                             (*t7) = t6;
                         }
-                        /* line 26 */
+                        /* line 28 */
                         { uint8_t *t8 = nr_A_Bools_ref(&(self)->f_freeRows, v_r);
                             (*t8) = 0;
                         }
-                        /* line 27 */
+                        /* line 29 */
                         { uint8_t *t9 = nr_A_Bools_ref(&(self)->f_freeMaxs, v_maxIndex);
                             (*t9) = 0;
                         }
-                        /* line 28 */
+                        /* line 30 */
                         { uint8_t *t10 = nr_A_Bools_ref(&(self)->f_freeMins, v_minIndex);
                             (*t10) = 0;
                         }
-                        /* line 29 */
+                        /* line 31 */
                         v_lastColumn = 0;
                         int64_t t11 = v_c;
                         v_lastColumn = t11 == 7LL;
-                        /* line 30 */
+                        /* line 32 */
                         if (v_lastColumn) {
-                            /* line 30 */
+                            /* line 32 */
                             { uint8_t *t12 = &(self)->f_solved;
                                 (*t12) = 1;
                             }
                         } else {
-                            /* line 31 */
+                            /* line 33 */
                             v_next = v_c;
                             v_next += 1LL;
-                            /* line 32 */
+                            /* line 34 */
                             int64_t t13 = v_next;
                             nr_m_Board_placeQueen(self, t13);
                         }
-                        /* line 34 */
+                        /* line 36 */
                         if (!((*self).f_solved)) {
-                            /* line 35 */
+                            /* line 37 */
                             { uint8_t *t14 = nr_A_Bools_ref(&(self)->f_freeRows, v_r);
                                 (*t14) = 1;
                             }
-                            /* line 36 */
+                            /* line 38 */
                             { uint8_t *t15 = nr_A_Bools_ref(&(self)->f_freeMaxs, v_maxIndex);
                                 (*t15) = 1;
                             }
-                            /* line 37 */
+                            /* line 39 */
                             { uint8_t *t16 = nr_A_Bools_ref(&(self)->f_freeMins, v_minIndex);
                                 (*t16) = 1;
                             }
@@ -3263,9 +3259,9 @@ NR_FN void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c) {
                     }
                 }
             }
-            /* line 42 */
+            /* line 44 */
             if (((*self).f_solved)) {
-                /* line 42 */
+                /* line 44 */
                 break;
             }
         } }
@@ -3274,7 +3270,20 @@ NR_FN void nr_m_Board_placeQueen(nr_R_Board *self, int64_t v_c) {
 static void nr_module0(void) {
 }
 
+static void nr_module1(void) {
+    int64_t v_console = -1; (void)v_console;
+    /* line 10 */
+    v_console = -1;
+    /* line 11 */
+    {
+        v_console = nr_console();
+    }
+    nr_x1_console = v_console;
+}
+
 static void nr_main(void) {
+    int64_t my_addr = -1;
+    int64_t v_console = -1; (void)v_console;
     int64_t v_iterations = 0; (void)v_iterations;
     NrRange v_runs = ((NrRange){0, 0, 1}); (void)v_runs;
     NrRange v_tries = ((NrRange){0, 0, 1}); (void)v_tries;
@@ -3286,80 +3295,84 @@ static void nr_main(void) {
     nr_R_Board v_b = ((nr_R_Board){NULL, NULL, NULL, NULL, 0}); (void)v_b;
     int64_t v_k = 0; (void)v_k;
     NrString * v_line = NULL; (void)v_line;
-    /* line 46 */
+    v_console = nr_x1_console;
+    /* line 48 */
     v_iterations = 2000LL;
-    /* line 47 */
+    /* line 49 */
     v_runs = ((NrRange){0, 0, 1});
     int64_t t1 = v_iterations;
     v_runs.until = t1;
-    /* line 48 */
+    /* line 50 */
     v_tries = ((NrRange){0, 0, 1});
     v_tries.until = 10LL;
-    /* line 49 */
+    /* line 51 */
     v_rows = ((NrRange){0, 0, 1});
     v_rows.until = 8LL;
-    /* line 50 */
+    /* line 52 */
     v_diagonals = ((NrRange){0, 0, 1});
     v_diagonals.until = 16LL;
-    /* line 51 */
+    /* line 53 */
     v_allCorrect = 1;
-    /* line 52 */
+    /* line 54 */
     { NrRange t2 = v_runs; long t3 = nr_range_len(t2); int64_t t4 = t2.from;
         for (long kt2 = 0; kt2 < t3; kt2++, t4 += t2.step) {
             v_run = t4;
-            /* line 53 */
+            /* line 55 */
             { NrRange t5 = v_tries; long t6 = nr_range_len(t5); int64_t t7 = t5.from;
                 for (long kt5 = 0; kt5 < t6; kt5++, t7 += t5.step) {
                     v_try = t7;
-                    /* line 54 */
+                    /* line 56 */
                     nr_R_Board_assign(&v_b, ((nr_R_Board){NULL, NULL, NULL, NULL, 0}));
-                    /* line 55 */
+                    /* line 57 */
                     { NrRange t8 = v_rows; long t9 = nr_range_len(t8); int64_t t10 = t8.from;
                         for (long kt8 = 0; kt8 < t9; kt8++, t10 += t8.step) {
                             v_k = t10;
-                            /* line 56 */
+                            /* line 58 */
                             { nr_A_Bools * *t11 = &(&v_b)->f_freeRows;
                                 nr_A_Bools_push(t11, 1);
                             }
-                            /* line 57 */
+                            /* line 59 */
                             { nr_A_Ints * *t12 = &(&v_b)->f_queenRows;
                                 nr_A_Ints_push(t12, -1LL);
                             }
                         } }
-                    /* line 59 */
+                    /* line 61 */
                     { NrRange t13 = v_diagonals; long t14 = nr_range_len(t13); int64_t t15 = t13.from;
                         for (long kt13 = 0; kt13 < t14; kt13++, t15 += t13.step) {
                             v_k = t15;
-                            /* line 60 */
+                            /* line 62 */
                             { nr_A_Bools * *t16 = &(&v_b)->f_freeMaxs;
                                 nr_A_Bools_push(t16, 1);
                             }
-                            /* line 61 */
+                            /* line 63 */
                             { nr_A_Bools * *t17 = &(&v_b)->f_freeMins;
                                 nr_A_Bools_push(t17, 1);
                             }
                         } }
-                    /* line 63 */
+                    /* line 65 */
                     nr_m_Board_placeQueen(&v_b, 0LL);
-                    /* line 64 */
+                    /* line 66 */
                     if (!(v_b.f_solved)) {
-                        /* line 64 */
+                        /* line 66 */
                         v_allCorrect = 0;
                     }
                 } }
         } }
-    /* line 68 */
+    /* line 70 */
     NrString_assign(&v_line, NULL);
-    /* line 69 */
+    /* line 71 */
     nr_str_append(&v_line, "Queens: ", 8);
     int64_t t18 = v_iterations;
     nr_str_append_int(&v_line, t18);
     nr_str_append(&v_line, " runs, all solved: ", 19);
     uint8_t t19 = v_allCorrect;
     nr_str_append_bool(&v_line, t19);
-    /* line 70 */
-    nr_console_print(v_line);
+    /* line 72 */
+    NrBox *t20 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t20);
+    nr_Object_release(t20);
     nr_finish();
+    nr_frame_exit(my_addr);
     nr_R_Board_release(v_b);
     NrString_release(v_line);
 }
@@ -3367,12 +3380,27 @@ static void nr_main(void) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
+    case NR_CLS_String: {
+        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        break; }
     }
+}
+
+NR_FN NrBox *nr_box_String(NrString * v) {
+    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
+    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
+    return b;
+}
+
+NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
+    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
+    return (*(NrString * *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
+    case NR_CLS_String: return "String";
     }
     return "Object";
 }
@@ -3380,6 +3408,7 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
+    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3389,6 +3418,7 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
+    case NR_CLS_String: size = sizeof(NrString *); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3396,7 +3426,8 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
+    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
     }
 }
 
-int main(void) { nr_start(); nr_module0(); nr_main(); return 0; }
+int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }

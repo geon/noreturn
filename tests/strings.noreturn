@@ -3,6 +3,8 @@
 # write, Strings in an array, a literal passed to a method, an Array of Byte
 # of the program's own, and a Byte out of range, which ends the program.
 
+import "console" console
+
 let Strings Array of String
 let Bytes Array of Byte
 Strings define add [ list s String | list push s ]

@@ -6,6 +6,8 @@
 # colon, lowercased and trimmed, and the Int after it. Prints the sum of the
 # Ints and the names' lengths.
 
+import "console" console
+
 let Strings Array of String
 let text String
 let ks Range until 100000

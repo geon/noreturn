@@ -2,6 +2,8 @@
 
 # A counter actor. Its total is the block's own; it lives as long as the block
 # runs. A nonzero message adds to it; 0 asks for the total.
+import "console" console
+
 let counter Address run 0 [ total |
     loop [
         receive amount sender

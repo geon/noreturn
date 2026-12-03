@@ -1,11 +1,31 @@
 # prelude.noreturn: compiled ahead of every program.
 #
-# How append writes the built-in classes. A program replaces any of these
-# with its own `format`, as with any class. The primitives appendDecimal,
-# appendFloat, appendString, appendAddress and appendFields write without dispatching.
-
 # Array's one parameter: the class of an array's elements.
 Array param Item
+
+# ---- Primitives: the messages that need C. ----
+
+# Writing a value into a String, without asking its class's format. A format
+# that replaces the built-in one uses these to write the value itself.
+String define appendDecimal [ text n Int | `nr_str_append_int(&$text, $n);` ]
+String define appendFloat [ text x Float | `nr_str_append_float(&$text, $x);` ]   # 2.0, 0.1, 6.02e+23
+String define appendString [ text s String | `nr_str_append_str(&$text, $s);` ]
+String define appendAddress [ text a Address | `nr_str_append_address(&$text, $a);` ]
+
+Float define sqrt [ x | `$x = sqrt($x);` ]
+Float define floor [ x | `$x = floor($x);` ]
+Float define ceil [ x | `$x = ceil($x);` ]
+Float define round [ x | `$x = round($x);` ]         # halves away from 0
+Float define truncate [ x | `$x = trunc($x);` ]      # toward 0
+
+# `x fromInt n`: x becomes the Float closest to n.
+Float define fromInt [ x n Int | `$x = (double)$n;` ]
+# `n fromFloat x`: n becomes x without its fraction.
+Int define fromFloat [ n x Float | `$n = (int64_t)$x;` ]
+
+# ---- Formats: how append writes the built-in classes. A program replaces any
+# of these with its own `format`, as with any class. appendFields is built in:
+# it writes a record's fields, each by its class's format.
 
 Record format [ text r | text appendFields r ]     # {x: 3, y: 4}
 
@@ -190,6 +210,18 @@ Int define parse [ n text String |
     if ok [ n := value ]
 ]
 
-# `x parse text`: x becomes the Float text spells, the whole of it. Unchanged if
-# text isn't one.
-Float define parse [ x text String | x readFloat text ]
+# `x parse text`: x becomes the Float text spells, the whole of it: no spaces,
+# no +. Unchanged if text isn't one.
+Float define parse [ x text String |
+    `
+        char buf[64];
+        long n = NrString_len($text);
+        if (n > 0 && n < (long)sizeof buf) {
+            memcpy(buf, $text->data, (size_t)n);
+            buf[n] = 0;
+            char *end;
+            double v = strtod(buf, &end);
+            if (*end == 0 && strchr(" \t\r\n+", buf[0]) == NULL) $x = v;
+        }
+    `
+]

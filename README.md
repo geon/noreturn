@@ -114,7 +114,7 @@ let whole 0
 whole fromFloat f   # f without its fraction; an error if it doesn't fit
 ```
 
-`%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
+`%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`, prelude methods written in C text, like `fromInt` and `fromFloat`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
 
 ## Arrays and ranges
 
@@ -178,7 +178,7 @@ size parse value                  # the Int (or Float) value spells; unchanged i
 space isSpace text.0              # a space, a tab, a carriage return or a newline
 ```
 
-These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is unboxed before it is passed (`let text String` then `text := line`). `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` calls `readFloat`, a primitive like `appendFloat`: reading a Float exactly needs C.
+These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is unboxed before it is passed (`let text String` then `text := line`). `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
 A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A path can't change a Byte in place: write `text put 0 72`, not `text.0 := 72`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
 
@@ -198,7 +198,7 @@ Line format [ text l |
 
 Copies of the class use it too, unless they have their own. Which format writes a class is decided when compiling: its last `format` in the program, so an `append` written before the `format` statement uses it too.
 
-Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendString` (a String), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Record`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
+Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendString` (a String) and `appendAddress`, prelude methods in C text, and `appendFields` (a record as `{x: 3, y: 4}`), which is built in since it is made for each record class. `Record`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
 
 A program replaces a built-in class's format like any other. To write the number itself, the block uses the primitive, since `append` would ask Int's format again:
 

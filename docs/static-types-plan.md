@@ -211,10 +211,18 @@ Each stage ends with every example and test passing and the benchmarks run.
   mailbox and a coroutine (8 MB reserved, a few pages used) per connection
   it ever had, on top of the session actor programs already make. Worth
   fixing for long-running servers: an actor that can end itself.
-- Next candidates: the numeric and format primitives (`sqrt` and the like,
-  `readFloat`, `appendFloat`, `appendDecimal`) as prelude methods with C
-  text. Comparisons can't move: they set a Bool from two arguments of any
-  class, and methods dispatch on the receiver alone.
+- The numeric and format primitives moved too: `sqrt`, `floor`, `ceil`,
+  `round`, `truncate`, `fromInt`, `fromFloat`, `appendDecimal`,
+  `appendFloat`, `appendString` and `appendAddress` are prelude methods in C
+  text, and `readFloat` is gone into Float's `parse`. `appendFields` stays
+  built in: it is generated per record class. Misuse now reads as any
+  method's ("Int does not understand 'sqrt'", "fromInt: n is Int, got
+  Float"). The benchmarks didn't move. Comparisons can't move: they set a
+  Bool from two arguments of any class, and methods dispatch on the
+  receiver alone. Arithmetic could (`Int define +`), but nothing would
+  shrink much: the checker's rule for it is a few lines.
+- Next: an actor that can end itself, so servers stop keeping an actor per
+  connection forever.
 
 ## Stage 4
 

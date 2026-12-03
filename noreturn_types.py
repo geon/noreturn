@@ -578,14 +578,6 @@ class Checker:
         elif name == "%":
             self.expect("Int", t, line, "% receiver")
             self.expect("Int", args[0], line, "%")
-        elif name in ("sqrt", "floor", "ceil", "round", "truncate"):
-            self.expect("Float", t, line, f"{name} receiver")
-        elif name == "fromInt":
-            self.expect("Float", t, line, "fromInt receiver")
-            self.expect("Int", args[0], line, "fromInt")
-        elif name == "fromFloat":
-            self.expect("Int", t, line, "fromFloat receiver")
-            self.expect("Float", args[0], line, "fromFloat")
         elif name in OPS:
             self.expect("Bool", t, line, f"{name} receiver")
             if name in ("==", "!="):
@@ -612,9 +604,6 @@ class Checker:
             if elem is None:
                 raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
             self.check_function(args[0], [elem], line, "each")
-        elif name == "readFloat":
-            self.expect("Float", t, line, "readFloat receiver")
-            self.expect("String", args[0], line, "readFloat")
         elif name in ("from", "until", "by"):
             if not (t == OBJECT or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
@@ -664,20 +653,12 @@ class Checker:
             self.expect("String", t, line, "append")
             if self.recording and isinstance(args[0], str):
                 self.appended.setdefault(args[0], line)
-        elif name in ("appendDecimal", "appendFloat", "appendString", "appendAddress", "appendFields"):
+        elif name == "appendFields":
             self.expect("String", t, line, name)
             a = args[0]
-            if name == "appendDecimal":
-                self.expect("Int", a, line, name)
-            elif name == "appendFloat":
-                self.expect("Float", a, line, name)
-            elif name == "appendAddress":
-                self.expect("Address", a, line, name)
-            elif name == "appendString":
-                self.expect("String", a, line, name)
-            elif name == "appendFields" and a != OBJECT and not self.classes.is_record(a):
+            if a != OBJECT and not self.classes.is_record(a):
                 raise CompileError(line, f"appendFields: expected a record, got {name_of(a)}")
-            elif name == "appendFields" and self.recording and a != OBJECT:
+            elif self.recording and a != OBJECT:
                 # Each field is written by its class's format.
                 for n, _ in self.classes.fields[a]:
                     self.appended.setdefault(self.classes.field(a, n)[1], line)

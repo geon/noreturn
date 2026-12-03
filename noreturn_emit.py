@@ -38,8 +38,6 @@ from noreturn_types import C_NAME_RE, Scope, c_names
 # The classes the runtime writes itself while they keep the prelude's format.
 DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
                  "String": "nr_str_append_str", "Address": "nr_str_append_address"}
-# The formatting primitives the prelude's formats call, by the class they write.
-PRIMITIVES = {"appendDecimal": "Int", "appendFloat": "Float", "appendString": "String", "appendAddress": "Address"}
 # The messages that take a block, and what the block's receiver is.
 BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
 
@@ -50,7 +48,6 @@ PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0
               "Object": "NULL", "Address": "-1"}  # an Address is nowhere until actor binds it
 SCALARS = ("Int", "Float", "Bool", "Address")
 RANGE_FIELDS = {"from": "from", "until": "until", "by": "step"}
-FLOAT_OPS = {"sqrt": "sqrt", "floor": "floor", "ceil": "ceil", "round": "round", "truncate": "trunc"}
 
 
 def literal(text):
@@ -795,7 +792,7 @@ class Frame:
             if m.name == "is" and k == 1:  # the class to test for
                 out.append((a.val, "Class"))
                 continue
-            if a.kind == "str" and m.name in ("append", "appendString"):
+            if a.kind == "str" and m.name == "append":
                 out.append((a, "String literal"))
                 continue
             if a.kind == "block":
@@ -941,14 +938,6 @@ class Frame:
             self.emit(f"{x} = !{x};", depth)
         elif name in ("&&", "||"):
             self.emit(f"{x} = {x} {name} {a[0]};", depth)
-        elif name in FLOAT_OPS:
-            self.emit(f"{x} = {FLOAT_OPS[name]}({x});", depth)
-        elif name == "readFloat":
-            self.emit(f"nr_read_float({p}, {a[0]});", depth)
-        elif name == "fromInt":
-            self.emit(f"{x} = (double){a[0]};", depth)
-        elif name == "fromFloat":
-            self.emit(f"{x} = (int64_t){a[0]};", depth)
         elif name == "actor" and t == "Address":
             self.gen_actor(p, args, line, depth)
         elif name in RANGE_FIELDS and t == "Range":
@@ -968,11 +957,6 @@ class Frame:
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
         elif name == "append" and t == "String":
             self.gen_append(p, args[0], m, depth)
-        elif name in PRIMITIVES and t == "String":
-            if ts[0] == "String literal":
-                self.append_literal(p, a[0].val, depth)
-            else:
-                self.emit(f"{DIRECT_APPEND[PRIMITIVES[name]]}({p}, {a[0]});", depth)
         elif name == "appendFields" and t == "String":
             self.gen_append_fields(p, args[0], m, depth)
         elif name in BLOCK_MESSAGES and ts[-1] == "Block":
@@ -992,10 +976,8 @@ class Frame:
             want = [t]
         elif name in ("&&", "||"):
             want = ["Bool"]
-        elif name in ("fromInt", "from", "until", "by"):
+        elif name in ("from", "until", "by"):
             want = ["Int"]
-        elif name == "fromFloat":
-            want = ["Float"]
         elif name in ("<", ">", "<=", ">="):
             l, r = ts
             if l == r == "Object":

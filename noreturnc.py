@@ -49,9 +49,6 @@ sys.modules.setdefault("noreturnc", sys.modules[__name__])
 BUILTINS = {
     ":=": 1,  # replace the value, keeping its class
     "+": 1, "-": 1, "*": 1, "/": 1, "%": 1,  # + - * /: Ints or Floats; %: Ints
-    "sqrt": 0, "floor": 0, "ceil": 0, "round": 0, "truncate": 0,  # Float
-    "fromInt": 1,    # float fromInt n: the Float closest to n
-    "fromFloat": 1,  # n fromFloat f: f without its fraction
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "!": 0, "&&": 1, "||": 1,
     "push": 1, "pop": 0, "put": 2, "swap": 2, "filter": 1,  # pop: drop the last element
@@ -64,11 +61,10 @@ BUILTINS = {
     # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
     #   let r Range from 2 until 10 by 2     2, 4, 6, 8
     "from": 1, "until": 1, "by": 1,
-    "readFloat": 1,  # x readFloat text: the Float text spells; unchanged if none. Float parse uses it
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
-    "appendDecimal": 1, "appendFloat": 1, "appendString": 1, "appendAddress": 1, "appendFields": 1,
+    "appendFields": 1,
     "actor": 2,  # address actor state [ state message sender | ... ]
 }
 # Control flow: statements, with the number of arguments each takes.

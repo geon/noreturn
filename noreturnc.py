@@ -18,7 +18,7 @@ See README.md and docs/spec.md for the language. In short:
         loop [ receive text sender; ... ]      it takes messages as it goes
     ]
     send printer "hello"                       queue a message (the sender goes along)
-    receive reply                              wait for a message to this frame
+    receive reply                              wait for a message to this actor
     call prices item price                     send, and wait for the answer to this message only
     import "console" console                   the address of the terminal
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,

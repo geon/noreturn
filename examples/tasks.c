@@ -2273,10 +2273,10 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 }
 
 /* ---- mailboxes ----
- * Every address names a mailbox. An actor's mailbox is its block's: the block
- * runs once and takes messages with receive; the actor and its mailbox end
- * when the block returns. Any other frame gets a mailbox when it first sends
- * or receives, and loses it when it ends. Messages are Objects.
+ * Every address names a mailbox: an actor's, the main program's, or a call's
+ * reply address. An actor's block runs once and takes messages with receive;
+ * the actor and its mailbox end when the block returns. Methods and blocks
+ * use the mailbox of the actor running them. Messages are Objects.
  *
  * Every actor is a task: a coroutine with its own stack. A task that receives
  * on an empty mailbox yields to the scheduler and is woken when a message
@@ -2397,7 +2397,7 @@ static NrMsg *nr_dequeue(int64_t addr) {
 static void nr_drop(NrMsg *m) { nr_Object_release(m->body); free(m); }
 
 /* The calls waiting for an answer: each call's own address, and the address
- * it called. A frame in a call waits on one, so there are few. */
+ * it called. An actor in a call waits on one, so there are few. */
 typedef struct { int64_t me, to; } NrCall;
 static NrCall *nr_calls;
 static int nr_ncalls, nr_capcalls;
@@ -2419,13 +2419,15 @@ static void nr_kill(int64_t addr) {
     nr_free_slots[nr_nfree++] = NR_SLOT(addr);
 }
 
-/* A frame's own address, made on first use; freed when the frame ends. */
-NR_FN int64_t nr_frame_address(int64_t *addr) {
-    if (*addr < 0) *addr = nr_new_address();
-    return *addr;
-}
-NR_FN void nr_frame_exit(int64_t addr) {
-    if (addr >= 0) nr_kill(addr);
+static int64_t nr_main_address = -1;  /* the main program's, made on first use */
+
+/* The address of the running actor, or of the main program: what its sends
+ * carry as sender and where its receives read. Methods and blocks run as
+ * part of the actor that calls them, and have no address of their own. */
+NR_FN int64_t nr_actor_address(void) {
+    if (nr_current) return nr_current->addr;
+    if (nr_main_address < 0) nr_main_address = nr_new_address();
+    return nr_main_address;
 }
 
 /* Any value, as append writes it, on a line of its own. */
@@ -2439,14 +2441,14 @@ static void nr_console_print_Object(NrBox *b) {
 }
 
 /* send to message: the message is boxed, and borrowed here. */
-NR_FN void nr_send(int64_t *self_addr, int64_t to, NrBox *body) {
-    if (to < 0) nr_fail("send: this address is nowhere; bind it with actor first");
+NR_FN void nr_send(int64_t to, NrBox *body) {
+    if (to < 0) nr_fail("send: this address is nowhere; bind it with run first");
     NrMailbox *b = nr_mailbox(to);
-    if (!b) return; /* a finished frame */
+    if (!b) return; /* an actor that has ended */
     if (b->kind == NR_CONSOLE) {
         nr_console_print_Object(body);
     } else {
-        nr_enqueue(to, body, nr_frame_address(self_addr));
+        nr_enqueue(to, body, nr_actor_address());
     }
 }
 
@@ -2541,11 +2543,6 @@ NR_FN void nr_unwatch(int fd) {
     nr_nwatches = k;
 }
 
-/* The running actor's address; -1 on the main program. */
-NR_FN int64_t nr_actor_address(void) {
-    return nr_current ? nr_current->addr : -1;
-}
-
 /* Wait until a watched descriptor can be read, and tell its actor. Returns 0
  * if nothing is watched. */
 static int nr_poll(void) {
@@ -2582,12 +2579,11 @@ static int nr_step(void) {
     return 1;
 }
 
-/* receive message sender: wait until a message for this frame arrives.
+/* Wait until mailbox me, the running actor's or a call's, has a message.
  * Returns it, owned, and its sender. An actor that takes a message lets the
  * others have a turn first, so one that is never short of messages can't
  * starve them. */
-NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
-    int64_t me = nr_frame_address(self_addr);
+static NrBox *nr_receive_at(int64_t me, int64_t *sender) {
     NrMsg *m;
     if (nr_current) {
         while (!(m = nr_dequeue(me))) nr_block_on(me);
@@ -2605,8 +2601,14 @@ NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
     return body;
 }
 
-/* call to message answer: send from an address of the call's own, wait for
- * the first message to it, and free the address, so later ones reach nothing.
+/* receive message sender: the running actor's next message. */
+NR_FN NrBox *nr_receive(int64_t *sender) {
+    return nr_receive_at(nr_actor_address(), sender);
+}
+
+/* call to message answer: send from a reply address made for the call, wait
+ * for the first message to it, and free it, so later ones reach nothing. The
+ * actor waits meanwhile; its own mailbox queues.
  * Returns the answer, owned: nil if the address reaches nothing, or stops
  * reaching anything before it answers. */
 NR_FN NrBox *nr_call(int64_t to, NrBox *body) {
@@ -2614,8 +2616,7 @@ NR_FN NrBox *nr_call(int64_t to, NrBox *body) {
     NrMailbox *b = nr_mailbox(to);
     if (!b) return NULL;
     if (b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
-    int64_t me = -1, from;
-    nr_frame_address(&me);
+    int64_t me = nr_new_address(), from;
     if (nr_ncalls == nr_capcalls) {
         nr_capcalls = nr_capcalls ? nr_capcalls * 2 : 16;
         nr_calls = realloc(nr_calls, sizeof(NrCall) * (size_t)nr_capcalls);
@@ -2623,7 +2624,7 @@ NR_FN NrBox *nr_call(int64_t to, NrBox *body) {
     }
     nr_calls[nr_ncalls++] = (NrCall){me, to};
     nr_enqueue(to, body, me);
-    NrBox *answer = nr_receive(&me, &from);
+    NrBox *answer = nr_receive_at(me, &from);
     for (int k = 0; k < nr_ncalls; k++)
         if (nr_calls[k].me == me) { nr_calls[k] = nr_calls[--nr_ncalls]; break; }
     nr_kill(me);
@@ -2658,7 +2659,7 @@ static void nr_start(void) {
     sigaction(SIGBUS, &sa, NULL);
 }
 
-/* When the main frame ends, keep running until nothing can happen anymore. */
+/* When the main program ends, keep running until nothing can happen anymore. */
 NR_FN void nr_finish(void) {
     while (nr_step()) {}
 }
@@ -3239,14 +3240,13 @@ static void nr_module1(void) {
 }
 
 NR_FN void nr_block2(int64_t *self) {
-    int64_t my_addr = nr_actor_address();
     NrBox * v_msg = NULL; (void)v_msg;
     int64_t v_sender = -1; (void)v_sender;
     uint8_t v_registering = 0; (void)v_registering;
     /* line 9 */
     for (;;) {
         /* line 10 */
-        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+        { int64_t t2; NrBox *t1 = nr_receive(&t2);
             v_sender = t2;
             nr_Object_assign(&v_msg, t1);
             nr_Object_release(t1);
@@ -3263,7 +3263,7 @@ NR_FN void nr_block2(int64_t *self) {
             (*self) = t5;
         } else {
             /* line 14 */
-            nr_send(&my_addr, (*self), v_msg);
+            nr_send((*self), v_msg);
         }
     }
     nr_Object_release(v_msg);
@@ -3280,27 +3280,26 @@ static void nr_drop5(void *env) {
 }
 
 NR_FN void nr_block6(int64_t *self, int64_t v_relay, int64_t v_console) {
-    int64_t my_addr = nr_actor_address();
     NrBox * v_start = NULL; (void)v_start;
     int64_t v_from = -1; (void)v_from;
     NrBox * v_go = NULL; (void)v_go;
     NrString * v_line = NULL; (void)v_line;
     /* line 21 */
-    { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+    { int64_t t2; NrBox *t1 = nr_receive(&t2);
         v_from = t2;
         nr_Object_assign(&v_start, t1);
         nr_Object_release(t1);
         }
     /* line 22 */
     NrBox *t3 = nr_box_Int(0LL);
-    nr_send(&my_addr, v_relay, t3);
+    nr_send(v_relay, t3);
     nr_Object_release(t3);
     /* line 23 */
     NrBox *t4 = nr_box_Int(1LL);
-    nr_send(&my_addr, v_from, t4);
+    nr_send(v_from, t4);
     nr_Object_release(t4);
     /* line 24 */
-    { int64_t t6; NrBox *t5 = nr_receive(&my_addr, &t6);
+    { int64_t t6; NrBox *t5 = nr_receive(&t6);
         (void)t6;
         nr_Object_assign(&v_go, t5);
         nr_Object_release(t5);
@@ -3315,7 +3314,7 @@ NR_FN void nr_block6(int64_t *self, int64_t v_relay, int64_t v_console) {
     nr_Object_release(t7);
     /* line 27 */
     NrBox *t8 = nr_box_String(v_line);
-    nr_send(&my_addr, v_console, t8);
+    nr_send(v_console, t8);
     nr_Object_release(t8);
     nr_Object_release(v_start);
     nr_Object_release(v_go);
@@ -3333,7 +3332,6 @@ static void nr_drop9(void *env) {
 }
 
 NR_FN void nr_block10(int64_t *self, int64_t v_console) {
-    int64_t my_addr = nr_actor_address();
     NrBox * v_self = NULL; (void)v_self;
     int64_t v_sender = -1; (void)v_sender;
     NrString * v_line = NULL; (void)v_line;
@@ -3341,7 +3339,7 @@ NR_FN void nr_block10(int64_t *self, int64_t v_console) {
     /* line 39 */
     for (;;) {
         /* line 40 */
-        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+        { int64_t t2; NrBox *t1 = nr_receive(&t2);
             v_sender = t2;
             nr_Object_assign(&v_self, t1);
             nr_Object_release(t1);
@@ -3354,7 +3352,7 @@ NR_FN void nr_block10(int64_t *self, int64_t v_console) {
         nr_str_append_int(&v_line, t3);
         /* line 43 */
         NrBox *t4 = nr_box_String(v_line);
-        nr_send(&my_addr, v_console, t4);
+        nr_send(v_console, t4);
         nr_Object_release(t4);
         /* line 44 */
         (*self) += 1LL;
@@ -3369,7 +3367,7 @@ NR_FN void nr_block10(int64_t *self, int64_t v_console) {
         }
         /* line 47 */
         int64_t t6 = nr_unbox_Address(v_self, "send: address must be Address, got %s");
-        nr_send(&my_addr, t6, v_self);
+        nr_send(t6, v_self);
     }
     nr_Object_release(v_self);
     NrString_release(v_line);
@@ -3386,17 +3384,16 @@ static void nr_drop13(void *env) {
 }
 
 NR_FN void nr_block14(int64_t *self, int64_t v_console) {
-    int64_t my_addr = nr_actor_address();
     NrBox * v_msg = NULL; (void)v_msg;
     /* line 51 */
-    { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+    { int64_t t2; NrBox *t1 = nr_receive(&t2);
         (void)t2;
         nr_Object_assign(&v_msg, t1);
         nr_Object_release(t1);
         }
     /* line 52 */
     NrBox *t3 = nr_box_String(NR_LIT("late got its message", 20));
-    nr_send(&my_addr, v_console, t3);
+    nr_send(v_console, t3);
     nr_Object_release(t3);
     nr_Object_release(v_msg);
 }
@@ -3412,7 +3409,6 @@ static void nr_drop17(void *env) {
 }
 
 static void nr_main(void) {
-    int64_t my_addr = -1;
     int64_t v_console = -1; (void)v_console;
     int64_t v_relay = -1; (void)v_relay;
     int64_t v_a = -1; (void)v_a;
@@ -3438,10 +3434,10 @@ static void nr_main(void) {
     nr_run(&v_a, t5, nr_run8, nr_drop9); }
     /* line 30 */
     NrBox *t6 = nr_box_Int(0LL);
-    nr_send(&my_addr, v_a, t6);
+    nr_send(v_a, t6);
     nr_Object_release(t6);
     /* line 31 */
-    { int64_t t8; NrBox *t7 = nr_receive(&my_addr, &t8);
+    { int64_t t8; NrBox *t7 = nr_receive(&t8);
         (void)t8;
         nr_Object_assign(&v_one, t7);
         nr_Object_release(t7);
@@ -3456,11 +3452,11 @@ static void nr_main(void) {
     nr_Object_release(t9);
     /* line 34 */
     NrBox *t10 = nr_box_String(v_line);
-    nr_send(&my_addr, v_console, t10);
+    nr_send(v_console, t10);
     nr_Object_release(t10);
     /* line 35 */
     NrBox *t11 = nr_box_Int(2LL);
-    nr_send(&my_addr, v_relay, t11);
+    nr_send(v_relay, t11);
     nr_Object_release(t11);
     /* line 38 */
     v_spinner = -1;
@@ -3478,14 +3474,13 @@ static void nr_main(void) {
     nr_run(&v_late, t15, nr_run16, nr_drop17); }
     /* line 54 */
     NrBox *t16 = nr_box_Address(v_spinner);
-    nr_send(&my_addr, v_spinner, t16);
+    nr_send(v_spinner, t16);
     nr_Object_release(t16);
     /* line 55 */
     NrBox *t17 = nr_box_Int(0LL);
-    nr_send(&my_addr, v_late, t17);
+    nr_send(v_late, t17);
     nr_Object_release(t17);
     nr_finish();
-    nr_frame_exit(my_addr);
     nr_Object_release(v_one);
     NrString_release(v_line);
 }

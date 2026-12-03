@@ -582,10 +582,8 @@ class Emitter:
 class Frame:
     """One C function: a module's top level, or one version of a method."""
 
-    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False,
-                 runs=False):
+    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False):
         self.em = em
-        self.runs = runs  # run's block: its address is the actor's, freed when the actor ends
         self.classes = em.classes
         self.fn = fn
         self.scope = scope
@@ -611,7 +609,6 @@ class Frame:
                              and (self.em.managed(self.vtype(p, 0)) or p in self.record_params)]
         self.lines = []
         self.temps = 0
-        self.uses_mailbox = False  # it sends or receives: my_addr, its address, made on first use
         self.pending = []  # releases of boxes read through Objects, after the statement
         self.depth = 1
 
@@ -886,8 +883,7 @@ class Frame:
         if scope is None:
             raise not_yet(a.line, "a block checked for more than one set of classes here")
         params, stmts = a.val
-        child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True,
-                      runs=m.name == "run")
+        child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True)
         child.generate()
         cargs, release, copies = [], [], []
         for name, t in child.captures.items():
@@ -1266,8 +1262,7 @@ class Frame:
             c, t = self.expr(a[1])
             body = self.convert(c, t, "Object", None, depth, release)
             if m.name == "send":
-                self.uses_mailbox = True
-                self.emit(f"nr_send(&my_addr, {to}, {body});", depth)
+                self.emit(f"nr_send({to}, {body});", depth)
                 for r in release:
                     self.emit(r, depth)
             else:  # its own address, not the frame's: only the answer comes to it
@@ -1278,9 +1273,8 @@ class Frame:
                 self.gen_take(a[2].val, got, "call", m.line, depth + 1)
                 self.emit("}", depth + 1)
         elif m.name == "receive":
-            self.uses_mailbox = True
             got, frm = self.temp(), self.temp()
-            self.emit(f"{{ int64_t {frm}; NrBox *{got} = nr_receive(&my_addr, &{frm});", depth)
+            self.emit(f"{{ int64_t {frm}; NrBox *{got} = nr_receive(&{frm});", depth)
             if len(a) > 1:
                 self.emit(f"{self.var(a[1].val, m.line)[0]} = {frm};", depth + 1)
             else:
@@ -1439,11 +1433,6 @@ class Frame:
                            else f"    nr_x{self.module}_{name} = v_{name};")
         if self.fn == "nr_main":  # run what is left until nothing can happen
             out.append("    nr_finish();")
-        if self.uses_mailbox and self.runs:  # the actor's address: ending the actor frees it
-            out.insert(1, "    int64_t my_addr = nr_actor_address();")
-        elif self.uses_mailbox:
-            out.insert(1, "    int64_t my_addr = -1;")
-            out.append("    nr_frame_exit(my_addr);")
         changed_captures = [n for n in self.captures if n in self.changed]
         for name in self.locals + self.owned_params + changed_captures:
             heap = self.em.managed(self.vtype(name, 0))

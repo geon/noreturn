@@ -109,10 +109,10 @@ Control flow is statements, not messages:
     stop                             ends the innermost loop or for
     for n numbers [ ... ]            n is set to each element in turn
     send address message
-    receive reply                    waits for a message to this frame
-    receive reply sender             and binds the Address of the frame that sent it
-    call address message answer      sends from an address of its own, and waits for
-                                     the first message to it: the answer
+    receive reply                    waits for a message to this actor
+    receive reply sender             and binds the Address to reply to
+    call address message answer      sends from a reply address of its own, and waits
+                                     for the first message to it: the answer
     match value                      runs the case for value's class
         Circle [ c | ... ]           c is value, as a Circle
         Nil [ ... ]
@@ -130,7 +130,7 @@ A condition is a Bool variable, set by comparisons beforehand:
 The source of `for` is an Array, a String or a Range.
 
 `match` takes an Object or a closed Object and runs the first case naming
-its class exactly. A case's parameter is a local of the frame, like `for`'s
+its class exactly. A case's parameter is a local of the method or block, like `for`'s
 variable, set to a copy of the value; a case's body, like `if`'s, is this
 scope, so a stop in it ends the loop around the match. A closed Object's
 cases cover every class it holds, unless an `else` takes the rest; an Object
@@ -152,10 +152,13 @@ Brackets make one of two things, told apart by parameters:
 A block passed directly to a message takes its parameter classes from that
 message: `numbers map [ n | n * 2 ]`. Declared classes must agree with it.
 
-A frame is a running method or block: its variables, and the place `receive`
-waits on.
+Methods and blocks have variables but no address: they run as part of the
+actor that calls them (the main program counts as an actor). A send in a
+method carries the actor's address, and a receive in a method reads the
+actor's mailbox.
 
-`call` doesn't use the frame's address: it makes one for the call, sends the
+`call` doesn't use the actor's address: it makes a reply address for the
+call, sends the
 message from it, waits for the first message to it, and frees it, so a
 second reply reaches nothing. The answer goes into its variable, checked
 against the variable's class as it arrives; a new variable is an Object,
@@ -195,12 +198,14 @@ reads as `Object of Circle Nil Square`.
 
 `address run value [ v | ... ]` makes address a new actor: a coroutine with
 its own stack, which runs the block once, on a copy of value, starting at the
-next turn. The block's frame has the actor's address, so its `receive` reads
-the actor's mailbox; an actor that serves many messages loops around
-`receive`. Messages are Objects. The actor ends when the block returns: the
-messages still queued for it are dropped, and its address reaches nothing
-from then on. A frame that takes a message lets the others have a turn
-first. No address is built in: the console and the network are libraries
+next turn. Only actors have mailboxes: the address is the actor's, every
+`send` in the block, and in the methods it calls, carries it as the sender,
+and every `receive` there reads its mailbox. An actor that serves many
+messages loops around `receive`. Messages are Objects. The actor ends when
+the block returns: the messages still queued for it are dropped, and its
+address reaches nothing from then on. An actor that takes a message lets
+the others have a turn first. `sender` is where to reply: the sending
+actor, or a call's reply address. No address is built in: the console and the network are libraries
 (`import "console" console`).
 
 `let Room Address of M` makes an address class that takes only M: `send`
@@ -233,7 +238,7 @@ the library. A literal is a String holding its UTF-8 bytes.
 ## Not yet
 
 - **Control flow as messages.** The goal is control flow written as ordinary
-  message sends, without a frame object. The obstacle: a body must change the
+  message sends, with no special receiver for them. The obstacle: a body must change the
   variables of the scope it is written in, and under value semantics a value
   passed to a message can't reach back into its sender's scope.
 - **Buffer as the primitive.** A fixed-size C array would be the one heap

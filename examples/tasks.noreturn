@@ -1,4 +1,4 @@
-# tasks.noreturn: every actor is a coroutine, so waiting frames resume in any order.
+# tasks.noreturn: every actor is a coroutine, so waiting actors resume in any order.
 
 # 1. An actor waits while main waits too. The actor's go-ahead can only come
 #    after main resumes.

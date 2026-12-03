@@ -12,7 +12,7 @@
 #   a String (or any value, as append writes it)   writes it to the client
 #   nil                                            closes it
 #   its own address    attaches it: every line it reads, and nil when the client
-#                      leaves, goes to the sending frame
+#                      leaves, goes to the sending actor
 #   an Int             asks for one thing: 0 the next line, n the next n bytes
 # A line comes without its \r\n. What a connection reads waits until someone
 # attaches or asks.
@@ -72,8 +72,8 @@ let Listen Record field port Int field listener Listener
 # A connection's state. mode: 0 keep what it reads, 1 send every line to the
 # owner (attached), 2 answer one request at a time (pending: one is waiting;
 # want: 0 a line, n that many bytes). outgoing waits for the write that is out
-# (writing) to come back; job is a write for the pool, or 0. closing: the
-# owner closed it or the client left, and it closes when no write is out.
+# (writing) to come back. closing: the owner closed it or the client left, and
+# it closes when no write is out.
 let Connection Record
     field fd Int
     field listener Listener
@@ -84,7 +84,6 @@ let Connection Record
     field buffer String
     field outgoing String
     field writing Bool
-    field job Int
     field closing Bool
 
 # `conn deliver`: pass on what conn has read, as its mode says.
@@ -131,9 +130,8 @@ Connection define deliver [ conn |
     ]
 ]
 
-# `conn flush`: what is waiting to be written becomes conn.job, unless a write
-# is out already. The actor sends the job to the pool itself, so that the Done
-# comes back to it rather than to this method's frame.
+# `conn flush`: hand what is waiting to be written to the pool, unless a write
+# is out already. The Done comes back to the connection's actor.
 Connection define flush [ conn |
     let busy conn.writing
     let empty Bool == conn.outgoing.length 0
@@ -143,9 +141,9 @@ Connection define flush [ conn |
         let text conn.outgoing
         let job 0
         ` $job = nr_socket_write_job((int)$fd, $text); `
-        conn.job := job
         conn.outgoing := ""
         conn.writing := true
+        send pool job
     ]
 ]
 
@@ -240,12 +238,6 @@ Address define connect [ conn fd Int listener Listener |
                             ]
                     ]
                 ]
-            let job c.job
-            let ready Bool > job 0
-            if ready [
-                c.job := 0
-                send pool job
-            ]
         ]
     ]
     ` nr_watch((int)$fd, $conn); `

@@ -274,8 +274,8 @@ let counter Address run 0 [ total |
     ]
 ]
 
-send counter 5              # the sending frame's address goes along as sender
-receive reply               # suspends this frame until a message arrives
+send counter 5              # the sending actor's address goes along as sender
+receive reply               # suspends this actor until a message arrives
 ```
 
 The actor's variables are the block's own, so they last as long as it runs. It starts at the next turn, without waiting for a message, and ends when the block returns: messages still queued for it are dropped. A session that serves one client is straight-line code:
@@ -288,7 +288,7 @@ let session Address run client [ client |
 ]
 ```
 
-Every actor runs as a coroutine with its own stack. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and an actor that takes a message lets the others have a turn first, so a busy one can't starve them. See `examples/tasks.noreturn`.
+Every actor runs as a coroutine with its own stack. A waiting actor doesn't hold up anyone else: actors resume in whatever order their messages arrive, and an actor that takes a message lets the others have a turn first, so a busy one can't starve them. See `examples/tasks.noreturn`.
 
 An address can say what it takes. `Address of M` takes only M, so sending anything else is a compile error, and the actor's block receives M, with no `else` needed when it matches a closed Object:
 
@@ -323,9 +323,11 @@ let shop Address run 0 [ s |
 ]
 ```
 
-A second reply to a call's address reaches nothing. An actor that ends before it answers, or had ended already, answers `nil`, so a call never waits for an answer that can't come; `std/http` reads a request this way, and gets `nil` from a connection whose client left. A method's frame has an address of its own too, so a `send` and a `receive` in a method work the same way. See `tests/calls.noreturn`.
+A second reply to a call's address reaches nothing. An actor that ends before it answers, or had ended already, answers `nil`, so a call never waits for an answer that can't come; `std/http` reads a request this way, and gets `nil` from a connection whose client left. See `tests/calls.noreturn`.
 
-When a frame or an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
+Only actors have mailboxes; the main program counts as one. A method or a block has no address of its own: it runs as part of the actor that calls it, so a `send` in a method carries the actor's address, and a `receive` in a method takes the actor's next message. A method that needs one particular answer uses `call`.
+
+When an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
 
 The `console` library's `console` is the address of an actor that prints every message it gets, as `append` writes it, on a line of its own. It prints as the message is sent, so what was sent before a run-time error comes out ahead of it:
 
@@ -345,7 +347,7 @@ contents readFile "notes.txt"          # the file's bytes; unchanged if it can't
 written writeFile "notes.txt" text     # true if the file was written, replacing it
 ```
 
-Those two wait for the file, and the whole program waits with them. The library's `files` actor doesn't: it hands each request to a thread and answers the sender when the file is done, while other frames and actors go on. A `ReadFile` is answered with the contents, or `nil` if the file can't be read; a `WriteFile` with whether it was written:
+Those two wait for the file, and the whole program waits with them. The library's `files` actor doesn't: it hands each request to a thread and answers the sender when the file is done, while other actors go on. A `ReadFile` is answered with the contents, or `nil` if the file can't be read; a `WriteFile` with whether it was written:
 
 ```
 import "files" files ReadFile WriteFile
@@ -367,7 +369,7 @@ listen.listener := lobby
 send network listen
 ```
 
-The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
+The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until an actor attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending actor, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
 
 Each connection is an actor written in `std/network.noreturn`, with C text for the system calls. The runtime's only part is waiting: an actor that calls `nr_watch` on a socket gets `nil`, from nowhere, when the socket can be read. Writing is done on a thread, one write at a time per connection, so a client that is slow to read holds up only its own connection. A connection closed with `nil` closes once what was sent to it before is written.
 

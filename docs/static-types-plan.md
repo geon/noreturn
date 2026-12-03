@@ -285,8 +285,17 @@ Each stage ends with every example and test passing and the benchmarks run.
   The console fails at once. std/http's `readFrom` calls its connection. The answer variable is
   bound like receive's (Object if new, else checked on arrival:
   `Frame.gen_take`, shared with receive). `tests/calls.noreturn` covers it.
-  Next, maybe: methods' sends use the caller's address (the network's
-  `flush` could then send its job itself), with `call` for isolation.
+- Only actors have mailboxes (the main program counts as one, with an
+  address made on first use: `nr_actor_address`). Methods and blocks have
+  no address: `my_addr`, `uses_mailbox`, `nr_frame_address` and
+  `nr_frame_exit` are gone, `nr_send(to, body)` sends as the running actor,
+  and `nr_receive(&sender)` reads its mailbox (`nr_receive_at` reads a
+  call's). `call` is how a method waits for one particular answer.
+  std/network's `flush` sends its job to the pool itself. The docs no
+  longer speak of frames. examples/mailboxes shows ended actors' slots
+  being reused instead of method frames'.
+- Real (Scheme) continuations: not planned; notes in docs/continuations.md.
+  `call`'s reply address is a promise, not a continuation.
 
 ## Stage 4
 

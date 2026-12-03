@@ -26,8 +26,16 @@ get _retain, _release and _assign functions; storing a value retains it.
 String is Array of Byte, NrString in the runtime. A Byte reads as an Int, and
 storing one checks it is 0 to 255. A literal is a buffer made where it is first
 used and held there, shared by every copy.
+
+An Object is a box (NrBox): the value's class and the value; NULL is nil. A
+value is boxed where it meets an Object, and unboxed, its class checked at run
+time, where an Object meets a class. A message to an Object is a dispatch
+function: a switch on the box's class, each case the message compiled for that
+class. The classes that meet Object are known only once the whole program is
+generated, so the cases, and the boxes' own functions, are made last.
 """
 from noreturnc import BUILTINS, LITERALS, OPS, CompileError, c_string, let_targets
+from noreturn_types import Scope
 
 # The classes the runtime writes itself while they keep the prelude's format.
 DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
@@ -39,8 +47,9 @@ BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
 
 # The C type of each built-in class the back end knows.
 C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t", "Range": "NrRange",
-           "String": "NrString *"}
-PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0, 1})", "String": "NULL"}
+           "String": "NrString *", "Object": "NrBox *"}
+PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0, 1})", "String": "NULL",
+              "Object": "NULL"}
 SCALARS = ("Int", "Float", "Bool")
 RANGE_FIELDS = {"from": "from", "until": "until", "by": "step"}
 FLOAT_OPS = {"sqrt": "sqrt", "floor": "floor", "ceil": "ceil", "round": "round", "truncate": "trunc"}
@@ -53,6 +62,18 @@ def literal(text):
 
 def not_yet(line, what):
     return CompileError(line, f"not in the typed back end yet: {what}")
+
+
+class Site:
+    """A message to an Object: a C function switching on the box's class. kind
+    is "send" (a message, after the path steps rest) or "append" (writing an
+    Object into a String). cases: class -> C lines, filled in as classes turn up."""
+
+    def __init__(self, fn, kind, m=None, rest=(), params=(), indexes=()):
+        self.fn, self.kind, self.m, self.rest = fn, kind, m, list(rest)
+        self.params = list(params)    # [(C parameter, class)]: the message's arguments
+        self.indexes = list(indexes)  # Int variables the path steps index with
+        self.cases = {}
 
 
 def changed_names(stmts, acc):
@@ -86,6 +107,11 @@ class Emitter:
         self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
         self.method_names = {}  # (id of the method's block, class) -> C function
         self.formats = {}  # class -> (format block, its scope for the class, C function)
+        self.formats_made = False  # after this, a format is generated as soon as it is needed
+        self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
+        self.sites = []    # [Site]
+        self.equals = set()  # classes whose nr_eq_<class> is generated
+        self.compares_objects = False  # == on Objects: nr_eq_Object is generated last
         self.counter = 0
 
     def new_name(self, prefix):
@@ -131,6 +157,8 @@ class Emitter:
     def managed(self, cls):
         """The C prefix of a class's _retain, _release and _assign, or None for
         a class whose values hold no counted buffer."""
+        if cls == "Object":
+            return "nr_Object"
         if self.classes.is_array(cls):
             return self.array(cls)
         if self.classes.is_record(cls) and cls != "Range" and any(self.managed(f) for _, f in self.fields(cls)):
@@ -197,7 +225,7 @@ class Emitter:
         while checker.appended.keys() - done:
             cls = min(checker.appended.keys() - done)
             done.add(cls)
-            if cls in DIRECT_APPEND and cls not in self.custom_formats:
+            if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls in ("Object", "Nil"):
                 continue
             block = checker.format_for(cls)
             if block is None or cls == "Object":
@@ -214,16 +242,19 @@ class Emitter:
                 for m in s.msgs if s.target[0] == "class" else []:
                     if m.name == "define":
                         self.gen_method(m)
-        for cls, (block, scope, fn) in self.formats.items():
+        for cls, (block, scope, fn) in list(self.formats.items()):
             params, stmts = block.val
             Frame(self, fn, scope, params[0], params[1:], stmts, cls="String").generate()
+        self.formats_made = True
         last = len(self.comp.modules) - 1
         for k, module in enumerate(self.comp.modules):
             fn = "nr_main" if k == last else f"nr_module{k}"
             Frame(self, fn, self.checker.scopes[k], None, [], module.stmts, top=True,
                   module=None if k == last else k).generate()
+        self.finish_objects()
         out = ["/* Generated by noreturnc --typed. */", runtime, ""]
         out.extend(self.types)
+        out.append("enum { NR_CLS_Nil" + "".join(f", NR_CLS_{c}" for c in self.dynamic) + " };")
         out.append("")
         out.extend(self.globals)
         out.append("")
@@ -235,6 +266,232 @@ class Emitter:
         calls = " ".join(f"nr_module{k}();" for k in range(len(self.comp.modules) - 1))
         out.append(f"int main(void) {{ {calls} nr_main(); return 0; }}")
         return "\n".join(out) + "\n"
+
+    # -- made when needed: formats, and method versions an Object dispatch calls
+
+    def ensure_format(self, cls, line):
+        """The format append runs for cls, checked and compiled if it isn't yet."""
+        if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls in self.formats:
+            return
+        block = self.checker.format_for(cls)
+        if block is None:
+            raise not_yet(line, f"append of {self.display(cls)}")
+        fn = f"nr_f_{cls}"
+        self.formats[cls] = (block, self.checker.check_format(block, cls), fn)
+        if self.formats_made:
+            params, stmts = block.val
+            Frame(self, fn, self.formats[cls][1], params[0], params[1:], stmts, cls="String").generate()
+
+    def ensure_method(self, block, cls, name, line):
+        """The C function of a method's version for cls, checked and compiled if
+        no call reached it while checking: one an Object dispatch calls."""
+        key = (id(block), cls)
+        if key in self.method_names:
+            return self.method_names[key]
+        declared = [self.classes.resolve(cls, c) or "Object" for c in block.param_classes[1:]]
+        self.checker.check_method(name, cls, declared, line)
+        scope = next(sc for c, sc in self.checker.method_instances[id(block)] if c == cls)
+        fn = self.method_names[key] = f"nr_m_{cls}_{name}"
+        params, stmts = block.val
+        Frame(self, fn, scope, params[0], params[1:], stmts, cls=cls).generate()
+        if self.captures.get(fn):
+            raise not_yet(line, f"{name} on {self.display(cls)} through an Object: it uses top-level values")
+        return fn
+
+    # -- equality: two values of a class are equal if what they hold is
+
+    def eq(self, cls, x, y, line):
+        """A C expression: whether x and y, of class cls, are equal. Inside
+        arrays and records, Objects of different classes are just unequal."""
+        if cls in SCALARS:
+            return f"({x} == {y})"
+        if cls == "Object":
+            self.compares_objects = True
+            return f"nr_eq_Object({x}, {y})"
+        record = self.classes.is_record(cls)
+        if cls not in self.equals:
+            self.equals.add(cls)
+            ct = self.ctype(cls, line)
+            if record:
+                proto = f"NR_FN int nr_eq_{cls}(const {ct} *a, const {ct} *b)"
+                same = [self.eq(f, f"a->{m}", f"b->{m}", line) for m, f in self.fields(cls)] or ["1"]
+                body = [f"    return {' && '.join(same)};"]
+            elif self.classes.is_array(cls):
+                arr = self.array(cls)
+                proto = f"NR_FN int nr_eq_{cls}(const {arr} *a, const {arr} *b)"
+                body = ["    if (a == b) return 1;", f"    long n = {arr}_len(a);",
+                        f"    if (n != {arr}_len(b)) return 0;"]
+                if self.classes.holds_bytes(cls):
+                    body.append("    return n == 0 || memcmp(a->data, b->data, (size_t)n) == 0;")
+                else:
+                    elem = self.classes.elem[cls]
+                    body.append(f"    for (long k = 0; k < n; k++) "
+                                f"if (!{self.eq(elem, 'a->data[k]', 'b->data[k]', line)}) return 0;")
+                    body.append("    return 1;")
+            else:
+                raise not_yet(line, f"comparing {self.display(cls)} values")
+            self.functions.append((proto, [proto + " {"] + body + ["}"]))
+        return f"nr_eq_{cls}(&{x}, &{y})" if record else f"nr_eq_{cls}({x}, {y})"
+
+    # -- Object
+
+    def class_id(self, cls):
+        if cls == "Nil":
+            return "NR_CLS_Nil"
+        if cls not in self.dynamic:
+            self.dynamic.append(cls)
+        return f"NR_CLS_{cls}"
+
+    def box(self, cls, line):
+        """The function boxing a value of cls."""
+        self.ctype(cls, line)
+        self.class_id(cls)
+        return f"nr_box_{cls}"
+
+    def unbox(self, cls, line):
+        """The function checking a box holds cls, and reading its value."""
+        self.ctype(cls, line)
+        self.class_id(cls)
+        return f"nr_unbox_{cls}"
+
+    def site(self, kind, m=None, rest=(), params=(), indexes=()):
+        if kind == "append":
+            found = [s for s in self.sites if s.kind == "append"]
+            if found:
+                return found[0].fn
+            site = Site("nr_append_Object", kind)
+        else:
+            site = Site(self.new_name("nr_dispatch"), kind, m, rest, params, indexes)
+        self.sites.append(site)
+        return site.fn
+
+    def gen_case(self, site, cls):
+        """One case of a dispatch: the message, or the append, for a box of cls."""
+        scope = Scope()
+        scope.vars.update({g: "Int" for g in site.indexes})
+        frame = Frame(self, site.fn, scope, None, [], [])
+        line = site.m.line if site.m else 0
+        try:
+            value = f"(*({self.ctype(cls, line)} *)NR_PAYLOAD(b))"
+        except CompileError:
+            return [f"nr_fail(\"{self.display(cls)} cannot be boxed here yet\");"]
+        if site.kind == "append":
+            try:
+                frame.gen_append("s", (value, cls), None, 0)
+            except CompileError as e:
+                return [f"nr_fail({c_string(e.msg)});"]
+            return frame.lines
+        m = site.m
+        try:
+            p, t, rest = frame.path_ref_from(f"&{value}", cls, site.rest, line)
+        except CompileError:
+            # As the old runtime says it: the first step that fails.
+            t = cls
+            for g in site.rest:
+                if self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
+                    t = self.classes.field(t, g)[1]
+                elif self.classes.is_array(t):
+                    t = self.classes.element(t)
+                else:
+                    break
+            if self.classes.is_record(t):
+                return [f"nr_fail(\"path: %s has no field '%s'\", {c_string(self.display(t))}, {c_string(str(g))});"]
+            return [f"nr_fail(\"path: cannot step into %s\", {c_string(self.display(t))});"]
+        args = [(f"(*{c})" if self.classes.is_record(at) else c, at) for c, at in site.params]
+        try:
+            frame.send_now(p, t, m, args, 0, rest)
+        except CompileError as e:
+            unknown = (m.name not in BUILTINS and self.classes.find_method(t, m.name) is None) \
+                or e.msg == f"not in the typed back end yet: the message {m.name}"
+            if unknown:
+                return [f"nr_fail(\"%s does not understand '%s'\", {c_string(self.display(t))}, "
+                        f"{c_string(m.name)});"]
+            return [f"nr_fail({c_string(e.msg)});"]
+        return frame.lines
+
+    def finish_objects(self):
+        """Fill in the dispatch cases, until no new class meets Object, then the
+        functions of the boxes themselves."""
+        progress = True
+        while progress:
+            progress = False
+            for site in list(self.sites):
+                for cls in list(self.dynamic):
+                    if cls not in site.cases:
+                        site.cases[cls] = self.gen_case(site, cls)
+                        progress = True
+        for site in self.sites:
+            if site.kind == "append":
+                proto = f"static void {site.fn}(NrString **s, NrBox *b)"
+                body = ["    switch (nr_class_of(b)) {",
+                        "    case NR_CLS_Nil: nr_str_append(s, \"nil\", 3); break;"]
+            else:
+                ps = ["NrBox **p"] + [f"const {self.ctype(at, 0)} *{c}" if self.classes.is_record(at)
+                                       else f"{self.ctype(at, 0)} {c}" for c, at in site.params]
+                ps += [f"int64_t v_{g}" for g in site.indexes]
+                proto = f"static void {site.fn}({', '.join(ps)})"
+                what = "path: cannot step into %s" if site.rest else f"%s does not understand '{site.m.name}'"
+                body = ["    nr_Object_unique(p);", "    NrBox *b = *p;", "    switch (nr_class_of(b)) {"]
+            for cls, lines in site.cases.items():
+                body.append(f"    case NR_CLS_{cls}: {{")
+                body.extend("        " + x for x in lines)
+                body.append("        break; }")
+            if site.kind != "append":
+                body.append(f"    default: nr_fail({c_string(what)}, nr_class_name(nr_class_of(b)));")
+            body.append("    }")
+            self.functions.append((proto, [proto + " {"] + body + ["}"]))
+        names = ["    case NR_CLS_Nil: return \"Nil\";"]
+        release, size, retain = [], [], []
+        for cls in self.dynamic:
+            names.append(f"    case NR_CLS_{cls}: return {c_string(self.display(cls))};")
+            try:
+                ct = self.ctype(cls, 0)
+            except CompileError:
+                continue
+            fn, v = self.managed(cls), f"(*({ct} *)NR_PAYLOAD(b))"
+            size.append(f"    case NR_CLS_{cls}: size = sizeof({ct}); break;")
+            if fn:
+                release.append(f"    case NR_CLS_{cls}: {fn}_release({v}); break;")
+                retain.append(f"    case NR_CLS_{cls}: {fn}_retain({v}); break;")
+            proto = f"NR_FN NrBox *nr_box_{cls}({ct} v)"
+            self.functions.append((proto, [proto + " {", f"    NrBox *b = nr_box_new(NR_CLS_{cls}, sizeof({ct}));",
+                                           f"    {v} = v;" + (f" {fn}_retain(v);" if fn else ""),
+                                           "    return b;", "}"]))
+            proto = f"NR_FN {ct} nr_unbox_{cls}(NrBox *b, const char *fmt)"
+            self.functions.append((proto, [proto + " {", f"    if (nr_class_of(b) != NR_CLS_{cls}) "
+                                                         "nr_fail(fmt, nr_class_name(nr_class_of(b)));",
+                                           f"    return {v};", "}"]))
+        if self.compares_objects:
+            cases = []
+            for cls in self.dynamic:
+                try:
+                    ct = self.ctype(cls, 0)
+                    v = f"(*({ct} *)NR_PAYLOAD(" + "{}))"
+                    cases.append(f"    case NR_CLS_{cls}: return {self.eq(cls, v.format('a'), v.format('b'), 0)};")
+                except CompileError:
+                    pass
+            proto = "NR_FN int nr_eq_Object(NrBox *a, NrBox *b)"
+            self.functions.append((proto, [proto + " {", "    if (a == b) return 1;",
+                                           "    if (nr_class_of(a) != nr_class_of(b)) return 0;",
+                                           "    switch (nr_class_of(a)) {"] + cases + ["    }", "    return 1;", "}"]))
+            proto = "NR_FN int nr_eq_objects(NrBox *a, NrBox *b, const char *op)"
+            self.functions.append((proto, [proto + " {", "    if (nr_class_of(a) != nr_class_of(b))",
+                                           "        nr_fail(\"'%s': cannot compare %s with %s\", op, "
+                                           "nr_class_name(nr_class_of(a)), nr_class_name(nr_class_of(b)));",
+                                           "    return nr_eq_Object(a, b);", "}"]))
+        proto = "static const char *nr_class_name(int cls)"
+        self.functions.append((proto, [proto + " {", "    switch (cls) {"] + names
+                               + ["    }", "    return \"Object\";", "}"]))
+        proto = "NR_FN void nr_Object_release(NrBox *b)"
+        self.functions.append((proto, [proto + " {", "    if (!b || --b->rc) return;", "    switch (b->cls) {"]
+                               + release + ["    }", "    free(b);", "}"]))
+        proto = "NR_FN void nr_Object_unique(NrBox **p)"
+        self.functions.append((proto, [proto + " {", "    NrBox *b = *p;", "    if (!b || b->rc == 1) return;",
+                                       "    size_t size = 0;", "    switch (b->cls) {"] + size + [
+                                       "    }", "    NrBox *c = nr_alloc(sizeof(NrBox) + size);",
+                                       "    memcpy(c, b, sizeof(NrBox) + size);", "    c->rc = 1;",
+                                       "    b->rc--;", "    *p = b = c;", "    switch (b->cls) {"] + retain
+                               + ["    }", "}"]))
 
     def gen_method(self, m):
         block = m.args[1]
@@ -332,13 +589,13 @@ class Frame:
         name = a.val
         if name in ("true", "false"):
             return ("1" if name == "true" else "0"), "Bool"
-        if name in LITERALS:
-            raise not_yet(line, "nil")
+        if name == "nil":
+            return "NULL", "Nil"
         if name[0].isupper():
             return self.em.prototype(name, line), name
         c, t = self.var(name, line)
-        if t == "Object" or not isinstance(t, str):
-            raise not_yet(line, "Object")
+        if not isinstance(t, str):
+            raise not_yet(line, f"{name}, a block")
         return c, t
 
     def index(self, g, line):
@@ -358,22 +615,30 @@ class Frame:
                     c, t = f"{arr}_at({c}, {self.index(g, line)})", self.classes.element(t)
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 c, t = f"{c}.{self.em.member(t, g)}", self.classes.field(t, g)[1]
+            elif t == "Object":
+                raise not_yet(line, "reading a path through an Object")
             else:
                 raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
 
     def path_ref(self, root, segs, line):
-        """(C pointer to the place a path names, made unique, its class)."""
         c, t = self.var(root, line)
-        p = f"&{c}" if c != "(*self)" else "self"
-        for g in segs:
+        return self.path_ref_from(f"&{c}" if c != "(*self)" else "self", t, segs, line)
+
+    def path_ref_from(self, p, t, segs, line):
+        """(C pointer to the place segs name from the place p of class t, made
+        unique, its class, the steps left). The walk stops at an Object: the
+        steps after it depend on the class of what it holds."""
+        for k, g in enumerate(segs):
+            if t == "Object":
+                return p, t, segs[k:]
             if self.classes.is_array(t):
                 p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.classes.element(t)
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 p, t = f"&({p})->{self.em.member(t, g)}", self.classes.field(t, g)[1]
             else:
                 raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
-        return p, t
+        return p, t, []
 
     # -- statements
 
@@ -414,7 +679,7 @@ class Frame:
         if s.let:
             name, value = s.let
             c, t = self.var(name, s.line)
-            self.store(c, t, value, depth)
+            self.store(c, t, value, name, depth)
         if kind == "var":
             c, t = self.var(s.target[1], s.line)
             for m in s.msgs:
@@ -424,24 +689,46 @@ class Frame:
             for m in s.msgs:
                 # The arguments are read before the place is made unique.
                 args = self.args(m, depth)
-                p, t = self.path_ref(root, segs, s.line)
+                p, t, rest = self.path_ref(root, segs, s.line)
                 pe = self.temp()
                 self.emit(f"{{ {self.em.ctype(t, s.line)} *{pe} = {p};", depth)
-                self.send(pe, t, m, args, depth + 1)
+                self.send(pe, t, m, args, depth + 1, rest)
                 self.emit("}", depth)
 
     def copy_to(self, target, t, c, depth):
         fn = self.em.managed(t)
         self.emit(f"{fn}_assign(&{target}, {c});" if fn else f"{target} = {c};", depth)
 
-    def store(self, target, t, value, depth):
-        """target := value, for let: a copy of the value."""
+    def store(self, target, t, value, name, depth):
+        """let name value: target becomes a copy of the value."""
         c, vt = self.expr(value)
-        heap = self.em.managed(t)
-        if heap:
-            self.emit(f"{heap}_assign(&{target}, {c});", depth)
+        release = []
+        if t == "Object":
+            c = self.convert(c, vt, t, None, depth, release)
+            self.emit(f"nr_Object_let(&{target}, {c}, {c_string(name)});", depth)
         else:
-            self.emit(f"{target} = {c};", depth)
+            c = self.convert(c, vt, t, f"let {name}: it holds {self.em.display(t)}, cannot hold %s", depth, release)
+            heap = self.em.managed(t)
+            self.emit(f"{heap}_assign(&{target}, {c});" if heap else f"{target} = {c};", depth)
+        for line in release:
+            self.emit(line, depth)
+
+    def convert(self, c, frm, to, fmt, depth, release):
+        """c, of class frm, as a value of class to. It is boxed where it meets an
+        Object, into a box the caller releases (added to release). An Object is
+        unboxed where it meets a class: fmt is the error if the box holds
+        another, with %s for the class it holds."""
+        if frm == to or (to != "Object" and frm != "Object"):
+            return c
+        tmp = self.temp()
+        if to == "Object":
+            if frm == "Nil":
+                return "NULL"
+            self.emit(f"NrBox *{tmp} = {self.em.box(frm, 0)}({c});", depth)
+            release.append(f"nr_Object_release({tmp});")
+        else:
+            self.emit(f"{self.em.ctype(to, 0)} {tmp} = {self.em.unbox(to, 0)}({c}, {c_string(fmt)});", depth)
+        return tmp
 
     def append_literal(self, p, text, depth):
         n = len(text.encode("utf-8"))
@@ -451,7 +738,10 @@ class Frame:
         """Evaluate a message's arguments into temporaries: [(C name, class)].
         A literal String that append writes stays as it is."""
         out = []
-        for a in m.args:
+        for k, a in enumerate(m.args):
+            if m.name == "is" and k == 1:  # the class to test for
+                out.append((a.val, "Class"))
+                continue
             if a.kind == "str" and m.name in ("append", "appendString"):
                 out.append((a, "String literal"))
                 continue
@@ -498,18 +788,18 @@ class Frame:
         args = self.args(m, depth)
         self.send(p, t, m, args, depth)
 
-    def send(self, p, t, m, args, depth):
+    def send(self, p, t, m, args, depth, rest=()):
         """Send m to the value at C pointer p, of class t. An argument that holds
         buffers may share one with the receiver (`piles push piles.0`, `g grab g`):
         it is held for the message, so changing the receiver copies that buffer
         first and the argument stays as it was."""
         held = [(self.em.managed(at), c) for c, at in args
-                if at != "String literal" and c != "NULL" and self.em.managed(at)]
+                if at not in ("String literal", "Class") and c != "NULL" and self.em.managed(at)]
         if not self.em.managed(t):
             held = []
         for fn, c in held:
             self.emit(f"{fn}_retain({c});", depth)
-        self.send_now(p, t, m, args, depth)
+        self.send_now(p, t, m, args, depth, rest)
         for fn, c in held:
             self.emit(f"{fn}_release({c});", depth)
         for c, at in args:
@@ -517,22 +807,77 @@ class Frame:
                 for line in c[2]:
                     self.emit(line, depth)
 
-    def send_now(self, p, t, m, args, depth):
+    def send_dynamic(self, p, rest, m, args, depth):
+        """A message to an Object, after the path steps rest: a call to a
+        dispatch function, given the arguments and the Ints rest indexes with."""
+        params, call = [], [p]
+        for c, at in args:
+            if at == "Block":
+                raise not_yet(m.line, f"a block as an argument of {m.name}, sent to an Object")
+            if at == "String literal":
+                c, at = literal(c.val), "String"
+            if at == "Nil":
+                at = "Object"
+            params.append((f"a{len(params)}", at))
+            call.append(f"&{c}" if self.classes.is_record(at) else c)
+        indexes = []
+        for g in rest:
+            if isinstance(g, str) and (self.scope.vars.get(g) or self.scope.lookup(g)) == "Int":
+                indexes.append(g)
+                call.append(self.var(g, m.line)[0])
+        fn = self.em.site("send", m, rest, params, indexes)
+        self.emit(f"{fn}({', '.join(call)});", depth)
+
+    def send_now(self, p, t, m, args, depth, rest=()):
         name, line = m.name, m.line
+        if t == "Object" and (rest or name != ":="):
+            self.send_dynamic(p, rest, m, args, depth)
+            return
         x = p[1:] if p.startswith("&") else f"(*{p})"
         a = [c for c, _ in args]
         ts = [k for _, k in args]
+        release = []
         if name == ":=":
             heap = self.em.managed(t)
-            if heap:
-                self.emit(f"{heap}_assign({p}, {a[0]});", depth)
+            if t == "Object":
+                v = self.convert(a[0], ts[0], t, None, depth, release)
+                self.emit(f"nr_Object_set({p}, {v});", depth)
             else:
-                self.emit(f"{x} = {a[0]};", depth)
+                v = self.convert(a[0], ts[0], t, f":=: this is {self.em.display(t)}, cannot hold %s", depth, release)
+                self.emit(f"{heap}_assign({p}, {v});" if heap else f"{x} = {v};", depth)
+        elif name == "is":
+            cls = a[1]
+            if ts[0] != "Object":
+                self.emit(f"{x} = {int(ts[0] == cls)};", depth)
+            elif cls == "Object":  # no value is exactly an Object
+                self.emit(f"{x} = 0;", depth)
+            else:
+                self.emit(f"{x} = nr_class_of({a[0]}) == {self.em.class_id(cls)};", depth)
         elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
             if t == "Int" and name in ("/", "%"):
                 self.emit(f"{x} = nr_{'div' if name == '/' else 'mod'}({x}, {a[0]});", depth)
             else:
                 self.emit(f"{x} {name}= {a[0]};", depth)
+        elif name in ("==", "!=") and not (ts[0] in SCALARS and ts[1] in SCALARS):
+            l, r = ts
+            if l == "Object" and r == "Object":
+                same = f"nr_eq_objects({a[0]}, {a[1]}, {c_string(name)})"
+                self.em.compares_objects = True
+            else:
+                if r == "Nil":
+                    a[1], r = "NULL", "Object"
+                if l == "Nil":
+                    a[0], l = "NULL", "Object"
+                cls = r if l == "Object" else l
+                u = [self.convert(c, k, cls, f"'{name}': cannot compare " + ("%s with " + self.em.display(cls)
+                     if k2 == 0 else self.em.display(cls) + " with %s"), depth, release)
+                     for k2, (c, k) in enumerate(zip(a[:2], (l, r)))]
+                if cls == "Object":
+                    same = f"nr_eq_objects({u[0]}, {u[1]}, {c_string(name)})"
+                    self.em.compares_objects = True
+                else:
+                    same = self.em.eq(cls, u[0], u[1], line)
+            self.emit(f"{x} = {'!' if name == '!=' else ''}{same};", depth)
         elif name in OPS:
             if ts[0] not in SCALARS:
                 raise not_yet(line, f"comparing {self.em.display(ts[0])} values")
@@ -553,6 +898,10 @@ class Frame:
             self.emit(f"{x}.{RANGE_FIELDS[name]} = {a[0]};", depth)
         elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
             arr = self.em.array(t)
+            if name in ("push", "put"):
+                elem = self.classes.element(t)
+                a[-1] = self.convert(a[-1], ts[-1], elem, f"{name}: {self.em.display(t)} holds "
+                                     f"{self.em.display(elem)}, got %s", depth, release)
             if name == "pop":
                 self.emit(f"{arr}_pop({p}, {c_string(self.em.display(t))});", depth)
             elif name in ("push", "put") and self.classes.holds_bytes(t):
@@ -575,6 +924,8 @@ class Frame:
             raise not_yet(line, f"the message {name}")
         else:
             self.gen_call(p, t, m, args, depth)
+        for r in release:
+            self.emit(r, depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -584,8 +935,13 @@ class Frame:
         if t in DIRECT_APPEND and t not in self.em.custom_formats:
             self.emit(f"{DIRECT_APPEND[t]}({p}, {c});", depth)
             return
-        if t not in self.em.formats:
-            raise not_yet(m.line, f"append of {self.em.display(t)}")
+        if t == "Nil":
+            self.append_literal(p, "nil", depth)
+            return
+        if t == "Object":  # by the format of the class the box holds
+            self.emit(f"{self.em.site('append')}({p}, {c});", depth)
+            return
+        self.em.ensure_format(t, m.line if m else 0)
         self.emit(f"{self.em.formats[t][2]}({p}, {'&' if self.classes.is_record(t) else ''}{c});", depth)
 
     def gen_append_fields(self, p, arg, m, depth):
@@ -605,11 +961,17 @@ class Frame:
         block = self.classes.find_method(t, m.name)
         if block is None:
             raise CompileError(m.line, f"{self.em.display(t)} does not understand '{m.name}'")
-        fn = self.em.method_names.get((id(block), t))
-        if fn is None:
-            raise not_yet(m.line, f"{m.name} on {self.em.display(t)}: no version was checked for it")
-        a = [f"&{c}" if self.classes.is_record(at) else c for c, at in args]
+        fn = self.em.ensure_method(block, t, m.name, m.line)
+        declared = [self.classes.resolve(t, c) or "Object" for c in block.param_classes[1:]]
+        a, release = [], []
+        for (c, at), want, param in zip(args, declared, block.val[0][1:]):
+            if at != want and "Object" not in (at, want) and not self.em.checker.fits(want, at):
+                raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
+            c = self.convert(c, at, want, f"{m.name}: {param} is {self.em.display(want)}, got %s", depth, release)
+            a.append(f"&{c}" if self.classes.is_record(want) else c)
         self.emit(f"{fn}({', '.join([p] + a)});", depth)
+        for r in release:
+            self.emit(r, depth)
 
     def gen_block_loop(self, p, t, m, args, depth):
         """A message with a block: a C loop over the source, calling the block's
@@ -694,6 +1056,8 @@ class Frame:
 
     def cond(self, a):
         c, t = self.expr(a)
+        if t == "Object":
+            return f"{self.em.unbox('Bool', a.line)}({c}, \"condition: expected a Bool, got %s\")"
         if t != "Bool":
             raise CompileError(a.line, f"expected a Bool, got {self.em.display(t)}")
         return c
@@ -792,8 +1156,8 @@ class Frame:
                 out.append(f"    {self.em.managed(t)}_retain(v_{p});")
         for name in self.locals:
             t = self.vtype(name, 0)
-            if t == "Object" or not isinstance(t, str):
-                raise not_yet(0, f"{name}, an Object")
+            if not isinstance(t, str):
+                raise not_yet(0, f"{name}, a block")
             out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         for name, t in self.captures.items():
             if not self.block:

@@ -176,14 +176,15 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
-- Stage 4's first three slices are done: formats, String as `Array of
-  Byte`, and the String operations as prelude methods. Twelve examples run on the typed back end: the six benchmarks,
+- Stage 4 is done: formats, String as `Array of Byte`, the String operations
+  as prelude methods, and Object. Twelve examples run on the typed back end: the six benchmarks,
   `floats`, `math`, `pipelines`, `format`, `generics` and `quicksort`. The
-  rest need Object or actors (`modules` too: its library's actor appends the
-  message it receives).
+  rest need actors and addresses, stage 5: `records` and `modules` too, which
+  otherwise compile.
 - `tests/typed/` holds the typed back end's own tests: copy on write, records,
-  nested arrays, Floats, modules, blocks, formats, Strings and the String
-  methods (`text`, whose expected output came from the old built-ins). `run_tests.sh` runs each on both
+  nested arrays, Floats, modules, blocks, formats, Strings, the String
+  methods (`text`, whose expected output came from the old built-ins) and
+  Objects with equality. `run_tests.sh` runs each on both
   back ends against one `.expected`. Add one there for any case no example
   reaches; drop it once an example covers the same ground.
 - The typed back end decides `append` when compiling: a class's last
@@ -197,7 +198,10 @@ Each stage ends with every example and test passing and the benchmarks run.
   at 1.3x turned out to be a literal bug (each `NR_LIT` expansion is a buffer
   of its own, so holding a literal argument around a message freed one still
   in use); a literal argument is now taken into a temporary once.
-- Next: stage 4's fourth slice, Object.
+- A built-in message an Object's class doesn't take fails differently on the
+  two: "String does not understand '+'" on the typed back end, the built-in's
+  own check ("+: receiver must be Int, got String") on the old one.
+- Next: stage 5, actors and I/O; see "Stages".
 
 ## Stage 4
 
@@ -232,8 +236,24 @@ Slices, in order:
    piece instead of an error; a slice outside the text fails with the path
    error. The typed back end now marks every method `NR_FN`: the prelude's
    are checked, so compiled, in every program, and C drops the unused ones.
-4. **Object**: boxes, `is`, unboxing with `:=`, dispatch at run time.
-   `records`; stage 5's actor messages need it too.
+4. **Object** (done). A box (`NrBox`) is a counted header with the value's
+   class, followed by the value; NULL is nil. A value is boxed where it meets
+   an Object (a `let` or `:=` into one, `push` and `put` into an `Array of
+   Object`, an Object parameter) and unboxed, its class checked, where an
+   Object meets a class (`:=`, `let`, a condition, a method's parameter). A
+   value keeps its class as before: `:=` and `let` check it, with the old
+   runtime's messages. `is` compares class ids. A message to an Object, or a
+   path through one (`things.0.x + 1`), calls a dispatch function: a switch
+   on the box's class, each case the message compiled for that class, built-in
+   or method; a case that can't work fails at run time, as the old runtime
+   would. A method version a dispatch calls is checked and compiled then.
+   Which classes meet Object is known only once everything else is generated,
+   so the cases, and each class's `nr_box_`/`nr_unbox_`, are made last,
+   repeating until no new class turns up. Not yet: reading a path through an
+   Object (`let v things.0.x`), and blocks sent to an Object.
+   Also here, since `records` needed it: `==` and `!=` on records, arrays,
+   Strings and Objects, by generated `nr_eq_<class>` functions, comparing what
+   they hold, as the old runtime does.
 
 ## Stage 3, first slice: Sieve
 

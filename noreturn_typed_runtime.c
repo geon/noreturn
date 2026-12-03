@@ -204,6 +204,43 @@ NR_FN void nr_read_float(double *x, NrString *t) {
  * shares it and a change copies it. "" is the empty array. */
 #define NR_LIT(text, n) ({ static NrString *nr_lit; if (!nr_lit) nr_str_append(&nr_lit, text, n); nr_lit; })
 
+/* ---- Object ----
+ * A box: a counted header with the value's class, followed by the value. NULL
+ * is nil, of class 0, Nil. Copies share a box; changing a value inside one
+ * copies the box first. What depends on the classes a program boxes is
+ * generated with it: nr_class_name, nr_Object_release, nr_Object_unique, and
+ * per class nr_box_<class> and nr_unbox_<class>. */
+
+typedef struct NrBox { long rc; int cls; } NrBox;
+#define NR_PAYLOAD(b) ((void *)((b) + 1))
+
+static const char *nr_class_name(int cls);
+static void nr_Object_release(NrBox *b);
+static void nr_Object_unique(NrBox **p);
+
+NR_FN inline int nr_class_of(const NrBox *b) { return b ? b->cls : 0; }
+NR_FN inline void nr_Object_retain(NrBox *b) { if (b) b->rc++; }
+NR_FN inline void nr_Object_assign(NrBox **p, NrBox *v) { nr_Object_retain(v); nr_Object_release(*p); *p = v; }
+NR_FN NrBox *nr_box_new(int cls, size_t size) {
+    NrBox *b = nr_alloc(sizeof(NrBox) + size);
+    b->rc = 1;
+    b->cls = cls;
+    return b;
+}
+/* p := v: a value keeps its class, so v must be of the class p holds. */
+NR_FN void nr_Object_set(NrBox **p, NrBox *v) {
+    if (nr_class_of(*p) != nr_class_of(v))
+        nr_fail(":=: this is %s, cannot hold %s", nr_class_name(nr_class_of(*p)), nr_class_name(nr_class_of(v)));
+    nr_Object_assign(p, v);
+}
+/* let name v: the same, except that a place still nil takes any class. */
+NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
+    if (*p && nr_class_of(*p) != nr_class_of(v))
+        nr_fail("let %s: it holds %s, cannot hold %s", name, nr_class_name(nr_class_of(*p)),
+                nr_class_name(nr_class_of(v)));
+    nr_Object_assign(p, v);
+}
+
 /* send console text, until stage 5. */
 NR_FN void nr_console_print(NrString *s) {
     if (s) fwrite(s->data, 1, (size_t)s->len, stdout);

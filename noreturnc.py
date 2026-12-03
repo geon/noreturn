@@ -110,6 +110,7 @@ class Loc(int):
 class CompileError(Exception):
     def __init__(self, line, msg):
         self.file = getattr(line, "file", None)  # None: the file being compiled
+        self.msg = msg
         super().__init__(f"line {line}: {msg}")
 
 

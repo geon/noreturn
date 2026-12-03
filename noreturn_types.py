@@ -58,8 +58,7 @@ class Classes:
         self.elem = {"String": "Byte"}
         # record class -> [(field name, class)], inherited fields first. Range is built in.
         self.fields = {"Record": [],
-                       "Range": [("from", "Int"), ("until", "Int"), ("step", "Int")],
-                       "Listen": [("port", "Int"), ("listener", "Address")]}
+                       "Range": [("from", "Int"), ("until", "Int"), ("step", "Int")]}
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
         self.params = {}    # class -> the parameters it declares, in order
@@ -260,7 +259,7 @@ class Checker:
         self.scopes = []
         for _ in modules:
             scope = Scope()
-            scope.vars.update(console="Address", network="Address")
+            scope.vars.update(console="Address")
             self.scopes.append(scope)
         self.main = self.scopes[-1]
         # A method or format block sees the top level of the module that defines it.

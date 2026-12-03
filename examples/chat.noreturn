@@ -6,6 +6,8 @@
 # Every client gets a session of its own: an actor whose handler runs the
 # whole conversation as straight-line code, waiting for that client's lines.
 
+import "network" Listen network
+
 let AddressArray Array of Address
 let Leave Record field connection Address
 

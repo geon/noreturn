@@ -156,7 +156,8 @@ An actor is a value with a block that runs once per message sent to it:
 `address actor state [ state message sender | ... ]`. The message is an Object,
 and the sender is the Address of the frame that sent it. Every actor runs as a
 coroutine with its own stack, so its block, and anything it calls, may
-`receive` and wait. Built-in addresses: `console`, `network`.
+`receive` and wait. The one built-in address is `console`; the network is a
+library of actors.
 
 Actors run on one thread. Spreading them over a pool of threads would keep these
 semantics, since messages are copies, but adds nothing to the language.

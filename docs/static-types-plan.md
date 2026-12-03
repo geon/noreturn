@@ -198,13 +198,23 @@ Each stage ends with every example and test passing and the benchmarks run.
   one reserved slot fewer, a new actor's address is one lower (the
   `mailboxes` expected output changed for that). Every name C text
   mentions counts as changed, so a parameter it names is retained.
-- Next, if C text reads well: the network the same way. The core would keep
-  one primitive, a frame waiting until a file descriptor is readable, and
-  the socket code, `Listen`, `NR_SOCKET` and the generated `nr_net_`
-  functions would move to `std/`. Then the numeric and format primitives
-  (`sqrt` and the like, `readFloat`, `appendFloat`, `appendDecimal`) as
-  prelude methods. Comparisons can't move: they set a Bool from two
-  arguments of any class, and methods dispatch on the receiver alone.
+- The network moved the same way: `std/network.noreturn` holds `Listen`,
+  the `network` actor, an acceptor actor per listening socket and an actor
+  per connection, with C text for socket, accept, read and write. The
+  runtime keeps `nr_watch(fd, addr)` (one-shot: the actor gets nil from
+  nowhere when fd can be read), `nr_unwatch` and `nr_actor_address`; the
+  scheduler polls the watched descriptors when no task is ready. `network`
+  and `Listen` are no longer built in, so chat and http import them, and
+  the only reserved address is the console (the `mailboxes` output changed
+  again: one fewer reserved slot). The tests, ASan, UBSan and leaks agree.
+- Each connection is now an actor, and actors never end: a server keeps a
+  mailbox and a coroutine (8 MB reserved, a few pages used) per connection
+  it ever had, on top of the session actor programs already make. Worth
+  fixing for long-running servers: an actor that can end itself.
+- Next candidates: the numeric and format primitives (`sqrt` and the like,
+  `readFloat`, `appendFloat`, `appendDecimal`) as prelude methods with C
+  text. Comparisons can't move: they set a Bool from two arguments of any
+  class, and methods dispatch on the receiver alone.
 
 ## Stage 4
 

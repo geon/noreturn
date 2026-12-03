@@ -292,9 +292,10 @@ written writeFile "notes.txt" text     # true if the file was written, replacing
 
 See `examples/files.noreturn`.
 
-`network` is the address of the network. Send it a `Listen`, a built-in record, to listen on `127.0.0.1` at its `port`:
+The `network` library listens for TCP connections. Its `network` is an actor: send it a `Listen` to listen on `127.0.0.1` at its `port`:
 
 ```
+import "network" Listen network
 let listen Listen
 listen.port := 8080
 listen.listener := lobby
@@ -302,6 +303,8 @@ send network listen
 ```
 
 The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
+
+Each connection is an actor written in `std/network.noreturn`, with C text for the system calls. The runtime's only part is waiting: an actor that calls `nr_watch` on a socket gets `nil`, from nowhere, when the socket can be read.
 
 ## C text
 
@@ -330,7 +333,7 @@ import "./lib/tally" tally
 import "math"
 ```
 
-`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays), `files` (`readFile` and `writeFile`) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays), `files` (`readFile` and `writeFile`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

@@ -2040,6 +2040,7 @@ SOFTWARE.
  * Every value has the C type of its class, so there are no tagged values here:
  * only what generated code calls. Arrays are generated per element class from
  * NR_ARRAY; an Object is an NrBox. */
+/* arpa/inet.h, netinet/in.h, poll.h and sys/socket.h are for std/network's C text. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <math.h>
@@ -2297,23 +2298,11 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0 and the
- * network 1. */
+ * addresses of it reach nothing. -1 is nowhere; the console is 0. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
-/* Generated, since they know the program's classes: boxing a String or an
- * Address, an Int or an Address out of a box (1 if it holds one), a Listen's
- * port and listener (0 if it is no Listen). */
-static NrBox *nr_net_text(NrString *t);
-static NrBox *nr_net_address(int64_t a);
-static int nr_net_int(NrBox *b, int64_t *v);
-static int nr_net_is_address(NrBox *b, int64_t *v);
-static int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener);
 
-typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
-/* What a connection does with what it reads: keep it until asked, send every
- * line to its owner as it arrives, or answer one request at a time. */
-enum { NR_HOLD, NR_PUSH, NR_PULL };
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
 /* An actor's handler: its compiled block, called with the environment that
  * holds the actor's state and the values the block uses. */
 typedef void (*NrHandler)(void *env, NrBox *message, int64_t sender);
@@ -2333,20 +2322,12 @@ typedef struct {
     NrTask *waiter;  /* the task blocked until this mailbox gets a message */
     void *env;
     NrHandler run;
-    int fd;          /* a connection's socket */
-    int64_t owner;   /* a connection: who receives what it reads */
-    int mode;        /* a connection: NR_HOLD, NR_PUSH or NR_PULL */
-    int pending;     /* a connection: the owner asked and has no answer yet */
-    long want;       /* a connection: what was asked for: 0 a line, n > 0 that many bytes */
-    char *buf;       /* a connection: what it read and hasn't passed on */
-    long blen, bcap;
 } NrMailbox;
 
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
 #define NR_GEN(addr) ((addr) >> 32)
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
 #define NR_CONSOLE_ADDR 0LL
-#define NR_NETWORK_ADDR 1LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2379,7 +2360,6 @@ static int64_t nr_new_address(void) {
     int64_t gen = b->gen;
     memset(b, 0, sizeof *b);
     b->gen = gen;
-    b->fd = -1;
     return gen << 32 | slot;
 }
 
@@ -2460,10 +2440,6 @@ static void nr_console_print_Object(NrBox *b) {
     NrString_release(t);
 }
 
-static void nr_net_listen(NrBox *request);
-static void nr_socket_write(int64_t id, NrBox *body);
-static void nr_socket_deliver(int64_t id);
-
 /* send to message: the message is boxed, and borrowed here. */
 NR_FN void nr_send(int64_t *self_addr, int64_t to, NrBox *body) {
     if (to < 0) nr_fail("send: this address is nowhere; bind it with actor first");
@@ -2471,26 +2447,6 @@ NR_FN void nr_send(int64_t *self_addr, int64_t to, NrBox *body) {
     if (!b) return; /* a finished frame */
     if (b->kind == NR_CONSOLE) {
         nr_console_print_Object(body);
-    } else if (b->kind == NR_NETWORK) {
-        nr_net_listen(body);
-    } else if (b->kind == NR_SOCKET) {
-        int64_t v;
-        int attach = nr_net_is_address(body, &v) && v == to, ask = nr_net_int(body, &v);
-        if (attach || ask) {
-            /* Attach (its own address): every line comes to this frame. Ask (an
-             * Int): 0 for the next line, n > 0 for the next n bytes. The frame's
-             * address first: making it may move the mailboxes. */
-            int64_t me = nr_frame_address(self_addr);
-            if (ask && v < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)v);
-            b = NR_MAILBOX(to);
-            b->owner = me;
-            b->mode = ask ? NR_PULL : NR_PUSH;
-            b->pending = ask;
-            b->want = ask ? (long)v : 0;
-            nr_socket_deliver(to);
-        } else {
-            nr_socket_write(to, body);
-        }
     } else {
         nr_enqueue(to, body, nr_frame_address(self_addr));
     }
@@ -2559,173 +2515,68 @@ NR_FN void nr_actor(int64_t *self, void *env, NrHandler run) {
     b->waiter = t;
 }
 
-/* ---- the network ----
- * Send the network a Listen, with a port and a listener, to listen on
- * 127.0.0.1:port. The listener then gets a connection's address when a client
- * connects. Send a connection a String to write it, nil to close it, its own
- * address to have every line it reads sent to the sending frame, or an Int to
- * ask for one thing: 0 the next line, n the next n bytes. Its owner gets nil
- * when the client leaves. */
+/* ---- waiting on file descriptors ----
+ * nr_watch(fd, addr): when fd can be read (or is closed), the actor at addr
+ * gets one message, nil, from nowhere (-1); it calls nr_watch again for the
+ * next. nr_unwatch(fd) forgets fd, before it is closed and its number reused.
+ * std/network is built on these. */
 
-typedef struct { int fd; int64_t listener; } NrListen;
-static NrListen *nr_listens;
-static int nr_nlistens;
+typedef struct { int fd; int64_t addr; } NrWatch;
+static NrWatch *nr_watches;
+static int nr_nwatches, nr_capwatches;
 
-static void nr_net_listen(NrBox *request) {
-    int64_t requested, listener;
-    if (!nr_net_listen_request(request, &requested, &listener))
-        nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of(request)));
-    if (requested < 1 || requested > 65535) nr_fail("network: port %lld is not a port", (long long)requested);
-    if (listener < 0) nr_fail("network: the Listen's listener is nowhere");
-    int port = (int)requested;
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    struct sockaddr_in sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sin_family = AF_INET;
-    sa.sin_port = htons((uint16_t)port);
-    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (fd < 0 || bind(fd, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(fd, 16) < 0)
-        nr_fail("network: cannot listen on port %d", port);
-    nr_listens = realloc(nr_listens, sizeof(NrListen) * (size_t)(nr_nlistens + 1));
-    if (!nr_listens) nr_fail("out of memory");
-    nr_listens[nr_nlistens].fd = fd;
-    nr_listens[nr_nlistens].listener = listener;
-    nr_nlistens++;
-}
-
-static void nr_socket_close(int64_t id) {
-    NrMailbox *b = NR_MAILBOX(id);
-    if (b->fd >= 0) close(b->fd);
-    b->fd = -1;
-    free(b->buf);
-    b->buf = NULL;
-    nr_kill(id);
-}
-
-/* Write a message to a connection, as append writes it; nil closes it. */
-static void nr_socket_write(int64_t id, NrBox *body) {
-    if (!body) { nr_socket_close(id); return; }
-    NrString *t = NULL;
-    nr_append_Object(&t, body);
-    long off = 0, n = NrString_len(t);
-    while (off < n) {
-        ssize_t w = write(NR_MAILBOX(id)->fd, t->data + off, (size_t)(n - off));
-        if (w <= 0) break; /* the client is gone; its read side will report it */
-        off += w;
+NR_FN void nr_watch(int fd, int64_t addr) {
+    if (nr_nwatches == nr_capwatches) {
+        nr_capwatches = nr_capwatches ? nr_capwatches * 2 : 16;
+        nr_watches = realloc(nr_watches, sizeof(NrWatch) * (size_t)nr_capwatches);
+        if (!nr_watches) nr_fail("out of memory");
     }
-    NrString_release(t);
+    nr_watches[nr_nwatches].fd = fd;
+    nr_watches[nr_nwatches].addr = addr;
+    nr_nwatches++;
 }
 
-/* Send a String, owned here, to a connection's owner. */
-static void nr_socket_pass(int64_t id, NrString *t) {
-    NrBox *b = nr_net_text(t);
-    NrString_release(t);
-    nr_enqueue(NR_MAILBOX(id)->owner, b, id);
-    nr_Object_release(b);
+NR_FN void nr_unwatch(int fd) {
+    int k = 0;
+    for (int i = 0; i < nr_nwatches; i++)
+        if (nr_watches[i].fd != fd) nr_watches[k++] = nr_watches[i];
+    nr_nwatches = k;
 }
 
-/* Take n bytes off the front of a connection's buffer, as a String. */
-static NrString *nr_socket_take(NrMailbox *b, long n, long skip) {
-    NrString *t = NULL;
-    nr_str_append(&t, b->buf, n);
-    memmove(b->buf, b->buf + n + skip, (size_t)(b->blen - n - skip));
-    b->blen -= n + skip;
-    return t;
+/* The running actor's address; -1 on the main program. */
+NR_FN int64_t nr_actor_address(void) {
+    return nr_current ? nr_current->addr : -1;
 }
 
-/* The next line in a connection's buffer, without its \r\n: 1 if there is one. */
-static int nr_socket_line(NrMailbox *b, NrString **line) {
-    char *nl = b->blen ? memchr(b->buf, '\n', (size_t)b->blen) : NULL;
-    if (!nl) return 0;
-    long end = nl - b->buf, cr = end > 0 && b->buf[end - 1] == '\r';
-    *line = nr_socket_take(b, end - cr, 1 + cr);
-    return 1;
-}
-
-/* Pass on what a connection has read, as its mode says. */
-static void nr_socket_deliver(int64_t id) {
-    NrMailbox *b = NR_MAILBOX(id);
-    NrString *t;
-    if (b->mode == NR_PUSH) {
-        while (nr_socket_line(b, &t)) { nr_socket_pass(id, t); b = NR_MAILBOX(id); }
-    } else if (b->mode == NR_PULL && b->pending) {
-        if (b->want > 0 ? b->blen >= b->want : nr_socket_line(b, &t)) {
-            if (b->want > 0) t = nr_socket_take(b, b->want, 0);
-            b->pending = 0;
-            nr_socket_pass(id, t);
-        }
-    }
-}
-
-/* Data arrived on a connection: keep it, and pass on what its owner wants. */
-static void nr_socket_read(int64_t id) {
-    char tmp[4096];
-    ssize_t n = read(NR_MAILBOX(id)->fd, tmp, sizeof tmp);
-    if (n <= 0) {
-        nr_enqueue(NR_MAILBOX(id)->owner, NULL, id);
-        nr_socket_close(id);
-        return;
-    }
-    NrMailbox *b = NR_MAILBOX(id);
-    if (b->blen + n > b->bcap) {
-        b->bcap = (b->blen + n) * 2;
-        b->buf = realloc(b->buf, (size_t)b->bcap);
-        if (!b->buf) nr_fail("out of memory");
-    }
-    memcpy(b->buf + b->blen, tmp, (size_t)n);
-    b->blen += n;
-    nr_socket_deliver(id);
-}
-
-/* Wait until something happens on the network. Returns 0 if nothing is open. */
-static int nr_net_poll(void) {
-    int n = nr_nlistens;
-    for (int64_t slot = 0; slot < nr_nmailboxes; slot++) n += nr_mailboxes[slot].fd >= 0;
+/* Wait until a watched descriptor can be read, and tell its actor. Returns 0
+ * if nothing is watched. */
+static int nr_poll(void) {
+    int n = nr_nwatches;
     if (n == 0) return 0;
     struct pollfd *fds = nr_alloc(sizeof(struct pollfd) * (size_t)n);
-    int64_t *ids = nr_alloc(sizeof(int64_t) * (size_t)n);
-    int k = 0;
-    for (int l = 0; l < nr_nlistens; l++, k++) {
-        fds[k].fd = nr_listens[l].fd; fds[k].events = POLLIN; ids[k] = -1 - l;
-    }
-    for (int64_t slot = 0; slot < nr_nmailboxes; slot++)
-        if (nr_mailboxes[slot].fd >= 0) {
-            fds[k].fd = nr_mailboxes[slot].fd; fds[k].events = POLLIN;
-            ids[k++] = nr_mailboxes[slot].gen << 32 | slot;
-        }
+    for (int k = 0; k < n; k++) { fds[k].fd = nr_watches[k].fd; fds[k].events = POLLIN; }
     while (poll(fds, (nfds_t)n, -1) < 0)
-        if (errno != EINTR) nr_fail("network: poll failed");
-    for (k = 0; k < n; k++) {
-        if (!(fds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
-        if (ids[k] < 0) {
-            NrListen l = nr_listens[-1 - ids[k]];
-            int cfd = accept(l.fd, NULL, NULL);
-            if (cfd < 0) continue;
-            int64_t id = nr_new_address();
-            NrMailbox *b = NR_MAILBOX(id);
-            b->kind = NR_SOCKET;
-            b->fd = cfd;
-            b->owner = l.listener;  /* gets nil if the client leaves before anyone attaches or asks */
-            b->mode = NR_HOLD;
-            NrBox *a = nr_net_address(id);
-            nr_enqueue(l.listener, a, NR_NETWORK_ADDR);
-            nr_Object_release(a);
-        } else if (nr_mailbox(ids[k]) && nr_mailbox(ids[k])->fd >= 0) {
-            nr_socket_read(ids[k]);
-        }
+        if (errno != EINTR) nr_fail("poll failed");
+    /* The ones that fired stop being watched; tell their actors after, since a
+     * message may be the last thing that keeps the table as it is. */
+    int64_t *ready = nr_alloc(sizeof(int64_t) * (size_t)n);
+    int nready = 0, k = 0;
+    for (int i = 0; i < n; i++) {
+        if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) ready[nready++] = nr_watches[i].addr;
+        else nr_watches[k++] = nr_watches[i];
     }
+    nr_nwatches = k;
+    for (int i = 0; i < nready; i++) nr_enqueue(ready[i], NULL, -1);
     free(fds);
-    free(ids);
+    free(ready);
     return 1;
 }
 
-/* Run one ready task until it blocks or yields, or wait for the network.
+/* Run one ready task until it blocks or yields, or wait on a descriptor.
  * 0 if nothing can ever happen again. */
 static int nr_step(void) {
     NrTask *t = nr_runq_pop();
-    if (!t) return nr_net_poll();
+    if (!t) return nr_poll();
     nr_current = t;
     if (mco_resume(t->co) != MCO_SUCCESS) nr_fail("internal: cannot resume a task");
     nr_current = NULL;
@@ -2763,7 +2614,7 @@ static void nr_on_fault(int sig, siginfo_t *info, void *uc) {
 }
 
 static void nr_start(void) {
-    signal(SIGPIPE, SIG_IGN); /* a client that disconnects must not kill the server */
+    signal(SIGPIPE, SIG_IGN); /* writing to a closed socket must not end the program */
     static char altstack[64 * 1024];
     stack_t ss = {.ss_sp = altstack, .ss_size = sizeof altstack};
     sigaltstack(&ss, NULL);
@@ -2773,11 +2624,8 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    NrKind kinds[] = {NR_CONSOLE, NR_NETWORK};
-    for (int k = 0; k < 2; k++) {
-        int64_t addr = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
-        NR_MAILBOX(addr)->kind = kinds[k];
-    }
+    int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+    NR_MAILBOX(console)->kind = NR_CONSOLE;
 }
 
 /* When the main frame ends, keep running until nothing can happen anymore. */
@@ -2832,11 +2680,6 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 static void nr_module0(void);
 static void nr_main(void);
-NR_FN NrBox *nr_net_text(NrString *b);
-NR_FN NrBox *nr_net_address(int64_t b);
-NR_FN int nr_net_int(NrBox *b, int64_t *v);
-NR_FN int nr_net_is_address(NrBox *b, int64_t *v);
-NR_FN int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener);
 static void nr_append_Object(NrString **s, NrBox *b);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
@@ -3422,26 +3265,6 @@ static void nr_main(void) {
     NrString_release(v_name);
     NrString_release(v_value);
     NrString_release(v_out);
-}
-
-NR_FN NrBox *nr_net_text(NrString *b) {
-    (void)b; return NULL;
-}
-
-NR_FN NrBox *nr_net_address(int64_t b) {
-    (void)b; return NULL;
-}
-
-NR_FN int nr_net_int(NrBox *b, int64_t *v) {
-    (void)b; return (void)v, 0;
-}
-
-NR_FN int nr_net_is_address(NrBox *b, int64_t *v) {
-    (void)b; return (void)v, 0;
-}
-
-NR_FN int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener) {
-    (void)b; return (void)port, (void)listener, 0;
 }
 
 static void nr_append_Object(NrString **s, NrBox *b) {

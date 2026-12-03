@@ -1,0 +1,226 @@
+# network.noreturn: TCP on 127.0.0.1, as actors.
+#
+#     import "network" Listen network
+#     let listen Listen
+#     listen.port := 8080
+#     listen.listener := lobby
+#     send network listen
+#
+# The listener gets a connection's address when a client connects, and nil from
+# it if the client leaves before anyone attaches or asks. A connection takes:
+#   a String (or any value, as append writes it)   writes it to the client
+#   nil                                            closes it
+#   its own address    attaches it: every line it reads, and nil when the client
+#                      leaves, goes to the sending frame
+#   an Int             asks for one thing: 0 the next line, n the next n bytes
+# A line comes without its \r\n. What a connection reads waits until someone
+# attaches or asks.
+#
+# The runtime's part is nr_watch: an actor watching a socket gets nil from
+# nowhere when it can be read.
+
+let Listen Record field port Int field listener Address
+
+# A connection's state. mode: 0 keep what it reads, 1 send every line to the
+# owner (attached), 2 answer one request at a time (pending: one is waiting;
+# want: 0 a line, n that many bytes).
+let Connection Record
+    field fd Int
+    field owner Address
+    field mode Int
+    field pending Bool
+    field want Int
+    field buffer String
+
+# `conn deliver`: pass on what conn has read, as its mode says.
+Connection define deliver [ conn |
+    loop [
+        let pushing Bool == conn.mode 1
+        let pulling Bool == conn.mode 2
+        pulling && conn.pending
+        let more pushing
+        more || pulling
+        unless more [ stop ]
+        let want 0
+        if pulling [ want := conn.want ]
+        let buffer conn.buffer
+        let part String
+        let found false
+        `
+            long n = NrString_len($buffer), take = -1, skip = 0;
+            if ($want > 0) {
+                if (n >= $want) take = $want;
+            } else {
+                char *nl = n ? memchr($buffer->data, '\n', (size_t)n) : NULL;
+                if (nl) {
+                    take = nl - (char *)$buffer->data;
+                    skip = 1;
+                    if (take > 0 && $buffer->data[take - 1] == '\r') { take--; skip++; }
+                }
+            }
+            if (take >= 0) {
+                NrString *front = NULL, *rest = NULL;
+                nr_str_append(&front, (const char *)$buffer->data, take);
+                nr_str_append(&rest, (const char *)$buffer->data + take + skip, n - take - skip);
+                NrString_assign(&$part, front);
+                NrString_assign(&$buffer, rest);
+                NrString_release(front);
+                NrString_release(rest);
+                $found = 1;
+            }
+        `
+        unless found [ stop ]
+        conn.buffer := buffer
+        conn.pending := false
+        send conn.owner part
+    ]
+]
+
+# `conn write text`: all of text to the client. A client that is gone shows up
+# on the reading side.
+Connection define write [ conn text String |
+    let fd conn.fd
+    `
+        long off = 0, n = NrString_len($text);
+        while (off < n) {
+            ssize_t w = write((int)$fd, $text->data + off, (size_t)(n - off));
+            if (w <= 0) break;
+            off += w;
+        }
+    `
+]
+
+Connection define close [ conn |
+    let fd conn.fd
+    `
+        nr_unwatch((int)$fd);
+        close((int)$fd);
+    `
+    conn.fd := -1
+    conn.buffer := ""
+]
+
+# `conn connect fd owner`: conn becomes a new connection on socket fd, whose
+# owner gets nil if the client leaves before anyone attaches or asks.
+Address define connect [ conn fd Int owner Address |
+    let state Connection
+    state.fd := fd
+    state.owner := owner
+    conn actor state [ c message sender |
+        let me Address
+        ` $me = nr_actor_address(); `
+        let nowhere Address
+        let readable Bool is message Nil
+        let polled Bool == sender nowhere
+        readable && polled
+        let open Bool >= c.fd 0
+        if open [
+            ifElse readable [
+                let fd c.fd
+                let buffer c.buffer
+                let gone false
+                `
+                    char tmp[4096];
+                    ssize_t n = read((int)$fd, tmp, sizeof tmp);
+                    if (n <= 0) $gone = 1;
+                    else nr_str_append(&$buffer, tmp, (long)n);
+                `
+                c.buffer := buffer
+                ifElse gone [
+                    send c.owner nil
+                    c close
+                ] [
+                    ` nr_watch((int)$fd, $me); `
+                    c deliver
+                ]
+            ] [
+                let attach false
+                let isAddress Bool is message Address
+                if isAddress [
+                    let to Address
+                    to := message
+                    attach == to me
+                ]
+                let ask Bool is message Int
+                let closing Bool is message Nil
+                ifElse attach [
+                    c.owner := sender
+                    c.mode := 1
+                    c.pending := false
+                    c.want := 0
+                    c deliver
+                ] [
+                    ifElse ask [
+                        let n 0
+                        n := message
+                        ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
+                        c.owner := sender
+                        c.mode := 2
+                        c.pending := true
+                        c.want := n
+                        c deliver
+                    ] [
+                        ifElse closing [
+                            c close
+                        ] [
+                            let text String
+                            text append message
+                            c write text
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ]
+    ` nr_watch((int)$fd, $conn); `
+]
+
+let Acceptor Record field fd Int field listener Address
+
+# The network: send it a Listen to listen on 127.0.0.1 at its port.
+let network Address
+network actor 0 [ n message sender |
+    let isListen Bool is message Listen
+    unless isListen [
+        ` nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of($message))); `
+    ]
+    let request Listen
+    request := message
+    let port request.port
+    let nowhere Address
+    let lost Bool == request.listener nowhere
+    if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
+    let fd -1
+    `
+        if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
+        int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        struct sockaddr_in sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons((uint16_t)$port);
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
+            nr_fail("network: cannot listen on port %d", (int)$port);
+        $fd = s;
+    `
+    let state Acceptor
+    state.fd := fd
+    state.listener := request.listener
+    let acceptor Address
+    acceptor actor state [ a ready from |
+        let fd a.fd
+        let client -1
+        `
+            $client = accept((int)$fd, NULL, NULL);
+            nr_watch((int)$fd, nr_actor_address());
+        `
+        let accepted Bool >= client 0
+        if accepted [
+            let conn Address
+            conn connect client a.listener
+            send a.listener conn
+        ]
+    ]
+    ` nr_watch((int)$fd, $acceptor); `
+]

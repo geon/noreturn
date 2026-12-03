@@ -18,7 +18,7 @@ See README.md and docs/spec.md for the language. In short:
     printer actor state [ state message sender | ... ]   now a new actor's address
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this frame
-    console network                            the addresses of the terminal and the network
+    console                                    the address of the terminal
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,
                                                methods in the prelude
     import "./lib/geometry" Point as Vec       ./ and ../: relative to this file
@@ -85,14 +85,14 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Range",
-                   "Listen", "Block"]
+                   "Block"]
 LITERALS = ("true", "false", "nil")
 # Comparisons: messages to an answer.
 OPS = ("<", ">", "<=", ">=", "==", "!=")
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
 # The addresses every top level starts with.
-WELL_KNOWN = ("console", "network")
+WELL_KNOWN = ("console",)
 RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN, *FRAME_MESSAGES} | set(LITERALS)
 
 

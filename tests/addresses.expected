@@ -1,0 +1,2 @@
+total 5
+noreturn runtime error: receive answer: it holds String, cannot hold Int

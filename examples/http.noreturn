@@ -10,7 +10,7 @@
 
 import "http" Request Response
 import "files"
-import "network" Listen network
+import "network" Listen Listener network
 
 let Strings Array of String
 let Addresses Array of Address
@@ -21,24 +21,23 @@ let Room Record
 
 # The room keeps every message. Send it a String to say something, or an Int N
 # to get its messages once it has more than N.
-let room Address run Room [ r |
+let RoomRequest Object of Int String
+let RoomAddress Address of RoomRequest
+let room RoomAddress run Room [ r |
     loop [
         receive message sender
-        let said Bool is message String
-        ifElse said [
-            let text String
-            text := message
-            r.messages push text
-            for reader r.waiting [ send reader r.messages ]
-            r.waiting := Addresses
-        ] [
-            let after 0
-            after := message
-            let behind Bool != after r.messages.length
-            ifElse behind
-                [ send sender r.messages ]
-                [ r.waiting push sender ]
-        ]
+        match message
+            String [ text |
+                r.messages push text
+                for reader r.waiting [ send reader r.messages ]
+                r.waiting := Addresses
+            ]
+            Int [ after |
+                let behind Bool != after r.messages.length
+                ifElse behind
+                    [ send sender r.messages ]
+                    [ r.waiting push sender ]
+            ]
     ]
 ]
 
@@ -96,26 +95,25 @@ Response define route [ response request Request |
 ]
 
 # Every connection gets a session of its own.
-let server Address run 0 [ s |
+let server Listener run 0 [ s |
     loop [
-        receive connection
-        let connected Bool is connection Address
-        if connected [
-            let client Address
-            client := connection
-            let session Address run client [ client |
-                let request Request
-                request readFrom client
-                let response Response
-                ifElse request.complete
-                    [ response route request ]
-                    [
-                        response.status := 400
-                        response.body append "bad request\n"
-                    ]
-                response sendTo client
+        receive message
+        match message
+            Address [ connection |
+                let session Address run connection [ client |
+                    let request Request
+                    request readFrom client
+                    let response Response
+                    ifElse request.complete
+                        [ response route request ]
+                        [
+                            response.status := 400
+                            response.body append "bad request\n"
+                        ]
+                    response sendTo client
+                ]
             ]
-        ]
+            Nil [ ]
     ]
 ]
 

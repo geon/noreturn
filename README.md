@@ -290,6 +290,26 @@ let session Address run client [ client |
 
 Every actor runs as a coroutine with its own stack. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and an actor that takes a message lets the others have a turn first, so a busy one can't starve them. See `examples/tasks.noreturn`.
 
+An address can say what it takes. `Address of M` takes only M, so sending anything else is a compile error, and the actor's block receives M, with no `else` needed when it matches a closed Object:
+
+```
+let RoomMessage Object of Address String Leave
+let Room Address of RoomMessage
+
+let room Room run AddressArray [ members |
+    loop [
+        receive message           # a RoomMessage
+        match message
+            Address [ joiner | members push joiner ]
+            String [ said | members each [ member | send member said ] ]
+            Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
+    ]
+]
+send room 2.5                     # compile error: room takes RoomMessage, not Float
+```
+
+An address that takes more can be held where one that takes less is wanted, and a plain `Address` takes anything, so it goes anywhere; not the other way round. `sender` is a plain Address, so a reply is checked only when it is received, as is an address that went through an Object.
+
 `receive` in the block reads the actor's own mailbox, so requests and replies to its own requests arrive in one queue. To wait for a reply without taking a request by mistake, ask from a method: a method's frame has an address of its own, which only the reply is sent to.
 
 ```

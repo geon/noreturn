@@ -128,7 +128,14 @@ class Emitter:
         """Whether values of cls are boxes: Object, or a closed Object."""
         return self.classes.dynamic(cls)
 
+    def plain(self, cls):
+        """The class as C sees it. An address is a number whatever messages it
+        takes, so every copy of Address is Address here: the checker has
+        checked what is sent to it, and a box holding one is an Address's."""
+        return "Address" if self.classes.is_address(cls) else cls
+
     def ctype(self, cls, line):
+        cls = self.plain(cls)
         if cls in C_TYPES:
             return C_TYPES[cls]
         if self.dyn(cls):
@@ -138,6 +145,7 @@ class Emitter:
         raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
 
     def prototype(self, cls, line):
+        cls = self.plain(cls)
         self.ctype(cls, line)
         if cls in PROTOTYPES:
             return PROTOTYPES[cls]
@@ -153,7 +161,7 @@ class Emitter:
         out = []
         for name, _ in self.classes.fields[cls]:
             _, f = self.classes.field(cls, name)
-            out.append((name if cls == "Range" else f"f_{name}", f))
+            out.append((name if cls == "Range" else f"f_{name}", self.plain(f)))
         return out
 
     def member(self, cls, name):
@@ -206,7 +214,9 @@ class Emitter:
                 if s.target[0] != "class":
                     continue
                 cls = s.target[1]
-                if s.let and self.classes.has_prototype(cls) and not self.dyn(cls):
+                # An address is a number: a copy of Address needs no declaration.
+                if s.let and self.classes.has_prototype(cls) and not self.dyn(cls) \
+                        and not self.classes.is_address(cls):
                     self.declare(cls, s.line)
         defined = {}
         for module in self.comp.modules:
@@ -234,6 +244,8 @@ class Emitter:
         while checker.appended.keys() - done:
             cls = min(checker.appended.keys() - done)
             done.add(cls)
+            if self.classes.is_address(cls):
+                continue
             if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls == "Nil" or self.dyn(cls):
                 continue
             block = checker.format_for(cls)
@@ -280,6 +292,7 @@ class Emitter:
 
     def ensure_format(self, cls, line):
         """The format append runs for cls, checked and compiled if it isn't yet."""
+        cls = self.plain(cls)
         if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls in self.formats:
             return
         block = self.checker.format_for(cls)
@@ -312,6 +325,7 @@ class Emitter:
     def eq(self, cls, x, y, line):
         """A C expression: whether x and y, of class cls, are equal. Inside
         arrays and records, Objects of different classes are just unequal."""
+        cls = self.plain(cls)
         if cls in SCALARS:
             return f"({x} == {y})"
         if self.dyn(cls):
@@ -358,6 +372,7 @@ class Emitter:
         return fn
 
     def class_id(self, cls):
+        cls = self.plain(cls)
         if cls == "Nil":
             return "NR_CLS_Nil"
         if cls not in self.dynamic:
@@ -366,12 +381,14 @@ class Emitter:
 
     def box(self, cls, line):
         """The function boxing a value of cls."""
+        cls = self.plain(cls)
         self.ctype(cls, line)
         self.class_id(cls)
         return f"nr_box_{cls}"
 
     def unbox(self, cls, line):
         """The function checking a box holds cls, and reading its value."""
+        cls = self.plain(cls)
         self.ctype(cls, line)
         self.class_id(cls)
         return f"nr_unbox_{cls}"
@@ -421,7 +438,7 @@ class Emitter:
             t = cls
             for g in site.rest:
                 if self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
-                    t = self.classes.field(t, g)[1]
+                    t = self.plain(self.classes.field(t, g)[1])
                 elif self.classes.is_array(t):
                     t = self.classes.element(t)
                 else:
@@ -593,8 +610,7 @@ class Frame:
                 raise CompileError(line, f"'{name}' is used before its let")
             # A top-level value in a method: copied when the method's define runs.
             self.captures[name] = t
-        return t
-        return t
+        return self.em.plain(t)
 
     def var(self, name, line):
         """The C lvalue of a variable, and its class."""
@@ -652,7 +668,7 @@ class Frame:
         if name == "nil":
             return "NULL", "Nil"
         if name[0].isupper():
-            return self.em.prototype(name, line), name
+            return self.em.prototype(name, line), self.em.plain(name)
         c, t = self.var(name, line)
         if not isinstance(t, str):
             raise not_yet(line, f"{name}, a block")
@@ -686,9 +702,9 @@ class Frame:
                 if g == "length":
                     c, t = f"{arr}_len({c})", "Int"
                 else:
-                    c, t = f"{arr}_at({c}, {self.index(g, line)})", self.classes.element(t)
+                    c, t = f"{arr}_at({c}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
-                c, t = f"{c}.{self.em.member(t, g)}", self.classes.field(t, g)[1]
+                c, t = f"{c}.{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
             else:
                 raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
@@ -705,9 +721,9 @@ class Frame:
             if self.em.dyn(t):
                 return p, t, segs[k:]
             if self.classes.is_array(t):
-                p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.classes.element(t)
+                p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
-                p, t = f"&({p})->{self.em.member(t, g)}", self.classes.field(t, g)[1]
+                p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
             else:
                 raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
         return p, t, []
@@ -1065,6 +1081,7 @@ class Frame:
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
+        t = self.em.plain(t)
         if t == "String literal":
             self.append_literal(p, c.val, depth)
             return

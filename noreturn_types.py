@@ -32,9 +32,10 @@ def c_names(text):
 class Scope:
     """The variables of one frame. Blocks with parameters see their creator's scope."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, accepts=OBJECT):
         self.vars = {}
         self.parent = parent
+        self.accepts = accepts  # the class of the messages its frame's address takes
 
     def lookup(self, name):
         s = self
@@ -68,6 +69,7 @@ class Classes:
         self.formats = []  # (class, block Arg): how append writes the class's values
         self.params = {}    # class -> the parameters it declares, in order
         self.bindings = {}  # class -> {parameter: class}, bound by its `of`
+        self.messages = {}  # a copy of Address -> the class of the messages it takes, bound by its `of`
         for s in program:
             if s.target[0] != "class":
                 continue
@@ -83,8 +85,8 @@ class Classes:
                     self.fields[cls] = list(self.fields[parent])
                 elif self.inherits(parent, "String"):
                     raise CompileError(s.line, "String cannot be copied yet")
-                elif not self.inherits(parent, "Array"):
-                    raise CompileError(s.line, f"only Record, Array and their copies can be copied "
+                elif not self.inherits(parent, "Array") and not self.inherits(parent, "Address"):
+                    raise CompileError(s.line, f"only Record, Array, Address and their copies can be copied "
                                                f"into a new class, not {parent}")
                 self.parent[cls] = parent
                 if parent in self.elem:
@@ -123,6 +125,13 @@ class Classes:
                     if not s.let:
                         raise CompileError(m.line, f"of binds parameters where the class is created: "
                                                    f"let {cls} {self.parent[cls]} of ...")
+                    if self.inherits(cls, "Address"):
+                        if len(m.args) != 1 or self.accepts(cls) != OBJECT:
+                            raise CompileError(m.line, f"{cls} takes one class of messages; for several, "
+                                                       f"close an Object over them: let Messages Object of "
+                                                       f"A B, then let {cls} Address of Messages")
+                        self.messages[cls] = m.args[0].val
+                        continue
                     open_params = self.unbound(cls)
                     given = [a.val for a in m.args]
                     if not open_params:
@@ -185,6 +194,27 @@ class Classes:
                 return True
             cls = self.parent.get(cls)
         return False
+
+    def is_address(self, t):
+        return isinstance(t, str) and self.inherits(t, "Address")
+
+    def accepts(self, t):
+        """The class of the messages an address of class t takes: Object for a
+        plain Address."""
+        while t and t not in self.messages:
+            t = self.parent.get(t)
+        return self.messages.get(t, OBJECT)
+
+    def takes_all(self, address, wanted):
+        """Whether an address of class `address` takes every message one of class
+        `wanted` may be sent: what goes to an Address of A may go to one of A B,
+        but not the other way."""
+        have, want = self.accepts(address), self.accepts(wanted)
+        if have == OBJECT:
+            return True
+        if want == OBJECT:
+            return False
+        return set(self.closed.get(want, [want])) <= set(self.closed.get(have, [have]))
 
     def dynamic(self, t):
         """Whether values of t are boxes whose class is known at run time: Object,
@@ -338,6 +368,8 @@ class Checker:
             return self.classes.holds(expected, actual)
         if d(actual):
             return self.classes.holds(actual, expected)
+        if self.classes.is_address(expected) and self.classes.is_address(actual):
+            return self.classes.takes_all(actual, expected)
         return expected == actual
 
     def same(self, a, b):
@@ -351,6 +383,10 @@ class Checker:
         if self.classes.dynamic(actual) and not self.classes.dynamic(expected):
             raise CompileError(line, f"{what} is {name_of(expected)}, got an Object; unbox it first: "
                                      f"let x {name_of(expected)} then x := the value")
+
+    def expect_address(self, t, line, what):
+        if not self.classes.is_address(t) and not self.classes.dynamic(t):
+            raise CompileError(line, f"{what}: expected an Address, got {name_of(t)}")
 
     def expect(self, expected, actual, line, what):
         if not self.fits(expected, actual):
@@ -502,7 +538,7 @@ class Checker:
 
     # -- blocks with parameters
 
-    def check_function(self, fn, param_types, line, what):
+    def check_function(self, fn, param_types, line, what, accepts=OBJECT):
         """Check a block with parameters, given the classes of its parameters."""
         if not (isinstance(fn, tuple) and fn[0] == "Block"):
             if fn == OBJECT:
@@ -518,11 +554,11 @@ class Checker:
         for p, declared, given in zip(params, arg.param_classes or [], param_types):
             if declared and declared != name_of(given):
                 raise CompileError(line, f"{what}: {p} is declared {declared}, but here it is {name_of(given)}")
-        key = (id(arg), id(creator), tuple(map(name_of, param_types)))
+        key = (id(arg), id(creator), tuple(map(name_of, param_types)), accepts)
         if key in self.checked_blocks:
             return
         self.checked_blocks.add(key)
-        scope = Scope(creator)
+        scope = Scope(creator, accepts)
         scope.vars.update(zip(params, param_types))
         self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
         loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
@@ -585,12 +621,16 @@ class Checker:
             if not self.loops:
                 raise CompileError(m.line, "stop: only inside the body of a loop or a for")
         elif m.name == "send":
-            self.expect("Address", self.type_of(a[0], scope), m.line, "send")
-            self.type_of(a[1], scope)
+            to = self.type_of(a[0], scope)
+            self.expect_address(to, m.line, "send")
+            want, given = self.classes.accepts(to), self.type_of(a[1], scope)
+            if not self.fits(want, given):
+                raise CompileError(m.line, f"send: {a[0].val if a[0].kind == 'name' else 'it'} takes "
+                                           f"{name_of(want)}, not {name_of(given)}")
         elif m.name == "receive":
             name = a[0].val
             if name not in scope.vars:
-                scope.vars[name] = OBJECT  # messages are dynamic
+                scope.vars[name] = scope.accepts  # what this frame's address takes: checked as it comes
             if len(a) > 1:  # receive message sender
                 old = scope.vars.get(a[1].val)
                 if old is not None and old != "Address":
@@ -661,7 +701,11 @@ class Checker:
             return
         if name == ":=":
             if not self.same(t, args[0]):
-                raise CompileError(line, f":=: this is {name_of(t)}, cannot hold {name_of(args[0])}")
+                why = ""
+                if self.classes.is_address(t) and self.classes.is_address(args[0]):
+                    why = (f": {name_of(t)} may be sent {name_of(self.classes.accepts(t))}, "
+                           f"and {name_of(args[0])} takes only {name_of(self.classes.accepts(args[0]))}")
+                raise CompileError(line, f":=: this is {name_of(t)}, cannot hold {name_of(args[0])}{why}")
         elif name in ("+", "-", "*", "/"):
             # Ints or Floats, never mixed: convert with fromInt and fromFloat.
             if t == "Float":
@@ -675,7 +719,8 @@ class Checker:
         elif name in OPS:
             self.expect("Bool", t, line, f"{name} receiver")
             if name in ("==", "!="):
-                if not self.same(args[0], args[1]):
+                addresses = self.classes.is_address(args[0]) and self.classes.is_address(args[1])
+                if not addresses and not self.same(args[0], args[1]):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
             else:
                 a, b = args
@@ -691,8 +736,9 @@ class Checker:
             self.expect("Bool", t, line, name)
             self.expect("Bool", args[0], line, name)
         elif name == "run":
-            self.expect("Address", t, line, "run receiver")
-            self.check_function(args[1], [args[0]], line, "run")
+            self.expect_address(t, line, "run receiver")
+            # The block's frame has the actor's address: what it receives is what the address takes.
+            self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t))
         elif name == "each":
             elem = self.classes.source_element(t)
             if elem is None:

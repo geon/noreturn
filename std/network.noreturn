@@ -1,6 +1,7 @@
 # network.noreturn: TCP on 127.0.0.1, as actors.
 #
-#     import "network" Listen network
+#     import "network" Listen Listener network
+#     let lobby Listener run 0 [ s | ... ]
 #     let listen Listen
 #     listen.port := 8080
 #     listen.listener := lobby
@@ -19,13 +20,18 @@
 # The runtime's part is nr_watch: an actor watching a socket gets nil from
 # nowhere when it can be read. A connection's actor ends when it closes.
 
-let Listen Record field port Int field listener Address
+# What a listener gets: a new connection's address, or nil from one whose
+# client left before anyone attached or asked.
+let Arrival Object of Address Nil
+let Listener Address of Arrival
+let Listen Record field port Int field listener Listener
 
 # A connection's state. mode: 0 keep what it reads, 1 send every line to the
 # owner (attached), 2 answer one request at a time (pending: one is waiting;
 # want: 0 a line, n that many bytes).
 let Connection Record
     field fd Int
+    field listener Listener
     field owner Address
     field mode Int
     field pending Bool
@@ -98,13 +104,13 @@ Connection define close [ conn |
     `
 ]
 
-# `conn connect fd owner`: conn becomes a new connection on socket fd, whose
-# owner gets nil if the client leaves before anyone attaches or asks. Its
-# actor ends when the connection closes, so later messages reach nothing.
-Address define connect [ conn fd Int owner Address |
+# `conn connect fd listener`: conn becomes a new connection on socket fd,
+# whose listener gets nil if the client leaves before anyone attaches or asks.
+# Its actor ends when the connection closes, so later messages reach nothing.
+Address define connect [ conn fd Int listener Listener |
     let state Connection
     state.fd := fd
-    state.owner := owner
+    state.listener := listener
     conn run state [ c |
         let me Address
         ` $me = nr_actor_address(); `
@@ -126,7 +132,8 @@ Address define connect [ conn fd Int owner Address |
                         `
                         c.buffer := buffer
                         ifElse gone [
-                            send c.owner nil
+                            let unclaimed Bool == c.mode 0
+                            ifElse unclaimed [ send c.listener nil ] [ send c.owner nil ]
                             c close
                             stop
                         ] [
@@ -168,16 +175,13 @@ Address define connect [ conn fd Int owner Address |
     ` nr_watch((int)$fd, $conn); `
 ]
 
-let Acceptor Record field fd Int field listener Address
+let Acceptor Record field fd Int field listener Listener
 
 # The network: send it a Listen to listen on 127.0.0.1 at its port.
-let network Address run 0 [ n |
+let Network Address of Listen
+let network Network run 0 [ n |
     loop [
-        receive message
-        let request Listen
-        match message
-            Listen [ listening | request := listening ]
-            else [ ` nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of($message))); ` ]
+        receive request
         let port request.port
         let nowhere Address
         let lost Bool == request.listener nowhere

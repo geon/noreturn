@@ -192,6 +192,16 @@ from then on. A frame that takes a message lets the others have a turn
 first. The one built-in address is `console`; the network is a library of
 actors.
 
+`let Room Address of M` makes an address class that takes only M: `send`
+to one checks the message fits M, and run's block receives M (a new
+variable that `receive` binds has class M; elsewhere, Object). Where an
+Address of M is wanted, one of N goes if N takes all M can be (N is M, a
+closed Object with M's classes, or Object): a plain Address takes Object, so
+it goes anywhere, and nothing else goes where a plain Address is wanted.
+`==` compares any two addresses. At run time an address is an Address
+whatever it takes, so `sender`, and an address that went through an Object,
+are checked only where they are received.
+
 Actors run on one thread. Spreading them over a pool of threads would keep these
 semantics, since messages are copies, but adds nothing to the language.
 

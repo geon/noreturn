@@ -7,33 +7,39 @@
 # conversation as straight-line code, waiting for that client's lines, and
 # ends with it.
 
-import "network" Listen network
+import "network" Listen Listener network
 
 let AddressArray Array of Address
 let Leave Record field connection Address
+
+# What the room takes, and what a session gets from its client: a line, or
+# nil when the client leaves.
+let RoomMessage Object of Address String Leave
+let Room Address of RoomMessage
+let Line Object of String Nil
+let Session Address of Line
 
 # The room: the connections of everyone who has joined.
 #   an Address    joins that connection
 #   a String      is sent to everyone
 #   a Leave       its connection leaves
-let room Address run AddressArray [ members |
+let room Room run AddressArray [ members |
     loop [
         receive message
         match message
             Address [ joiner | members push joiner ]
             String [ said | members each [ member | send member said ] ]
             Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
-            else [ ]
     ]
 ]
 
 # The lobby listens: for each new connection it starts a session.
-let lobby Address run 0 [ s |
+let lobby Listener run 0 [ s |
     loop [
         receive message
         match message
             Address [ connection |
-                let session Address run connection [ client |
+                let session Session run connection [ client |
                     send client client        # attach: client's lines now come to this session
                     send client "your name?\n"
                     receive answer
@@ -52,7 +58,7 @@ let lobby Address run 0 [ s |
                                         said append name append ": " append text append "\n"
                                         send room said
                                     ]
-                                    else [ stop ]
+                                    Nil [ stop ]
                             ]
 
                             let left Leave
@@ -62,10 +68,10 @@ let lobby Address run 0 [ s |
                             bye append name append " left\n"
                             send room bye
                         ]
-                        else [ ]
+                        Nil [ ]
                 ]
             ]
-            else [ ]
+            Nil [ ]
     ]
 ]
 

@@ -169,7 +169,7 @@ Each stage ends with every example and test passing and the benchmarks run.
   `noreturn_emit.py` generates C; `noreturn_runtime.c` is the runtime.
   `--typed` is gone, and `tests/typed/` is now `tests/`.
 - Every test in `run_tests.sh` passes: the 19 examples with expected output,
-  the thirteen tests in `tests/` (each may end with a run-time error, compared
+  the fourteen tests in `tests/` (each may end with a run-time error, compared
   too), Chat and HTTP. The Chat test needs port 8080 free; the HTTP tests
   use 8081 and 8082. When a port is taken by a server the user is running,
   the tests refuse to start rather than talk to it: run them against a copy
@@ -241,10 +241,24 @@ Each stage ends with every example and test passing and the benchmarks run.
   an else does; a plain Object needs the else. Chat's room, lobby and
   sessions and std/network's connection and listener use it now in place
   of `is`-then-`:=` ladders. `tests/match.noreturn` covers it.
-- Open, for later: a closed Object without Nil is abstract, so it can't be a
-  variable's starting value; values come from a member, a parameter, an
-  array element or receive. `:=` from a closed Object into a member class
-  still unboxes with a run-time check; the user may drop it. Maybe next:
+- Typed addresses: `let Room Address of RoomMessage` (Classes.messages,
+  accepts, takes_all). `send` checks the message fits; `run`'s block scope
+  carries the class (Scope.accepts), so a `receive` there binds a new
+  variable to it, checked as it arrives. An address fits where another is
+  wanted if it takes all that one may be sent, so plain Address (Object)
+  goes anywhere and nothing typed goes where a plain one is wanted. The
+  emitter sees every copy of Address as Address (`Emitter.plain`): same C
+  type, same box class. std/network types the listener (`Listener`, taking
+  `Arrival`: Address or Nil) and the network (`Network`, taking Listen, so
+  its type check at run time is gone); a connection keeps its listener apart
+  from its owner, which is whoever attached or asked. Chat's room and
+  sessions and the HTTP room are typed, so their matches need no else.
+  `tests/addresses.noreturn` covers it.
+- Open, for later: `sender` is a plain Address, so replies are checked only
+  where they are received; so is an address that passed through an Object.
+  A closed Object without Nil is still abstract, but receive gives a typed
+  actor its messages without one. `:=` from a closed Object into a member
+  class still unboxes with a run-time check; the user may drop it. Maybe:
   selective receive with match's cases.
 
 ## Stage 4

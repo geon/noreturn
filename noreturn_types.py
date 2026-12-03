@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import BUILTIN_CLASSES, LITERALS, OPS, CompileError
+from noreturnc import BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError
 
 OBJECT = "Object"
 
@@ -155,7 +155,7 @@ class Classes:
                         if not c:
                             raise CompileError(m.line, f"{m.args[0].val}: declare the class of {p}, "
                                                        f"as in [ {params[0]} {p} Int | ... ]")
-                        if c not in self.parent and not self.is_param(cls, c):
+                        if c not in self.parent and not self.is_param(cls, c) and c != "Block":
                             raise CompileError(m.line, f"{m.args[0].val}: {c} is not a parameter of {cls}")
                     self.methods[(cls, m.args[0].val)] = block
 
@@ -309,6 +309,16 @@ def name_of(t):
     return t if isinstance(t, str) else t[0]
 
 
+def is_block(t):
+    """A block's class: ("Block", the block, the scope it was written in)."""
+    return isinstance(t, tuple) and t[0] == "Block"
+
+
+def block_key(t):
+    """What tells blocks apart: where it is written, and in which scope."""
+    return (id(t[1]), id(t[2]))
+
+
 class Checker:
     def __init__(self, modules, closed):
         """modules: each with .stmts, in the order they run (dependencies first).
@@ -329,12 +339,13 @@ class Checker:
                     for msg in s.msgs:
                         if msg.name in ("define", "format"):
                             self.block_module[id(msg.args[-1])] = k
-        self.checked_methods = set()  # (method name, receiver class): bodies already checked
+        self.checked_methods = set()  # (method name, receiver class, blocks): bodies already checked
         self.checked_blocks = set()
         # (id of a block Arg, id of the scope it is written in) -> every scope it was
         # checked in. A block inside a method is checked once per class the method is.
         self.block_scopes = {}
-        # id of a method's block -> [(class, scope)]: the method is compiled once per class.
+        # id of a method's block -> [(class, the blocks it is given, scope)]: the method
+        # is compiled once per class, and per block given to a Block parameter.
         self.method_instances = {}
         # How many loop and for bodies enclose the statement being checked:
         # where stop may go.
@@ -360,6 +371,8 @@ class Checker:
         box goes into a box that holds all it may hold. A box never goes where
         a class is needed: match takes its value out."""
         d = self.classes.dynamic
+        if is_block(expected) or is_block(actual):
+            return False  # a block goes only where a block is run: check_function
         if not isinstance(expected, str) or not isinstance(actual, str):
             return expected == OBJECT or name_of(expected) == name_of(actual)
         if d(expected) and d(actual):
@@ -405,8 +418,9 @@ class Checker:
             self.check_stmts(module.stmts, scope)
         # Methods no call reached are still checked, on the class that defines them,
         # unless it has a parameter still unbound: those are checked per binding.
+        # Nor is one taking a block: it is checked with each block it is given.
         for (cls, name), block in self.classes.methods.items():
-            if self.classes.unbound(cls):
+            if self.classes.unbound(cls) or "Block" in block.param_classes[1:]:
                 continue
             declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
             self.check_method(name, cls, declared, block.line)
@@ -462,6 +476,9 @@ class Checker:
         if s.let:
             name, value = s.let
             t = self.type_of(value, scope)
+            if is_block(t):
+                raise CompileError(s.line, f"let {name}: a block is not kept; it goes to do, to a Block "
+                                           "parameter, or to each, map and the like")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, t):
                 raise CompileError(s.line, f"let {name}: it holds {name_of(old)}, cannot hold {name_of(t)}")
@@ -577,18 +594,25 @@ class Checker:
         # A parameter's class may be one of cls's parameters: here it means its binding.
         declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
         for p, want, got in zip(params[1:], declared, arg_types):
+            if want == "Block":
+                if not is_block(got):
+                    raise CompileError(line, f"{name}: {p} is a Block, got {name_of(got)}")
+                continue
             if not self.classes.dynamic(want):
                 self.opaque(got, line, f"{name}: {p}")
             if not self.fits(want, got):
                 raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")
-        # The body is checked once per receiver class, with the declared classes.
-        key = (name, cls)
+        # The body is checked once per receiver class, with the declared classes,
+        # and once per block given to a Block parameter: it runs that block.
+        types = [cls] + [got if want == "Block" else want for want, got in zip(declared, arg_types)]
+        blocks = tuple(t for t in types if is_block(t))
+        key = (name, cls, tuple(map(block_key, blocks)))
         if key in self.checked_methods:
             return
         self.checked_methods.add(key)
         scope = Scope(self.home(block))
-        scope.vars.update(zip(params, [cls] + declared))
-        self.method_instances.setdefault(id(block), []).append((cls, scope))
+        scope.vars.update(zip(params, types))
+        self.method_instances.setdefault(id(block), []).append((cls, blocks, scope))
         loops, self.loops = self.loops, 0
         self.check_stmts(stmts, scope)
         self.loops = loops
@@ -703,6 +727,12 @@ class Checker:
             self.type_of(m.args[0], scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
+        # A block goes to a method's Block parameter, or to a message that runs it.
+        runs = {"do": 0, "run": 1, "each": 0, "map": 0, "filter": 0, "collect": 1, "fold": 1, "find": 1}
+        for k, at in enumerate(args):
+            if is_block(at) and name in BUILTINS and runs.get(name) != k:
+                raise CompileError(line, f"{name}: a block goes only to do, to a Block parameter, "
+                                         "or to each, map and the like")
         if name != ":=":
             self.opaque(t, line, name)
         if name == ":=":
@@ -743,6 +773,8 @@ class Checker:
         elif name in ("&&", "||"):
             self.expect("Bool", t, line, name)
             self.expect("Bool", args[0], line, name)
+        elif name == "do":  # x do f a b: the block runs on x, with a and b
+            self.check_function(args[0], [t] + args[1:], line, "do")
         elif name == "run":
             self.expect_address(t, line, "run receiver")
             # The block is the actor's: what it receives is what the address takes.

@@ -157,9 +157,9 @@ Each stage ends with every example and test passing and the benchmarks run.
   both the generic code and the binding that broke it.
 - **Large records copied often by `let`.** If that shows up, the compiler
   could box large record classes behind copy-on-write, per class.
-- **Blocks as values.** A block stored in a variable and called later needs a
-  declared signature; decide whether its class names its parameter classes
-  (`Block of Int`), and add a general way to call one.
+- **Blocks as values.** Blocks go down only (see Where things stand). A block
+  stored in a variable and run later would need a signature its class names
+  (`Block of Int`), and a C closure: decide when something needs it.
 
 ## Where things stand (2026-12-03)
 
@@ -318,6 +318,22 @@ Each stage ends with every example and test passing and the benchmarks run.
   methods no call reaches are no longer checked on a class with an unbound
   parameter (Array's Item would be Object there). The parser's dead `frame`
   receiver form is gone; statements of control flow are ("control",).
+- Blocks as arguments: a method parameter declared `Block`, run with
+  `x do f a b` (`do` takes the rest of the statement). The checker types a
+  block by its use: check_method checks a body once per receiver class and
+  per block given (`block_key`: the block's Arg and the scope it was written
+  in), binding the parameter to the block's ("Block", arg, scope) class, and
+  `do` checks the block with the classes of x and its arguments. Methods with
+  a Block parameter are checked only per call. The emitter generates a
+  block's C function once (`Emitter.block_frame`), and a version of the
+  method per block (`nr_m_<cls>_<name>_<n>`), whose block parameter becomes
+  C parameters `bk_<param>_<value>` for the values the block uses
+  (`Frame.used` flattens those of blocks it uses in turn); `do` and passing
+  the block on pass them along. A block in a variable, a field, an array, a
+  box or a message is a compile error. Not yet: a block given to a block,
+  and a block run with two sets of classes in one place. `ensure_method` is
+  gone: every version is named when classes are gathered.
+  `tests/blocks.noreturn` covers it.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

@@ -68,6 +68,7 @@ BUILTINS = {
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
     "appendFields": 1,
     "run": 2,  # address run value [ v | ... ]: a new actor running the block once, on a copy of value
+    "do": 1,  # x do f a b: run the block f on x, with a and b; it takes the rest of the statement
 }
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
@@ -488,6 +489,12 @@ class Parser:
                     raise CompileError(t.line, f"'{t.val}' is not a message for values")
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
+                if t.val == "do":  # x do f a b: the block, then the rest of the statement
+                    args = [self.parse_arg(base, "do")]
+                    while self.continues(self.peek(), base):
+                        args.append(self.parse_arg(base, "do"))
+                    msgs.append(Msg("do", args, t.line))
+                    continue
                 args = [self.parse_arg(base, t.val) for _ in range(self.arity[t.val])]
                 if t.val == "is":
                     self.class_arg(args[1], t.line)

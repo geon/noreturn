@@ -33,6 +33,7 @@ class. The classes that meet Object are known only once the whole program is
 generated, so the cases, and the boxes' own functions, are made last.
 """
 from noreturnc import BUILTINS, OPS, CompileError, c_string, let_targets
+from noreturn_types import block_key, is_block
 from noreturn_types import C_NAME_RE, Scope, c_names
 
 # The classes the runtime writes itself while they keep the prelude's format.
@@ -105,7 +106,9 @@ class Emitter:
         # Classes whose format the program replaced: append would have to run it.
         prelude = {id(m.args[0]) for s in comp.modules[0].stmts for m in s.msgs if m.name == "format"}
         self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
-        self.method_names = {}  # (id of the method's block, class) -> C function
+        # (id of the method's block, class, keys of the blocks it is given) -> C function
+        self.method_names = {}
+        self.block_frames = {}  # a block's key -> the Frame of its C function
         self.formats = {}  # class -> (format block, its scope for the class, C function)
         self.formats_made = False  # after this, a format is generated as soon as it is needed
         self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
@@ -229,10 +232,17 @@ class Emitter:
                         raise CompileError(m.line, f"{self.display(key[0])} define {key[1]}: defined twice; "
                                                    "a call runs the one version for its class")
                     defined[key] = True
-                    for cls, scope in self.checker.method_instances.get(id(m.args[1]), []):
+                    for cls, blocks, scope in self.checker.method_instances.get(id(m.args[1]), []):
                         # A version for an abstract class is never called: no value has its class.
                         if self.classes.has_prototype(cls):
-                            self.method_names[(id(m.args[1]), cls)] = f"nr_m_{cls}_{m.args[0].val}"
+                            fn = f"nr_m_{cls}_{m.args[0].val}"
+                            if blocks:
+                                fn = self.new_name(fn + "_")
+                            self.method_names[self.method_key(m.args[1], cls, blocks)] = fn
+
+    @staticmethod
+    def method_key(block, cls, blocks):
+        return (id(block), cls, tuple(map(block_key, blocks)))
 
     # -- the program
 
@@ -308,21 +318,20 @@ class Emitter:
             params, stmts = block.val
             Frame(self, fn, self.formats[cls][1], params[0], params[1:], stmts, cls="String").generate()
 
-    def ensure_method(self, block, cls, name, line):
-        """The C function of a method's version for cls, checked and compiled if
-        no call reached it while checking: one an Object dispatch calls."""
-        key = (id(block), cls)
-        if key in self.method_names:
-            return self.method_names[key]
-        declared = [self.classes.resolve(cls, c) or "Object" for c in block.param_classes[1:]]
-        self.checker.check_method(name, cls, declared, line)
-        scope = next(sc for c, sc in self.checker.method_instances[id(block)] if c == cls)
-        fn = self.method_names[key] = f"nr_m_{cls}_{name}"
-        params, stmts = block.val
-        Frame(self, fn, scope, params[0], params[1:], stmts, cls=cls).generate()
-        if self.captures.get(fn):
-            raise not_yet(line, f"{name} on {self.display(cls)} through an Object: it uses top-level values")
-        return fn
+    def block_frame(self, t, line):
+        """The Frame of a block's C function, generated the first time it is
+        needed: once for each block, wherever it is run."""
+        key = block_key(t)
+        if key not in self.block_frames:
+            _, a, creator = t
+            scope = self.checker.scope_for(a, creator)
+            if scope is None:
+                raise not_yet(line, "a block run with more than one set of classes")
+            params, stmts = a.val
+            child = Frame(self, self.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True)
+            self.block_frames[key] = child
+            child.generate()
+        return self.block_frames[key]
 
     # -- equality: two values of a class are equal if what they hold is
 
@@ -474,8 +483,8 @@ class Emitter:
     def gen_method(self, m):
         block = m.args[1]
         params, stmts = block.val
-        for cls, scope in self.checker.method_instances.get(id(block), []):
-            name = self.method_names.get((id(block), cls))
+        for cls, blocks, scope in self.checker.method_instances.get(id(block), []):
+            name = self.method_names.get(self.method_key(block, cls, blocks))
             if name:
                 Frame(self, name, scope, params[0], params[1:], stmts, cls=cls).generate()
 
@@ -498,13 +507,17 @@ class Frame:
         # Names from outside the frame: a method's top-level values, a block's
         # values from where it is written. name -> class
         self.captures = {}
+        # A Block parameter: the block's Frame. The values the block uses come
+        # as C parameters bk_<param>_<name>, passed on to its function.
+        self.block_params = {p: em.block_frame(t, t[1].line) for p in params
+                             for t in [scope.vars.get(p)] if is_block(t)}
         self.locals = []
         for name in let_targets(body, []):
             if name not in self.locals and name not in params and name != receiver and not name[0].isupper():
                 self.locals.append(name)
         changed = self.changed = changed_names(body, set())
         # Records come by const pointer; one the body changes is copied into a local.
-        self.record_params = [p for p in params if self.classes.is_record(self.vtype(p, 0))]
+        self.record_params = [p for p in params if self.classes.is_record(scope.vars.get(p))]
         # A parameter the body changes is the method's own: what it holds is retained.
         self.owned_params = [p for p in params if p in changed
                              and (self.em.managed(self.vtype(p, 0)) or p in self.record_params)]
@@ -522,6 +535,8 @@ class Frame:
                 raise CompileError(line, f"'{name}' is used before its let")
             # A top-level value in a method: copied when the method's define runs.
             self.captures[name] = t
+            if is_block(t):  # a block's Block parameter, or one it uses: passed on like one
+                self.block_params[name] = self.em.block_frame(t, line)
         return self.em.plain(t)
 
     def var(self, name, line):
@@ -630,9 +645,9 @@ class Frame:
             for m in s.msgs:
                 fns = []
                 if m.name == "define":
-                    fns = [self.em.method_names[(id(m.args[1]), cls)]
-                           for cls, _ in self.em.checker.method_instances.get(id(m.args[1]), [])
-                           if (id(m.args[1]), cls) in self.em.method_names]
+                    keys = [self.em.method_key(m.args[1], cls, blocks)
+                            for cls, blocks, _ in self.em.checker.method_instances.get(id(m.args[1]), [])]
+                    fns = [self.em.method_names[k] for k in keys if k in self.em.method_names]
                 elif m.name == "format":
                     fns = [fn for block, _, fn in self.em.formats.values() if block is m.args[0]]
                 for fn in fns:
@@ -735,6 +750,10 @@ class Frame:
             if a.kind == "block":
                 out.append((self.make_block(a, m, depth), "Block"))
                 continue
+            if a.kind == "name" and is_block(self.scope.lookup(a.val)):
+                self.vtype(a.val, a.line)
+                out.append((self.block_param(a.val), "Block"))
+                continue
             c, t = self.expr(a)
             # A literal is taken once too: each NR_LIT is a buffer of its own.
             constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
@@ -750,27 +769,33 @@ class Frame:
     def make_block(self, a, m, depth):
         """A block with parameters written as an argument: its C function, and
         copies of the values it uses, taken now. Returns (function, [C argument],
-        [C lines releasing the copies], [(copy, class)])."""
-        if a.val[0] is None or m.name not in BLOCK_MESSAGES + ("run",):
-            raise not_yet(a.line, f"a block as an argument of {m.name}")
-        scope = self.em.checker.scope_for(a, self.scope)
-        if scope is None:
-            raise not_yet(a.line, "a block checked for more than one set of classes here")
-        params, stmts = a.val
-        child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True)
-        child.generate()
+        [C lines releasing the copies], [(copy, class)], its class)."""
+        if a.val[0] is None:
+            raise not_yet(a.line, f"a body as an argument of {m.name}")
+        t = ("Block", a, self.scope)
+        child = self.em.block_frame(t, a.line)
         cargs, release, copies = [], [], []
-        for name, t in child.captures.items():
+        for name, ct in child.captures.items():
+            if is_block(ct):
+                cargs.extend(self.block_param(name)[1])
+                continue
             c, _ = self.var(name, a.line)
             tmp = self.temp()
-            copies.append((tmp, t))
-            self.emit(f"{self.em.ctype(t, a.line)} {tmp} = {c};", depth)
-            fn = self.em.managed(t)
+            copies.append((tmp, ct))
+            self.emit(f"{self.em.ctype(ct, a.line)} {tmp} = {c};", depth)
+            fn = self.em.managed(ct)
             if fn:
                 self.emit(f"{fn}_retain({tmp});", depth)
                 release.append(f"{fn}_release({tmp});")
-            cargs.append(f"&{tmp}" if self.classes.is_record(t) else tmp)
-        return child.fn, cargs, release, copies
+            cargs.append(f"&{tmp}" if self.classes.is_record(ct) else tmp)
+        return child.fn, cargs, release, copies, t
+
+    def block_param(self, name):
+        """A Block parameter given on: like make_block, with the values the
+        block uses as they came."""
+        child = self.block_params[name]
+        cargs = [f"bk_{name}_{c}" for c, _ in child.used()]
+        return child.fn, cargs, [], [], self.scope.lookup(name)
 
     def gen_send(self, p, t, m, depth):
         args = self.args(m, depth)
@@ -875,6 +900,8 @@ class Frame:
             self.gen_append_fields(p, args[0], m, depth)
         elif name in BLOCK_MESSAGES and ts[-1] == "Block":
             self.gen_block_loop(p, t, m, args, depth)
+        elif name == "do":
+            self.gen_do(p, m, args, depth)
         elif name in BUILTINS:
             raise not_yet(line, f"the message {name}")
         else:
@@ -886,7 +913,7 @@ class Frame:
         """address run value [ v | ... ]: an environment on the heap holding a
         copy of value and of the values the block uses, a function the actor's
         task calls the block with, and one that frees the environment."""
-        (state, st), ((fn, _, _, copies), _) = args
+        (state, st), ((fn, _, _, copies, _), _) = args
         env, run = self.em.new_name("nr_env"), self.em.new_name("nr_run")
         members = [f"{self.em.ctype(st, line)} state;"] + [f"{self.em.ctype(t, line)} {c};" for c, t in copies]
         self.em.types.append(f"typedef struct {{ {' '.join(members)} }} {env};")
@@ -941,15 +968,32 @@ class Frame:
             self.gen_append(p, (f"{c}.{self.em.member(t, name)}", fc), m, depth)
         self.append_literal(p, "}", depth)
 
+    def gen_do(self, p, m, args, depth):
+        """x do f a b: the block's function, called on x."""
+        (fn, caps, _, _, _), _ = args[0]
+        a = []
+        for c, at in args[1:]:
+            if at == "Block":
+                raise not_yet(m.line, "a block given to a block")
+            a.append(f"&{c}" if self.classes.is_record(at) else c)
+        self.emit(f"{fn}({', '.join([p] + a + caps)});", depth)
+
     def gen_call(self, p, t, m, args, depth):
-        """A method of the receiver's class: its version for that class, called directly."""
+        """A method of the receiver's class: its version for that class, and for
+        the blocks it is given, called directly."""
         block = self.classes.find_method(t, m.name)
         if block is None:
             raise CompileError(m.line, f"{self.em.display(t)} does not understand '{m.name}'")
-        fn = self.em.ensure_method(block, t, m.name, m.line)
+        blocks = tuple(c[4] for c, at in args if at == "Block")
+        fn = self.em.method_names.get(self.em.method_key(block, t, blocks))
+        if fn is None:
+            raise CompileError(m.line, f"{self.em.display(t)} {m.name}: no version was checked")
         declared = [self.classes.resolve(t, c) or "Object" for c in block.param_classes[1:]]
         a, release = [], []
         for (c, at), want, param in zip(args, declared, block.val[0][1:]):
+            if want == "Block":
+                a.extend(c[1])
+                continue
             if at != want and not self.em.checker.fits(want, at):
                 raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
             c = self.convert(c, at, want, f"{m.name}: {param} is {self.em.display(want)}, got %s", depth, release)
@@ -1190,6 +1234,25 @@ class Frame:
 
     # -- the function
 
+    def used(self):
+        """What a block's function takes after its parameters: [(name, class)],
+        the values it uses, and for a block it uses, what that one takes."""
+        out = []
+        for name, t in self.captures.items():
+            if is_block(t):
+                out.extend((f"{name}_{n}", ct) for n, ct in self.block_params[name].used())
+            else:
+                out.append((name, t))
+        return out
+
+    def block_c_params(self, p):
+        """The C parameters for the values block p uses."""
+        out = []
+        for name, t in self.block_params[p].used():
+            record = self.classes.is_record(t)
+            out.append(f"{'const ' if record else ''}{self.em.ctype(t, 0)} {'*' if record else ''}bk_{p}_{name}")
+        return out
+
     def generate(self):
         self.gen_stmts(self.body, 1)
         if self.top:
@@ -1199,13 +1262,17 @@ class Frame:
             ps = [f"{self.em.ctype(rcls, 0)} *self"]
             for p in self.params:
                 t = self.vtype(p, 0)
-                if p in self.record_params:
+                if p in self.block_params:
+                    ps.extend(self.block_c_params(p))
+                elif p in self.record_params:
                     ps.append(f"const {self.em.ctype(t, 0)} *pv_{p}")
                 else:
                     ps.append(f"{self.em.ctype(t, 0)} v_{p}")
             if self.block:  # the values it uses, copied where it was made
                 for name, t in self.captures.items():
-                    if self.classes.is_record(t):
+                    if is_block(t):
+                        ps.extend(self.block_c_params(name))
+                    elif self.classes.is_record(t):
                         ps.append(f"const {self.em.ctype(t, 0)} *pv_{name}")
                     else:
                         ps.append(f"{self.em.ctype(t, 0)} v_{name}")

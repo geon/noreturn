@@ -50,3 +50,55 @@ line append " " append pts.length append " " append pts.1.x append " " append pt
 line append " " append count append " " append seen append " " append nested append " " append bumped append " " append bump
 line append " " append self.length append " " append q.tags.1 append " " append pts.0.tags.1
 send console line
+
+# ---- blocks given to methods: a Block parameter, run with do ----
+
+# x do f a: f runs on x, with a. The method is compiled once for each block.
+Ints define twice [ items f Block |
+    let k 0
+    for x items [
+        x do f k
+        items put k x
+        k + 1
+    ]
+]
+# A block goes on, to other methods and into blocks.
+Points define each2 [ items f Block |
+    for p items [ p do f ]
+]
+Points define shifted [ items by Point f Block |
+    items each2 [ p |
+        p.x + by.x
+        p do f
+    ]
+]
+# The same block, all the way down.
+Int define times [ n f Block |
+    let more Bool > n 0
+    if more [
+        let left n
+        left - 1
+        n do f
+        left times f
+    ]
+]
+let scale 10
+let numbers Ints
+numbers push 1 push 2 push 3
+numbers twice [ n k Int | n * scale; n + k ]
+let by Point
+by.x := 100
+# A block changes its own copies of the values it uses: total stays 0.
+let total 0
+pts shifted by [ p |
+    total + p.x
+    let line String
+    line append "shifted " append p.x append ", total " append total
+    send console line
+]
+let three 3
+three times [ n | let line String; line append "times " append n; send console line ]
+pts.0 do [ p | p.y := 99 ]
+let line String
+line append numbers append " " append total append " " append pts.0.y
+send console line

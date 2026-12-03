@@ -248,6 +248,29 @@ A method declares every parameter but the receiver, whose class is the class the
 
 Blocks capture outer variables by value.
 
+A method takes a block with a `Block` parameter, and runs it on a value with `do`. Whatever follows the block in the statement is passed to it:
+
+```
+Int define times [ n f Block |
+    let k 0
+    loop [
+        let more Bool < k n
+        unless more [ stop ]
+        k do f n                # f on k, with n
+        k + 1
+    ]
+]
+
+let count 3
+count times [ k n Int |
+    let line String
+    line append k append " of " append n
+    send console line
+]
+```
+
+A block's parameter classes come from how it is run: `k do f n` runs it on an Int with an Int, so its parameters are Ints. A method is compiled once for each block it is given, and `do` is a direct call to the block's function, with copies of the values the block uses passed along. A block can be passed on to other methods and used by blocks inside them, but it can't be stored: not in a variable, a field or an array, and not sent. It runs while the method it was given to runs, and no longer.
+
 ## Control flow
 
 Control flow is statements:

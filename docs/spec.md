@@ -110,6 +110,7 @@ Control flow is statements, not messages:
     for n numbers [ ... ]            n is set to each element in turn
     send address message
     receive reply                    waits for a message to this frame
+    endActor                         in an actor's handler: the actor ends, at once
 
 A condition is a Bool variable, set by comparisons beforehand:
 
@@ -158,6 +159,12 @@ and the sender is the Address of the frame that sent it. Every actor runs as a
 coroutine with its own stack, so its block, and anything it calls, may
 `receive` and wait. The one built-in address is `console`; the network is a
 library of actors.
+
+`endActor`, written in a handler's own body, ends the actor at once: the
+handler returns, the messages still queued for it are dropped, and its
+address reaches nothing from then on. Not in a method or a block with
+parameters; nothing may follow it in its body. An actor that never runs it
+lives as long as the program.
 
 Actors run on one thread. Spreading them over a pool of threads would keep these
 semantics, since messages are copies, but adds nothing to the language.

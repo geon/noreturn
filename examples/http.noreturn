@@ -112,6 +112,7 @@ server actor 0 [ s connection sender |
                     response.body append "bad request\n"
                 ]
             response sendTo client
+            endActor
         ]
         send session 0
     ]

@@ -2292,11 +2292,14 @@ typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
 /* An actor's handler: its compiled block, called with the environment that
  * holds the actor's state and the values the block uses. */
 typedef void (*NrHandler)(void *env, NrBox *message, int64_t sender);
+/* Releases what an actor's environment holds, and frees it. */
+typedef void (*NrDrop)(void *env);
 
 typedef struct NrTask {
     mco_coro *co;
     int64_t addr;
     int queued;
+    int ended;            /* its handler ran endActor */
     struct NrTask *next;  /* run queue */
 } NrTask;
 
@@ -2308,6 +2311,7 @@ typedef struct {
     NrTask *waiter;  /* the task blocked until this mailbox gets a message */
     void *env;
     NrHandler run;
+    NrDrop drop;
 } NrMailbox;
 
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
@@ -2473,6 +2477,7 @@ static void nr_actor_main(mco_coro *co) {
         NrMailbox *b = NR_MAILBOX(t->addr);
         b->run(b->env, m->body, m->sender);  /* b may move while it runs: not used after */
         nr_drop(m);
+        if (t->ended) return;  /* the coroutine ends; nr_step frees the rest */
         /* One message per turn, so a busy actor can't starve the others. */
         if (NR_MAILBOX(t->addr)->head) {
             nr_runq_push(t);
@@ -2481,15 +2486,33 @@ static void nr_actor_main(mco_coro *co) {
     }
 }
 
+/* endActor: the running actor ends when its handler returns, which the
+ * generated code does at once. */
+NR_FN void nr_actor_end(void) {
+    nr_current->ended = 1;
+}
+
+/* An actor that ended: its environment, its mailbox with any messages still
+ * queued, and its coroutine. Its address reaches nothing from now on. */
+static void nr_actor_free(NrTask *t) {
+    NrMailbox *b = NR_MAILBOX(t->addr);
+    b->drop(b->env);
+    b->env = NULL;
+    nr_kill(t->addr);
+    mco_destroy(t->co);
+    free(t);
+}
+
 /* address actor state [ state message sender | ... ]: the receiver becomes a
  * new address, bound to a new actor, which starts on its first message. env
  * holds the state and the values the handler uses, and is the actor's. */
-NR_FN void nr_actor(int64_t *self, void *env, NrHandler run) {
+NR_FN void nr_actor(int64_t *self, void *env, NrHandler run, NrDrop drop) {
     *self = nr_new_address();
     NrMailbox *b = NR_MAILBOX(*self);
     b->kind = NR_ACTOR;
     b->env = env;
     b->run = run;
+    b->drop = drop;
     NrTask *t = nr_alloc(sizeof *t);
     memset(t, 0, sizeof *t);
     t->addr = *self;
@@ -2566,6 +2589,7 @@ static int nr_step(void) {
     nr_current = t;
     if (mco_resume(t->co) != MCO_SUCCESS) nr_fail("internal: cannot resume a task");
     nr_current = NULL;
+    if (mco_status(t->co) == MCO_DEAD) nr_actor_free(t);
     return 1;
 }
 
@@ -2679,6 +2703,7 @@ NR_FN void nr_m_Int_fetchTotal(int64_t *self, int64_t v_from);
 static void nr_module0(void);
 NR_FN void nr_block2(int64_t *self, NrBox * v_amount, int64_t v_sender);
 static void nr_run4(void *env, NrBox *message, int64_t sender);
+static void nr_drop5(void *env);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
 NR_FN NrBox *nr_box_Int(int64_t v);
@@ -3231,6 +3256,11 @@ static void nr_run4(void *env, NrBox *message, int64_t sender) {
     nr_block2(&e->state, message, sender);
 }
 
+static void nr_drop5(void *env) {
+    nr_env3 *e = env;
+    free(e);
+}
+
 static void nr_main(void) {
     int64_t my_addr = -1;
     int64_t v_counter = -1; (void)v_counter;
@@ -3243,7 +3273,7 @@ static void nr_main(void) {
     /* line 6 */
     { nr_env3 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
-    nr_actor(&v_counter, t1, nr_run4); }
+    nr_actor(&v_counter, t1, nr_run4, nr_drop5); }
     /* line 13 */
     NrBox *t2 = nr_box_Int(5LL);
     nr_send(&my_addr, v_counter, t2);

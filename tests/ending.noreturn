@@ -1,0 +1,52 @@
+# ending.noreturn: endActor. An actor leaves its handler at once from inside a
+# for over an array; the message queued behind it is dropped; its address
+# reaches nothing; its slot is reused by the next actor, a generation later;
+# and a thousand actors that each end leave the slots as they were.
+
+let Ints Array of Int
+let numbers Ints
+numbers push 1 push 2 push 3
+
+let echo Address
+echo actor numbers [ items message sender |
+    for n items [
+        let big Bool > n 1
+        if big [
+            send sender n
+            endActor
+        ]
+    ]
+    send console "not reached"
+]
+send echo "go"
+send echo "dropped: queued when the actor ended"
+receive reply
+let line String
+line append "first reply: " append reply
+send console line
+send echo "reaches nothing"
+
+let next Address
+next actor 0 [ s message sender | endActor ]
+line := "a new actor reuses the slot: "
+line append next
+send console line
+
+let rounds 0
+loop [
+    let more Bool < rounds 1000
+    unless more [ stop ]
+    let worker Address
+    worker actor rounds [ k message sender |
+        send sender k
+        endActor
+    ]
+    send worker 0
+    receive answer
+    rounds + 1
+]
+let last Address
+last actor 0 [ s message sender | endActor ]
+line := "after 1000 actors that ended: "
+line append last
+send console line

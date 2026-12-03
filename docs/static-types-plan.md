@@ -207,10 +207,15 @@ Each stage ends with every example and test passing and the benchmarks run.
   and `Listen` are no longer built in, so chat and http import them, and
   the only reserved address is the console (the `mailboxes` output changed
   again: one fewer reserved slot). The tests, ASan, UBSan and leaks agree.
-- Each connection is now an actor, and actors never end: a server keeps a
-  mailbox and a coroutine (8 MB reserved, a few pages used) per connection
-  it ever had, on top of the session actor programs already make. Worth
-  fixing for long-running servers: an actor that can end itself.
+- Actors end with `endActor`, a statement in the handler's own body that
+  leaves at once: a `goto` to the handler's cleanup, after releasing what
+  each enclosing `for` holds (`Frame.holding`). The checker rejects it in
+  methods and blocks with parameters, and any statement after it. The
+  runtime marks the task; its coroutine returns, and `nr_step` frees the
+  environment (a generated `nr_dropN` per handler), the mailbox with its
+  queue, and the coroutine. Connections end when they close, and chat's and
+  HTTP's sessions when they are done: an HTTP server's memory now stays
+  flat over thousands of requests. `tests/ending.noreturn` covers it.
 - The numeric and format primitives moved too: `sqrt`, `floor`, `ceil`,
   `round`, `truncate`, `fromInt`, `fromFloat`, `appendDecimal`,
   `appendFloat`, `appendString` and `appendAddress` are prelude methods in C
@@ -221,8 +226,8 @@ Each stage ends with every example and test passing and the benchmarks run.
   Bool from two arguments of any class, and methods dispatch on the
   receiver alone. Arithmetic could (`Int define +`), but nothing would
   shrink much: the checker's rule for it is a few lines.
-- Next: an actor that can end itself, so servers stop keeping an actor per
-  connection forever.
+- Possible next: a form that runs a block once in an actor of its own and
+  ends (chat's and HTTP's sessions start with a dummy `send session 0`).
 
 ## Stage 4
 

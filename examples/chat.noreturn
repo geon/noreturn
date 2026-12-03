@@ -4,7 +4,8 @@
 # Each client picks a name; every line a client types is sent to everyone.
 #
 # Every client gets a session of its own: an actor whose handler runs the
-# whole conversation as straight-line code, waiting for that client's lines.
+# whole conversation as straight-line code, waiting for that client's lines,
+# and ends with it.
 
 import "network" Listen network
 
@@ -68,6 +69,7 @@ lobby actor 0 [ s conn sender |
                 bye append name append " left\n"
                 send room bye
             ]
+            endActor
         ]
         send session 0
     ]

@@ -96,12 +96,11 @@ Connection define close [ conn |
         nr_unwatch((int)$fd);
         close((int)$fd);
     `
-    conn.fd := -1
-    conn.buffer := ""
 ]
 
 # `conn connect fd owner`: conn becomes a new connection on socket fd, whose
-# owner gets nil if the client leaves before anyone attaches or asks.
+# owner gets nil if the client leaves before anyone attaches or asks. The
+# actor ends when the connection closes, so later messages reach nothing.
 Address define connect [ conn fd Int owner Address |
     let state Connection
     state.fd := fd
@@ -113,60 +112,59 @@ Address define connect [ conn fd Int owner Address |
         let readable Bool is message Nil
         let polled Bool == sender nowhere
         readable && polled
-        let open Bool >= c.fd 0
-        if open [
-            ifElse readable [
-                let fd c.fd
-                let buffer c.buffer
-                let gone false
-                `
-                    char tmp[4096];
-                    ssize_t n = read((int)$fd, tmp, sizeof tmp);
-                    if (n <= 0) $gone = 1;
-                    else nr_str_append(&$buffer, tmp, (long)n);
-                `
-                c.buffer := buffer
-                ifElse gone [
-                    send c.owner nil
-                    c close
-                ] [
-                    ` nr_watch((int)$fd, $me); `
-                    c deliver
-                ]
+        ifElse readable [
+            let fd c.fd
+            let buffer c.buffer
+            let gone false
+            `
+                char tmp[4096];
+                ssize_t n = read((int)$fd, tmp, sizeof tmp);
+                if (n <= 0) $gone = 1;
+                else nr_str_append(&$buffer, tmp, (long)n);
+            `
+            c.buffer := buffer
+            ifElse gone [
+                send c.owner nil
+                c close
+                endActor
             ] [
-                let attach false
-                let isAddress Bool is message Address
-                if isAddress [
-                    let to Address
-                    to := message
-                    attach == to me
-                ]
-                let ask Bool is message Int
-                let closing Bool is message Nil
-                ifElse attach [
+                ` nr_watch((int)$fd, $me); `
+                c deliver
+            ]
+        ] [
+            let attach false
+            let isAddress Bool is message Address
+            if isAddress [
+                let to Address
+                to := message
+                attach == to me
+            ]
+            let ask Bool is message Int
+            let closing Bool is message Nil
+            ifElse attach [
+                c.owner := sender
+                c.mode := 1
+                c.pending := false
+                c.want := 0
+                c deliver
+            ] [
+                ifElse ask [
+                    let n 0
+                    n := message
+                    ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
                     c.owner := sender
-                    c.mode := 1
-                    c.pending := false
-                    c.want := 0
+                    c.mode := 2
+                    c.pending := true
+                    c.want := n
                     c deliver
                 ] [
-                    ifElse ask [
-                        let n 0
-                        n := message
-                        ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
-                        c.owner := sender
-                        c.mode := 2
-                        c.pending := true
-                        c.want := n
-                        c deliver
+                    ifElse closing [
+                        c close
+                        endActor
                     ] [
-                        ifElse closing [
-                            c close
-                        ] [
-                            let text String
-                            text append message
-                            c write text
-                        ]
+                        let text String
+                        text append message
+                        c write text
                     ]
                 ]
             ]

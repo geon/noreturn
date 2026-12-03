@@ -524,8 +524,12 @@ class Emitter:
 class Frame:
     """One C function: a module's top level, or one version of a method."""
 
-    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False):
+    def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False,
+                 handler=False):
         self.em = em
+        self.handler = handler  # an actor's handler: endActor leaves it
+        self.holding = []  # releases of what the enclosing for loops hold, innermost last
+        self.ends = False  # endActor is in it: the cleanup at its end gets a label
         self.classes = em.classes
         self.fn = fn
         self.scope = scope
@@ -820,7 +824,8 @@ class Frame:
         if scope is None:
             raise not_yet(a.line, "a block checked for more than one set of classes here")
         params, stmts = a.val
-        child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True)
+        child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True,
+                      handler=m.name == "actor")
         child.generate()
         cargs, release, copies = [], [], []
         for name, t in child.captures.items():
@@ -1005,13 +1010,21 @@ class Frame:
                                                        for c, t in copies]
         proto = f"static void {run}(void *env, NrBox *message, int64_t sender)"
         self.em.functions.append((proto, [proto + " {", f"    {env} *e = env;", f"    {fn}({', '.join(given)});", "}"]))
+        drop = self.em.new_name("nr_drop")
+        proto = f"static void {drop}(void *env)"
+        lines = [proto + " {", f"    {env} *e = env;"]
+        for member, t in [("state", st)] + copies:
+            held = self.em.managed(t)
+            if held:
+                lines.append(f"    {held}_release(e->{member});")
+        self.em.functions.append((proto, lines + ["    free(e);", "}"]))
         e = self.temp()
         self.emit(f"{{ {env} *{e} = nr_alloc(sizeof *{e});", depth)
         for c, t in [(state, st)] + copies:
             member = "state" if c is state else c
             held = self.em.managed(t)
             self.emit(f"{e}->{member} = {c};" + (f" {held}_retain({c});" if held else ""), depth + 1)
-        self.emit(f"nr_actor({p}, {e}, {run}); }}", depth)
+        self.emit(f"nr_actor({p}, {e}, {run}, {drop}); }}", depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -1219,6 +1232,14 @@ class Frame:
             self.emit(f"nr_Object_release({got}); }}", depth + 1)
         elif m.name == "c":
             self.gen_c(m, depth)
+        elif m.name == "endActor":
+            if not self.handler:  # the checker allows it only here
+                raise CompileError(m.line, "endActor: only in an actor's handler")
+            for r in reversed(self.holding):
+                self.emit(r, depth)
+            self.emit("nr_actor_end();", depth)
+            self.emit("goto nr_end;", depth)
+            self.ends = True
         else:
             raise not_yet(m.line, m.name)
 
@@ -1258,7 +1279,9 @@ class Frame:
                 self.emit(f"{fn}_assign(&{var}, {src}->data[k{src}]);", depth + 2)
             else:
                 self.emit(f"{var} = {src}->data[k{src}];", depth + 2)
+            self.holding.append(f"{arr}_release({src});")
             self.gen_stmts(body.val[1], depth + 2)
+            self.holding.pop()
             self.emit("}", depth + 1)
             self.emit(f"{arr}_release({src}); }}", depth + 1)
         else:
@@ -1312,6 +1335,8 @@ class Frame:
         if not self.block:
             self.em.captures[self.fn] = list(self.captures.items())
         out.extend(self.lines)
+        if self.ends:
+            out.append("nr_end: ;")
         if self.module is not None:
             # What other modules can import: each top-level value, copied as the module ends.
             for name in self.locals:

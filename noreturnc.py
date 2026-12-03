@@ -70,8 +70,9 @@ BUILTINS = {
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
 #   for n numbers [ ... ]   send address message   receive reply
+#   endActor: in an actor's handler, the actor ends, at once
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
-                  "send": 2, "receive": 1}
+                  "send": 2, "receive": 1, "endActor": 0}
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
@@ -504,7 +505,7 @@ class Parser:
         return Stmt(target, let, msgs, start.line)
 
     def parse_control(self, start, base):
-        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive."""
+        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive, endActor."""
         name = start.val
         args = [self.parse_arg(base, name) for _ in range(FRAME_MESSAGES[name])]
         if name in ("for", "receive") and args[0].kind != "name":

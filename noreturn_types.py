@@ -42,7 +42,10 @@ class Classes:
     def __init__(self, program):
         self.parent = {c: OBJECT for c in BUILTIN_CLASSES}
         self.parent[OBJECT] = None
-        self.elem = {}
+        # String is Array of Byte. Built in rather than made in the prelude while
+        # the old back end gives Strings a representation of their own.
+        self.parent["String"] = "Array"
+        self.elem = {"String": "Byte"}
         # record class -> [(field name, class)], inherited fields first. Range is built in.
         self.fields = {"Record": [],
                        "Range": [("from", "Int"), ("until", "Int"), ("step", "Int")],
@@ -60,6 +63,8 @@ class Classes:
                 parent = s.let[1].val
                 if parent in self.fields:
                     self.fields[cls] = list(self.fields[parent])
+                elif self.inherits(parent, "String"):
+                    raise CompileError(s.line, "String cannot be copied yet")
                 elif not self.inherits(parent, "Array"):
                     raise CompileError(s.line, f"only Record, Array and their copies can be copied "
                                                f"into a new class, not {parent}")
@@ -167,7 +172,14 @@ class Classes:
         return isinstance(t, str) and self.inherits(t, "Array")
 
     def element(self, t):
-        return self.elem.get(t, OBJECT)
+        """The class of an array's elements as code reads them: a Byte reads as
+        an Int."""
+        e = self.elem.get(t, OBJECT)
+        return "Int" if e == "Byte" else e
+
+    def holds_bytes(self, t):
+        """Whether an array holds Bytes: storing an element checks it is 0 to 255."""
+        return self.elem.get(t) == "Byte"
 
     def is_record(self, t):
         return isinstance(t, str) and t in self.fields
@@ -179,8 +191,8 @@ class Classes:
             return OBJECT
         if self.is_array(t):
             return self.element(t)
-        if isinstance(t, str) and (self.inherits(t, "Range") or t == "String"):
-            return "Int"  # a Range's Ints, a String's bytes
+        if isinstance(t, str) and self.inherits(t, "Range"):
+            return "Int"
         return None
 
     def field(self, t, name):
@@ -200,10 +212,12 @@ class Classes:
         if self.is_record(cls):
             return (cls != "Record" and not self.unbound(cls)
                     and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
-        return cls not in (OBJECT, "Block")
+        return cls not in (OBJECT, "Block", "Byte")
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
+        if cls == "Byte":
+            return "; Byte is only an array's element class, read as an Int"
         if cls == "Array":
             return "; give a copy an element class, as in: let Items Array of Object"
         if self.unbound(cls):
@@ -372,6 +386,9 @@ class Checker:
         else:
             _, root, segs = s.target
             t = self.path_type(root, segs, scope, s.line)
+            if segs[-1] != "length" and self.classes.holds_bytes(self.path_type(root, segs[:-1], scope, s.line)):
+                raise CompileError(s.line, f"{root}.{'.'.join(map(str, segs))}: a Byte is changed with put, "
+                                           f"as in: {root} put {segs[-1]} value")
         for m in s.msgs:
             self.check_msg(t, m, scope)
 
@@ -430,8 +447,6 @@ class Checker:
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]
-            elif t == "String" and g == "length":
-                t = "Int"
             elif t == OBJECT:
                 return OBJECT
             else:

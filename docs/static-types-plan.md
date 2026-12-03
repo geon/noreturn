@@ -176,19 +176,21 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
-- Stage 4's first slice is done: formats. Eleven examples run on the typed
-  back end: the six benchmarks, `floats`, `math`, `pipelines`, `format` and
-  `generics`. The rest need Object or actors (`modules` too: its library's
-  actor appends the message it receives).
+- Stage 4's first two slices are done: formats, and String as `Array of
+  Byte`. Twelve examples run on the typed back end: the six benchmarks,
+  `floats`, `math`, `pipelines`, `format`, `generics` and `quicksort`. The
+  rest need Object or actors (`modules` too: its library's actor appends the
+  message it receives).
 - `tests/typed/` holds the typed back end's own tests: copy on write, records,
-  nested arrays, Floats, modules and blocks. `run_tests.sh` runs each on both
+  nested arrays, Floats, modules, blocks, formats and Strings. `run_tests.sh` runs each on both
   back ends against one `.expected`. Add one there for any case no example
   reaches; drop it once an example covers the same ground.
 - The typed back end decides `append` when compiling: a class's last
   `format`. The old one uses the format set when `append` runs, so a program
   that appends before replacing a format prints differently on the two. No
   example does; decide whether the language says so when the old back end goes.
-- Next: stage 4's second slice, String as `Array of Byte`; see "Stage 4".
+- Next: stage 4's third slice, the String operations in the library. It
+  changes the language: ask the user first. Otherwise slice 4, Object.
 
 ## Stage 4
 
@@ -201,13 +203,23 @@ Slices, in order:
    prelude's formats, are written by the runtime. `appendFields` is unrolled
    per record class. Method versions for abstract classes are skipped: no value
    has their class.
-2. **String as `Array of Byte`**, made in the prelude, replacing the stand-in.
-   Needs a Byte class; literals become byte arrays; `for` over a String.
+2. **String as `Array of Byte`** (done). The checker makes String a copy of
+   Array whose elements are Bytes, so every array message works on a String,
+   on both back ends. Byte is as the spec has it: an element reads as an Int,
+   and `push`, `put`, `map` and `collect` check what they store is 0 to 255.
+   Byte is only an element class: no Byte variables or fields, and a path
+   can't change a Byte in place (`put` does). String is built into the
+   checker, not made in the prelude, while the old back end keeps its own
+   representation of Strings (it gained String branches in the array
+   messages); and String can't be copied yet. On the typed back end String is
+   `NrString`, an array of `uint8_t`; a literal is a buffer made where it is
+   first used and held there forever, so literals work anywhere a String does.
+   That is what `quicksort` was waiting for.
 3. **String operations in the library**: `split`, `indexOf`, `slice`,
    `toLowerCase`, `trim` and `parse` written in noreturn over `Array of Byte`,
    no longer built in, on both back ends. A language change: ask first.
 4. **Object**: boxes, `is`, unboxing with `:=`, dispatch at run time.
-   `quicksort` and `records`; stage 5's actor messages need it too.
+   `records`; stage 5's actor messages need it too.
 
 ## Stage 3, first slice: Sieve
 

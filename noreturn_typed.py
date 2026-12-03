@@ -22,6 +22,10 @@ formats, are written directly by the runtime.
 A record is a C struct, held inline. A class is "managed" if its values hold
 counted buffers: arrays, Strings, and records with such fields. Managed classes
 get _retain, _release and _assign functions; storing a value retains it.
+
+String is Array of Byte, NrString in the runtime. A Byte reads as an Int, and
+storing one checks it is 0 to 255. A literal is a buffer made where it is first
+used and held there, shared by every copy.
 """
 from noreturnc import BUILTINS, LITERALS, OPS, CompileError, c_string, let_targets
 
@@ -34,11 +38,17 @@ PRIMITIVES = {"appendDecimal": "Int", "appendFloat": "Float", "appendString": "S
 BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
 
 # The C type of each built-in class the back end knows.
-C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Range": "NrRange", "String": "NrString *"}
+C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t", "Range": "NrRange",
+           "String": "NrString *"}
 PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0, 1})", "String": "NULL"}
 SCALARS = ("Int", "Float", "Bool")
 RANGE_FIELDS = {"from": "from", "until": "until", "by": "step"}
 FLOAT_OPS = {"sqrt": "sqrt", "floor": "floor", "ceil": "ceil", "round": "round", "truncate": "trunc"}
+
+
+def literal(text):
+    """A String literal as a C expression: its buffer, borrowed."""
+    return f"NR_LIT({c_string(text)}, {len(text.encode('utf-8'))})"
 
 
 def not_yet(line, what):
@@ -121,7 +131,7 @@ class Emitter:
     def managed(self, cls):
         """The C prefix of a class's _retain, _release and _assign, or None for
         a class whose values hold no counted buffer."""
-        if cls == "String" or self.classes.is_array(cls):
+        if self.classes.is_array(cls):
             return self.array(cls)
         if self.classes.is_record(cls) and cls != "Range" and any(self.managed(f) for _, f in self.fields(cls)):
             return f"nr_R_{cls}"
@@ -131,7 +141,7 @@ class Emitter:
         """The C declarations of a class created with let: an array's NR_ARRAY, a
         record's struct and, if it is managed, its functions."""
         if self.classes.is_array(cls):
-            elem = self.classes.element(cls)
+            elem = self.classes.elem[cls]  # Byte, not the Int it reads as
             fn = self.managed(elem)
             if fn:
                 self.types.append(f"NR_ARRAY_OF(nr_A_{cls}, {self.ctype(elem, line)}, {fn}_retain, {fn}_release)")
@@ -314,7 +324,7 @@ class Frame:
         if a.kind == "float":
             return repr(a.val), "Float"
         if a.kind == "str":
-            raise not_yet(line, "a String literal other than as the argument of append or let")
+            return literal(a.val), "String"
         if a.kind == "path":
             return self.path_read(a.val[0], a.val[1], line)
         if a.kind == "block":
@@ -348,8 +358,6 @@ class Frame:
                     c, t = f"{arr}_at({c}, {self.index(g, line)})", self.classes.element(t)
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 c, t = f"{c}.{self.em.member(t, g)}", self.classes.field(t, g)[1]
-            elif t == "String" and g == "length":
-                c, t = f"NrString_len({c})", "Int"
             else:
                 raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
@@ -428,12 +436,6 @@ class Frame:
 
     def store(self, target, t, value, depth):
         """target := value, for let: a copy of the value."""
-        if value.kind == "str":
-            if t != "String":
-                raise CompileError(value.line, f"let: this is {self.em.display(t)}, cannot hold String")
-            self.emit(f"NrString_release({target}); {target} = NULL;", depth)
-            self.append_literal(f"&{target}", value.val, depth)
-            return
         c, vt = self.expr(value)
         heap = self.em.managed(t)
         if heap:
@@ -447,17 +449,17 @@ class Frame:
 
     def args(self, m, depth):
         """Evaluate a message's arguments into temporaries: [(C name, class)].
-        Literal Strings and the class of `is` stay as they are."""
+        A literal String that append writes stays as it is."""
         out = []
         for a in m.args:
-            if a.kind == "str":
+            if a.kind == "str" and m.name in ("append", "appendString"):
                 out.append((a, "String literal"))
                 continue
             if a.kind == "block":
                 out.append((self.make_block(a, m, depth), "Block"))
                 continue
             c, t = self.expr(a)
-            constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
+            constant = a.kind in ("int", "float", "str") or (a.kind == "name" and (a.val in ("true", "false")
                                                                              or a.val[0].isupper()))
             if not constant and c != "NULL":
                 # Taken now: the message may replace the variable it came from.
@@ -521,13 +523,8 @@ class Frame:
         ts = [k for _, k in args]
         if name == ":=":
             heap = self.em.managed(t)
-            if ts[0] == "String literal" and t == "String":
-                self.emit(f"NrString_assign({p}, NULL);", depth)
-                self.append_literal(p, a[0].val, depth)
-            elif heap:
+            if heap:
                 self.emit(f"{heap}_assign({p}, {a[0]});", depth)
-            elif ts[0] == "String literal":
-                raise CompileError(line, f":=: this is {self.em.display(t)}, cannot hold String")
             else:
                 self.emit(f"{x} = {a[0]};", depth)
         elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
@@ -555,6 +552,9 @@ class Frame:
             arr = self.em.array(t)
             if name == "pop":
                 self.emit(f"{arr}_pop({p}, {c_string(self.em.display(t))});", depth)
+            elif name in ("push", "put") and self.classes.holds_bytes(t):
+                a[-1] = f"nr_byte({a[-1]}, {c_string(name)})"
+                self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
             else:
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
         elif name == "append" and t == "String":
@@ -605,18 +605,8 @@ class Frame:
         fn = self.em.method_names.get((id(block), t))
         if fn is None:
             raise not_yet(m.line, f"{m.name} on {self.em.display(t)}: no version was checked for it")
-        a, made = [], []
-        for c, at in args:
-            if at == "String literal":  # a String made for the call
-                tmp = self.temp()
-                self.emit(f"NrString *{tmp} = NULL;", depth)
-                self.append_literal(f"&{tmp}", c.val, depth)
-                made.append(tmp)
-                c = tmp
-            a.append(f"&{c}" if self.classes.is_record(at) else c)
+        a = [f"&{c}" if self.classes.is_record(at) else c for c, at in args]
         self.emit(f"{fn}({', '.join([p] + a)});", depth)
-        for tmp in made:
-            self.emit(f"NrString_release({tmp});", depth)
 
     def gen_block_loop(self, p, t, m, args, depth):
         """A message with a block: a C loop over the source, calling the block's
@@ -640,6 +630,11 @@ class Frame:
         if name == "map":
             arr, k = self.em.array(t), self.temp()
             self.emit(f"{arr}_unique({p});", depth)
+            if self.classes.holds_bytes(t):  # each Byte as an Int, checked as it is stored back
+                e = self.temp()
+                self.emit(f"for (long {k} = 0; {k} < {arr}_len({x}); {k}++) {{ int64_t {e} = {x}->data[{k}]; "
+                          f"{call(f'&{e}')} {x}->data[{k}] = nr_byte({e}, \"map\"); }}", depth)
+                return
             self.emit(f"for (long {k} = 0; {k} < {arr}_len({x}); {k}++) {call(f'&{x}->data[{k}]')}", depth)
             return
         h, n, k, el, kept = self.temp(), self.temp(), self.temp(), self.temp(), self.temp()
@@ -677,7 +672,8 @@ class Frame:
             item_managed = self.em.managed(it)
             self.emit(f"{self.em.ctype(it, m.line)} {ic} = {self.em.prototype(it, m.line)};", d)
             self.emit(call(f"&{ic}", el), d)
-            self.emit(f"{self.em.array(t)}_push({p}, {ic});"
+            pushed = f"nr_byte({ic}, \"collect\")" if self.classes.holds_bytes(t) else ic
+            self.emit(f"{self.em.array(t)}_push({p}, {pushed});"
                       + (f" {item_managed}_release({ic});" if item_managed else ""), d)
         else:  # filter: the elements the block answers true for
             ans = self.temp()

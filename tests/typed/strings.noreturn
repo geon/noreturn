@@ -1,0 +1,48 @@
+# strings.noreturn: a String is an Array of Byte. Its elements read as Ints;
+# push, put, map and collect check that what they store is 0 to 255. Copy on
+# write, Strings in an array, a literal passed to a method, an Array of Byte
+# of the program's own, and a Byte out of range, which ends the program.
+
+let Strings Array of String
+let Bytes Array of Byte
+Strings define add [ list s String | list push s ]
+
+let s "hello world"
+let t s
+t put 0 72
+t push 33
+t swap 1 4
+let first s.0
+let i 4
+let fifth s.i
+let sum 0
+for b s [ sum + b ]
+let upper s
+upper map [ b |
+    let lower Bool >= b 97
+    if lower [ b - 32 ]
+]
+let letters s
+letters filter [ keep b | keep != b 32 ]
+let codes Range from 48 until 58
+let digits String
+digits collect codes [ d n | d := n ]
+let popped "abc"
+popped pop
+let words Strings
+words push "one"
+words add "two"
+words push s
+let raw Bytes
+raw push 1 push 255
+raw collect codes [ x n | x := n - 48 ]
+let line String
+line append s append " | " append t append " | " append upper append " | " append letters
+send console line
+line := "first="
+line append first append " fifth=" append fifth append " sum=" append sum append " length=" append s.length
+send console line
+line := ""
+line append digits append " " append popped append " " append words append " " append raw
+send console line
+t put 1 300

@@ -116,10 +116,12 @@ NR_BUILTIN_CLASS(nr_cls_string, "String", T_STRING, &nr_proto_string);
 NR_BUILTIN_CLASS(nr_cls_block, "Block", T_BLOCK, NULL);
 NR_BUILTIN_CLASS(nr_cls_address, "Address", T_ADDRESS, &nr_proto_address);
 NR_BUILTIN_CLASS(nr_cls_float, "Float", T_FLOAT, &nr_proto_float);
+/* Byte: only an array's element class. An element is an Int from 0 to 255. */
+NR_BUILTIN_CLASS(nr_cls_byte, "Byte", T_INT, NULL);
 static NrClass *const nrc_Object = &nr_cls_object, *const nrc_Nil = &nr_cls_nil,
     *const nrc_Int = &nr_cls_int, *const nrc_Bool = &nr_cls_bool, *const nrc_Record = &nr_cls_record,
     *const nrc_Array = &nr_cls_array, *const nrc_String = &nr_cls_string, *const nrc_Block = &nr_cls_block,
-    *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float;
+    *const nrc_Address = &nr_cls_address, *const nrc_Float = &nr_cls_float, *const nrc_Byte = &nr_cls_byte;
 /* The class of a value of each tag (arrays carry their own). */
 static NrClass *const nr_tag_class[] = {
     &nr_cls_nil, &nr_cls_int, &nr_cls_bool, &nr_cls_array, &nr_cls_string,
@@ -412,7 +414,8 @@ static void nr_class_of_elements(NrClass *cls, NrClass *elem) {
     if (cls->tag != T_ARRAY || cls == nrc_Array) nr_fail("of: only a copy of Array can get an element type");
     if (cls->elem) nr_fail("of: %s already holds %s", cls->name, cls->elem->name);
     cls->elem = elem;
-    cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address || elem == nrc_Float;
+    cls->scalar_elems = elem == nrc_Int || elem == nrc_Bool || elem == nrc_Address || elem == nrc_Float
+        || elem == nrc_Byte;
     cls->prototype = nr_alloc(sizeof *cls->prototype);
     *cls->prototype = nr_new_array(cls);
 }
@@ -460,7 +463,7 @@ static Value nr_scope_get(NrSlot *slots, int nslots, int name) {
     return nr_nil();
 }
 
-static int64_t nr_index_of(NrSlot *slots, int nslots, const NrSeg *seg, const Arr *a) {
+static int64_t nr_index_of(NrSlot *slots, int nslots, const NrSeg *seg, long len) {
     int64_t i;
     if (seg->is_int) {
         i = seg->v;
@@ -469,7 +472,7 @@ static int64_t nr_index_of(NrSlot *slots, int nslots, const NrSeg *seg, const Ar
         if (v.tag != T_INT) nr_fail("path: index '%s' must be Int, got %s", nr_names[seg->v], nr_tag_names[v.tag]);
         i = v.as.i;
     }
-    if (i < 0 || i >= a->len) nr_fail("path: index %lld out of bounds (length %ld)", (long long)i, a->len);
+    if (i < 0 || i >= len) nr_fail("path: index %lld out of bounds (length %ld)", (long long)i, len);
     return i;
 }
 
@@ -479,12 +482,13 @@ static Value nr_path_get(NrSlot *slots, int nslots, Value root, const NrSeg *seg
         const NrSeg *s = &segs[k];
         if (cur.tag == T_ARRAY) {
             if (!s->is_int && s->v == NR_ID_LENGTH) cur = nr_int(cur.as.a->len);
-            else cur = cur.as.a->data[nr_index_of(slots, nslots, s, cur.as.a)];
+            else cur = cur.as.a->data[nr_index_of(slots, nslots, s, cur.as.a->len)];
         } else if (cur.tag == T_RECORD) {
             if (s->is_int) nr_fail("path: a record has no field %lld", (long long)s->v);
             cur = cur.as.r->f[nr_field_slot(cur.as.r->cls, (int)s->v)];
-        } else if (cur.tag == T_STRING && !s->is_int && s->v == NR_ID_LENGTH) {
-            cur = nr_int(cur.as.t->len);
+        } else if (cur.tag == T_STRING) {  /* a String's bytes, as Ints */
+            if (!s->is_int && s->v == NR_ID_LENGTH) cur = nr_int(cur.as.t->len);
+            else cur = nr_int((unsigned char)cur.as.t->data[nr_index_of(slots, nslots, s, cur.as.t->len)]);
         } else {
             nr_fail("path: cannot step into %s", nr_tag_names[cur.tag]);
         }
@@ -527,7 +531,7 @@ static Value *nr_path_ref(NrSlot *slots, int nslots, Value *root, const NrSeg *s
         const NrSeg *s = &segs[k];
         if (cur->tag == T_ARRAY) {
             if (!s->is_int && s->v == NR_ID_LENGTH) nr_fail("path: a length cannot be changed");
-            cur = nr_elem_ref(cur, nr_index_of(slots, nslots, s, cur->as.a));
+            cur = nr_elem_ref(cur, nr_index_of(slots, nslots, s, cur->as.a->len));
         } else if (cur->tag == T_RECORD) {
             if (s->is_int) nr_fail("path: a record has no field %lld", (long long)s->v);
             cur = nr_field_ref(cur, nr_field_slot(cur->as.r->cls, (int)s->v));
@@ -779,19 +783,39 @@ static void nr_b_or(Value *self, Value a) {
 
 /* ---- Array ---- */
 
-static void nr_check_index(const Arr *a, Value i, const char *name) {
+static void nr_check_index(long len, Value i, const char *name) {
     nr_expect(&i, T_INT, name, "index");
-    if (i.as.i < 0 || i.as.i >= a->len)
-        nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i.as.i, a->len);
+    if (i.as.i < 0 || i.as.i >= len)
+        nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i.as.i, len);
+}
+
+/* A Byte being stored: an Int from 0 to 255. */
+static char nr_byte(Value v, const char *name) {
+    if (v.tag != T_INT) nr_fail("%s: expected a Byte, got %s", name, nr_type_name(v));
+    if (v.as.i < 0 || v.as.i > 255) nr_fail("%s: %lld is not a Byte (0 to 255)", name, (long long)v.as.i);
+    return (char)v.as.i;
 }
 
 /* The array's class decides what it may hold. */
 static void nr_check_elem(Arr *a, Value v, const char *name) {
-    if (a->cls->elem && !nr_inherits(nr_class_of(v), a->cls->elem))
+    if (a->cls->elem == nrc_Byte) nr_byte(v, name);
+    else if (a->cls->elem && !nr_inherits(nr_class_of(v), a->cls->elem))
         nr_fail("%s: %s holds %s, got %s", name, a->cls->name, a->cls->elem->name, nr_type_name(v));
 }
 
+/* A String is an array of Bytes, held as plain bytes. */
+static void nr_str_append(Value *self, const char *s, size_t n);
+static void nr_expect_array(Value *self, const char *name) {
+    if (self->tag != T_ARRAY && self->tag != T_STRING)
+        nr_fail("%s: the receiver must be an array, got %s", name, nr_type_name(*self));
+}
+
 static void nr_b_push(Value *self, Value v) {
+    if (self->tag == T_STRING) {
+        char b = nr_byte(v, "push");
+        nr_str_append(self, &b, 1);
+        return;
+    }
     nr_expect(self, T_ARRAY, "push", "receiver");
     nr_arr_unique(self);
     Arr *a = self->as.a;
@@ -805,6 +829,12 @@ static void nr_b_push(Value *self, Value v) {
 }
 /* `items pop`: drop the last element. Read it first, as items.last. */
 static void nr_b_pop(Value *self) {
+    if (self->tag == T_STRING) {
+        if (self->as.t->len == 0) nr_fail("pop: String is empty");
+        nr_str_unique(self);
+        self->as.t->len--;
+        return;
+    }
     nr_expect(self, T_ARRAY, "pop", "receiver");
     if (self->as.a->len == 0) nr_fail("pop: %s is empty", nr_type_name(*self));
     nr_arr_unique(self);
@@ -812,16 +842,32 @@ static void nr_b_pop(Value *self) {
     nr_release(a->data[--a->len]);
 }
 static void nr_b_put(Value *self, Value i, Value v) {
+    if (self->tag == T_STRING) {
+        nr_check_index(self->as.t->len, i, "put");
+        char b = nr_byte(v, "put");
+        nr_str_unique(self);
+        self->as.t->data[i.as.i] = b;
+        return;
+    }
     nr_expect(self, T_ARRAY, "put", "receiver");
-    nr_check_index(self->as.a, i, "put");
+    nr_check_index(self->as.a->len, i, "put");
     nr_arr_unique(self);
     nr_check_elem(self->as.a, v, "put");
     nr_assign(&self->as.a->data[i.as.i], v);
 }
 static void nr_b_swap(Value *self, Value i, Value j) {
+    if (self->tag == T_STRING) {
+        nr_check_index(self->as.t->len, i, "swap");
+        nr_check_index(self->as.t->len, j, "swap");
+        nr_str_unique(self);
+        char *d = self->as.t->data, t = d[i.as.i];
+        d[i.as.i] = d[j.as.i];
+        d[j.as.i] = t;
+        return;
+    }
     nr_expect(self, T_ARRAY, "swap", "receiver");
-    nr_check_index(self->as.a, i, "swap");
-    nr_check_index(self->as.a, j, "swap");
+    nr_check_index(self->as.a->len, i, "swap");
+    nr_check_index(self->as.a->len, j, "swap");
     nr_arr_unique(self);
     Value *d = self->as.a->data, t = d[i.as.i];
     d[i.as.i] = d[j.as.i];
@@ -903,25 +949,39 @@ static void nr_b_each(Value *self, Value f) {
 /* `items map [ element | ... ]`: change every element in place. Each one is
  * the block's receiver, so it keeps its class. */
 static void nr_b_map(Value *self, Value f) {
-    nr_expect(self, T_ARRAY, "map", "receiver");
+    nr_expect_array(self, "map");
     nr_expect_block(f, 1, "map", "[ element | ... ]");
+    if (self->tag == T_STRING) {  /* each byte as an Int, stored back as a Byte */
+        nr_str_unique(self);
+        for (long k = 0; k < self->as.t->len; k++) {
+            Value e = nr_int((unsigned char)self->as.t->data[k]);
+            f.as.f.fn(&e, NULL, f.as.f.env);
+            self->as.t->data[k] = nr_byte(e, "map");
+            nr_release(e);
+        }
+        return;
+    }
     nr_arr_unique(self);
     /* The block can change only its element: the array stays where it is. */
-    for (long k = 0; k < self->as.a->len; k++) f.as.f.fn(&self->as.a->data[k], NULL, f.as.f.env);
+    int bytes = self->as.a->cls->elem == nrc_Byte;
+    for (long k = 0; k < self->as.a->len; k++) {
+        f.as.f.fn(&self->as.a->data[k], NULL, f.as.f.env);
+        if (bytes) nr_byte(self->as.a->data[k], "map");
+    }
 }
 
 /* `items collect source [ item element | ... ]`: one new item per element of the
  * source. Each starts as a copy of the item class's prototype; the block fills it in. */
 static void nr_b_collect(Value *self, Value src, Value f) {
-    nr_expect(self, T_ARRAY, "collect", "receiver");
+    nr_expect_array(self, "collect");
     nr_expect_block(f, 2, "collect", "[ item element | ... ]");
-    NrClass *elem = self->as.a->cls->elem;
-    if (!elem || !elem->prototype)
+    NrClass *elem = self->tag == T_STRING ? nrc_Byte : self->as.a->cls->elem;
+    if (!elem || (!elem->prototype && elem != nrc_Byte))
         nr_fail("collect: %s holds %s, which has no instance to start from",
-                self->as.a->cls->name, elem ? elem->name : "Object");
+                nr_type_name(*self), elem ? elem->name : "Object");
     long n = nr_source_len(src, "collect");
     for (long k = 0; k < n; k++) {
-        Value item = nr_new_instance(elem), element = nr_source_at(src, k);
+        Value item = elem == nrc_Byte ? nr_int(0) : nr_new_instance(elem), element = nr_source_at(src, k);
         f.as.f.fn(&item, &element, f.as.f.env);
         nr_b_push(self, item);
         nr_release(item);
@@ -965,9 +1025,21 @@ static void nr_b_fold(Value *self, Value src, Value f) {
 
 /* Keep the elements for which the condition block [ answer element | ... ] answers true. */
 static void nr_b_filter(Value *self, Value f) {
-    nr_expect(self, T_ARRAY, "filter", "receiver");
+    nr_expect_array(self, "filter");
     nr_expect(&f, T_BLOCK, "filter", "argument");
     if (f.as.f.nparams != 2) nr_fail("filter: the block must be [ answer element | ... ]");
+    if (self->tag == T_STRING) {
+        Value src = nr_retain(*self), out = nr_new_string();
+        for (long k = 0; k < src.as.t->len; k++) {
+            Value answer = nr_bool(0), element = nr_int((unsigned char)src.as.t->data[k]);
+            f.as.f.fn(&answer, &element, f.as.f.env);
+            if (answer.as.i) nr_str_append(&out, &src.as.t->data[k], 1);
+        }
+        nr_assign(self, out);
+        nr_release(out);
+        nr_release(src);
+        return;
+    }
     Value src = nr_retain(*self), out = nr_new_array(src.as.a->cls);
     for (long k = 0; k < src.as.a->len; k++) {
         Value answer = nr_bool(0), element = nr_retain(src.as.a->data[k]);

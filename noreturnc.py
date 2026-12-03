@@ -88,8 +88,8 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Array", "Record", "String", "Address", "Range", "Listen", "FileWrite",
-                   "Block"]
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Range",
+                   "Listen", "FileWrite", "Block"]
 LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
 # Comparisons: messages to an answer, and the C names of their builtins.
 OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
@@ -767,7 +767,8 @@ class Frame:
     def scalar_array(self, t):
         """An array class whose elements are plain integers inside the Value."""
         classes = self.comp.checker.classes
-        return t is not None and classes.is_array(t) and classes.element(t) in SCALARS
+        return (t is not None and classes.is_array(t) and t != "String" and classes.element(t) in SCALARS
+                and not classes.holds_bytes(t))  # a Byte is checked when stored
 
     def static_index(self, g):
         """A path index as a C int64 expression, if it is statically an Int."""
@@ -811,6 +812,8 @@ class Frame:
         for k, g in enumerate(segs):
             if k and t == "Object":
                 return None
+            if t == "String":  # its own representation, not an Arr
+                return ("Int", f"nr_int({expr}.as.t->len)") if g == "length" and k == len(segs) - 1 else None
             if classes.is_array(t):
                 if g == "length":
                     return ("Int", f"nr_int({expr}.as.a->len)") if k == len(segs) - 1 else None
@@ -821,8 +824,6 @@ class Frame:
             elif classes.is_record(t):
                 slot, t = classes.field(t, g)
                 expr = f"{expr}.as.r->f[{slot}]"
-            elif t == "String" and g == "length" and k == len(segs) - 1:
-                return "Int", f"nr_int({expr}.as.t->len)"
             else:
                 return None
         return t, expr
@@ -837,7 +838,7 @@ class Frame:
         for k, g in enumerate(segs):
             if t is None or (k and t == "Object"):
                 break
-            if classes.is_array(t):
+            if classes.is_array(t) and t != "String":
                 idx = self.static_index(g)
                 if not idx:
                     break
@@ -1080,8 +1081,8 @@ class Frame:
         stype = self.static_type(source) if source else ttype
         if stype is None or classes.source_element(stype) in (None, "Object"):
             return False
-        if m.name in ("map", "collect") and not classes.is_array(ttype):
-            return False
+        if m.name in ("map", "collect") and (not classes.is_array(ttype) or classes.holds_bytes(ttype)):
+            return False  # the runtime checks each Byte it stores
         if m.name == "find" and ttype != classes.source_element(stype):
             return False
         make, child = self.closure(block)
@@ -1096,7 +1097,7 @@ class Frame:
             self.emit("  nr_release(blk); }")
             return True
         self.emit(f"  long n = nr_source_len(src, {c_string(m.name)});")
-        if classes.is_array(stype):
+        if classes.is_array(stype) and stype != "String":
             self.emit("  for (long k = 0; k < n; k++) { Value el = src.as.a->data[k];")
         elif classes.inherits(stype, "Range"):
             self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
@@ -1191,7 +1192,7 @@ class Frame:
         elem = classes.source_element(stype) if stype else None
         self.emit(f"{{ Value src = {self.arg_expr(source)}; long n = nr_source_len(src, \"for\");")
         step = ""
-        if stype and classes.is_array(stype):
+        if stype and classes.is_array(stype) and stype != "String":
             el = "src.as.a->data[k]"
         elif stype and classes.inherits(stype, "Range"):  # count in C
             self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")

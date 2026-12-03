@@ -174,7 +174,7 @@ value trim                        # drop spaces, tabs and line ends from both en
 size parse value                  # the Int (or Float) value spells; unchanged if it isn't one
 ```
 
-A String is also a source of its bytes, as Ints, for `each`, `find`, `fold`, `collect` and `for`.
+A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A path can't change a Byte in place: write `text put 0 72`, not `text.0 := 72`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
 
 ## Formatting
 

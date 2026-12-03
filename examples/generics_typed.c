@@ -67,6 +67,12 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
     if (i < 0 || i >= len) nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i, len);
 }
 
+/* A Byte being stored: an Int from 0 to 255. */
+NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
+    if (v < 0 || v > 255) nr_fail("%s: %lld is not a Byte (0 to 255)", name, (long long)v);
+    return (uint8_t)v;
+}
+
 #define NR_NOP(v) ((void)0)
 #define NR_ARRAY(A, T) NR_ARRAY_OF(A, T, NR_NOP, NR_NOP)
 
@@ -140,11 +146,11 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
         T t = (*p)->data[i]; (*p)->data[i] = (*p)->data[j]; (*p)->data[j] = t;      \
     }
 
-/* ---- String, until stage 4 ----
- * A stand-in: a byte array, with append doing what the prelude's formats do for
- * Strings, Ints and Bools, and console printing a line. */
+/* ---- String: an Array of Byte ----
+ * With append doing what the prelude's formats do for Strings, Ints, Floats
+ * and Bools, and console printing a line. */
 
-NR_ARRAY(NrString, char)
+NR_ARRAY(NrString, uint8_t)
 
 NR_FN void nr_str_append(NrString **s, const char *bytes, long n) {
     long len = NrString_len(*s);
@@ -155,7 +161,7 @@ NR_FN void nr_str_append(NrString **s, const char *bytes, long n) {
 }
 NR_FN void nr_str_append_str(NrString **s, NrString *t) {
     NrString_retain(t); /* t may be *s itself */
-    nr_str_append(s, t ? t->data : "", NrString_len(t));
+    nr_str_append(s, t ? (const char *)t->data : "", NrString_len(t));
     NrString_release(t);
 }
 NR_FN void nr_str_append_int(NrString **s, int64_t n) {
@@ -180,6 +186,10 @@ NR_FN void nr_str_append_float(NrString **s, double d) {
 NR_FN void nr_str_append_bool(NrString **s, uint8_t b) {
     if (b) nr_str_append(s, "true", 4); else nr_str_append(s, "false", 5);
 }
+
+/* A literal: made where it is first used and held there forever, so every copy
+ * shares it and a change copies it. "" is the empty array. */
+#define NR_LIT(text, n) ({ static NrString *nr_lit; if (!nr_lit) nr_str_append(&nr_lit, text, n); nr_lit; })
 
 /* send console text, until stage 5. */
 NR_FN void nr_console_print(NrString *s) {
@@ -488,10 +498,9 @@ static void nr_main(void) {
     /* line 20 */
     nr_R_Entry_assign(&v_e, ((nr_R_Entry){NULL, 0}));
     /* line 21 */
-    NrString *t1 = NULL;
-    nr_str_append(&t1, "apples", 6);
-    nr_m_Entry_set(&v_e, t1, 3LL);
-    NrString_release(t1);
+    NrString_retain(NR_LIT("apples", 6));
+    nr_m_Entry_set(&v_e, NR_LIT("apples", 6), 3LL);
+    NrString_release(NR_LIT("apples", 6));
     /* line 22 */
     v_p = ((nr_R_Point){0, 0});
     /* line 23 */
@@ -500,30 +509,29 @@ static void nr_main(void) {
     NrString_assign(&v_line, NULL);
     /* line 25 */
     nr_str_append(&v_line, "entry ", 6);
-    nr_R_Entry t2 = v_e;
-    nr_R_Entry_retain(t2);
-    nr_f_Entry(&v_line, &t2);
-    nr_R_Entry_release(t2);
+    nr_R_Entry t1 = v_e;
+    nr_R_Entry_retain(t1);
+    nr_f_Entry(&v_line, &t1);
+    nr_R_Entry_release(t1);
     nr_str_append(&v_line, ", point ", 8);
-    nr_R_Point t3 = v_p;
-    nr_f_Point(&v_line, &t3);
+    nr_R_Point t2 = v_p;
+    nr_f_Point(&v_line, &t2);
     /* line 26 */
     nr_console_print(v_line);
     /* line 31 */
     nr_R_Score_assign(&v_s, ((nr_R_Score){NULL, 0}));
     /* line 32 */
-    NrString *t4 = NULL;
-    nr_str_append(&t4, "ada", 3);
-    nr_m_Score_set(&v_s, t4, 42LL);
-    NrString_release(t4);
+    NrString_retain(NR_LIT("ada", 3));
+    nr_m_Score_set(&v_s, NR_LIT("ada", 3), 42LL);
+    NrString_release(NR_LIT("ada", 3));
     /* line 33 */
     NrString_assign(&v_line, NULL);
     /* line 34 */
     nr_str_append(&v_line, "score ", 6);
-    nr_R_Score t5 = v_s;
-    nr_R_Score_retain(t5);
-    nr_f_Score(&v_line, &t5);
-    nr_R_Score_release(t5);
+    nr_R_Score t3 = v_s;
+    nr_R_Score_retain(t3);
+    nr_f_Score(&v_line, &t3);
+    nr_R_Score_release(t3);
     /* line 35 */
     nr_console_print(v_line);
     /* line 50 */
@@ -535,40 +543,38 @@ static void nr_main(void) {
     /* line 53 */
     nr_A_Strings_assign(&v_words, NULL);
     /* line 54 */
-    NrString *t6 = NULL;
-    nr_str_append(&t6, "to", 2);
-    NrString *t7 = NULL;
-    nr_str_append(&t7, "be", 2);
-    nr_m_Strings_pushTwice(&v_words, t6, t7);
-    NrString_release(t6);
-    NrString_release(t7);
+    NrString_retain(NR_LIT("to", 2));
+    NrString_retain(NR_LIT("be", 2));
+    nr_m_Strings_pushTwice(&v_words, NR_LIT("to", 2), NR_LIT("be", 2));
+    NrString_release(NR_LIT("to", 2));
+    NrString_release(NR_LIT("be", 2));
     /* line 55 */
     nr_A_Entries_assign(&v_entries, NULL);
     /* line 56 */
-    nr_R_Entry t8 = v_e;
-    nr_R_Entry t9 = v_e;
-    nr_R_Entry_retain(t8);
-    nr_R_Entry_retain(t9);
-    nr_m_Entries_pushTwice(&v_entries, &t8, &t9);
-    nr_R_Entry_release(t8);
-    nr_R_Entry_release(t9);
+    nr_R_Entry t4 = v_e;
+    nr_R_Entry t5 = v_e;
+    nr_R_Entry_retain(t4);
+    nr_R_Entry_retain(t5);
+    nr_m_Entries_pushTwice(&v_entries, &t4, &t5);
+    nr_R_Entry_release(t4);
+    nr_R_Entry_release(t5);
     /* line 58 */
     NrString_assign(&v_line, NULL);
     /* line 59 */
-    nr_A_Ints * t10 = v_numbers;
-    nr_A_Ints_retain(t10);
-    nr_f_Ints(&v_line, t10);
-    nr_A_Ints_release(t10);
+    nr_A_Ints * t6 = v_numbers;
+    nr_A_Ints_retain(t6);
+    nr_f_Ints(&v_line, t6);
+    nr_A_Ints_release(t6);
     nr_str_append(&v_line, " ", 1);
-    nr_A_Strings * t11 = v_words;
-    nr_A_Strings_retain(t11);
-    nr_f_Strings(&v_line, t11);
-    nr_A_Strings_release(t11);
+    nr_A_Strings * t7 = v_words;
+    nr_A_Strings_retain(t7);
+    nr_f_Strings(&v_line, t7);
+    nr_A_Strings_release(t7);
     nr_str_append(&v_line, " ", 1);
-    nr_A_Entries * t12 = v_entries;
-    nr_A_Entries_retain(t12);
-    nr_f_Entries(&v_line, t12);
-    nr_A_Entries_release(t12);
+    nr_A_Entries * t8 = v_entries;
+    nr_A_Entries_retain(t8);
+    nr_f_Entries(&v_line, t8);
+    nr_A_Entries_release(t8);
     /* line 60 */
     nr_console_print(v_line);
     nr_R_Entry_release(v_e);

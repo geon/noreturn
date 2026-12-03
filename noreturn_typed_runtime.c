@@ -66,6 +66,12 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
     if (i < 0 || i >= len) nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i, len);
 }
 
+/* A Byte being stored: an Int from 0 to 255. */
+NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
+    if (v < 0 || v > 255) nr_fail("%s: %lld is not a Byte (0 to 255)", name, (long long)v);
+    return (uint8_t)v;
+}
+
 #define NR_NOP(v) ((void)0)
 #define NR_ARRAY(A, T) NR_ARRAY_OF(A, T, NR_NOP, NR_NOP)
 
@@ -139,11 +145,11 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
         T t = (*p)->data[i]; (*p)->data[i] = (*p)->data[j]; (*p)->data[j] = t;      \
     }
 
-/* ---- String, until stage 4 ----
- * A stand-in: a byte array, with append doing what the prelude's formats do for
- * Strings, Ints and Bools, and console printing a line. */
+/* ---- String: an Array of Byte ----
+ * With append doing what the prelude's formats do for Strings, Ints, Floats
+ * and Bools, and console printing a line. */
 
-NR_ARRAY(NrString, char)
+NR_ARRAY(NrString, uint8_t)
 
 NR_FN void nr_str_append(NrString **s, const char *bytes, long n) {
     long len = NrString_len(*s);
@@ -154,7 +160,7 @@ NR_FN void nr_str_append(NrString **s, const char *bytes, long n) {
 }
 NR_FN void nr_str_append_str(NrString **s, NrString *t) {
     NrString_retain(t); /* t may be *s itself */
-    nr_str_append(s, t ? t->data : "", NrString_len(t));
+    nr_str_append(s, t ? (const char *)t->data : "", NrString_len(t));
     NrString_release(t);
 }
 NR_FN void nr_str_append_int(NrString **s, int64_t n) {
@@ -179,6 +185,10 @@ NR_FN void nr_str_append_float(NrString **s, double d) {
 NR_FN void nr_str_append_bool(NrString **s, uint8_t b) {
     if (b) nr_str_append(s, "true", 4); else nr_str_append(s, "false", 5);
 }
+
+/* A literal: made where it is first used and held there forever, so every copy
+ * shares it and a change copies it. "" is the empty array. */
+#define NR_LIT(text, n) ({ static NrString *nr_lit; if (!nr_lit) nr_str_append(&nr_lit, text, n); nr_lit; })
 
 /* send console text, until stage 5. */
 NR_FN void nr_console_print(NrString *s) {

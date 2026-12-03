@@ -15,7 +15,7 @@ for expected in examples/*.expected; do
     fi
 done
 # The programs the typed back end (noreturnc.py --typed) compiles so far: same expected output.
-TYPED="sieve permute queens towers bounce nbody floats math pipelines format generics"
+TYPED="sieve permute queens towers bounce nbody floats math pipelines format generics quicksort"
 for name in $TYPED; do
     base="examples/$name"
     python3 noreturnc.py "$base.noreturn" --typed -o "${base}_typed.c"

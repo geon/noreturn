@@ -2396,8 +2396,17 @@ static NrMsg *nr_dequeue(int64_t addr) {
 
 static void nr_drop(NrMsg *m) { nr_Object_release(m->body); free(m); }
 
-/* Free a mailbox: drop its messages and let its slot be reused. */
+/* The calls waiting for an answer: each call's own address, and the address
+ * it called. A frame in a call waits on one, so there are few. */
+typedef struct { int64_t me, to; } NrCall;
+static NrCall *nr_calls;
+static int nr_ncalls, nr_capcalls;
+
+/* Free a mailbox: drop its messages and let its slot be reused. A call
+ * waiting on it gets nil, from nowhere: no answer can come anymore. */
 static void nr_kill(int64_t addr) {
+    for (int k = 0; k < nr_ncalls; k++)
+        if (nr_calls[k].to == addr) nr_enqueue(nr_calls[k].me, NULL, -1);
     NrMsg *m;
     while ((m = nr_dequeue(addr))) nr_drop(m);
     NrMailbox *b = NR_MAILBOX(addr);
@@ -2594,6 +2603,31 @@ NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
     *sender = m->sender;
     free(m);
     return body;
+}
+
+/* call to message answer: send from an address of the call's own, wait for
+ * the first message to it, and free the address, so later ones reach nothing.
+ * Returns the answer, owned: nil if the address reaches nothing, or stops
+ * reaching anything before it answers. */
+NR_FN NrBox *nr_call(int64_t to, NrBox *body) {
+    if (to < 0) nr_fail("call: this address is nowhere; bind it with run first");
+    NrMailbox *b = nr_mailbox(to);
+    if (!b) return NULL;
+    if (b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
+    int64_t me = -1, from;
+    nr_frame_address(&me);
+    if (nr_ncalls == nr_capcalls) {
+        nr_capcalls = nr_capcalls ? nr_capcalls * 2 : 16;
+        nr_calls = realloc(nr_calls, sizeof(NrCall) * (size_t)nr_capcalls);
+        if (!nr_calls) nr_fail("out of memory");
+    }
+    nr_calls[nr_ncalls++] = (NrCall){me, to};
+    nr_enqueue(to, body, me);
+    NrBox *answer = nr_receive(&me, &from);
+    for (int k = 0; k < nr_ncalls; k++)
+        if (nr_calls[k].me == me) { nr_calls[k] = nr_calls[--nr_ncalls]; break; }
+    nr_kill(me);
+    return answer;
 }
 
 /* A fault in the running actor's guard page is a stack overflow: say so.
@@ -3399,7 +3433,8 @@ NR_FN void nr_block3(nr_R_Tally *self, int64_t v_console) {
         { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
             (void)t2;
             nr_Object_assign(&v_amount, t1);
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 102 */
         { int64_t *t3 = &(self)->f_count;
             (*t3) += 1LL;

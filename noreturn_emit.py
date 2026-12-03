@@ -92,6 +92,8 @@ def changed_names(stmts, acc):
         for m in s.msgs:
             if s.target == ("frame",) and m.name in ("for", "receive"):
                 acc.update(a.val for a in m.args[:2 if m.name == "receive" else 1])
+            if s.target == ("frame",) and m.name == "call":
+                acc.add(m.args[2].val)
             if s.target == ("frame",) and m.name == "match":
                 acc.update(a.val for a in m.args[2::3] if a.val)
             if s.target == ("frame",) and m.name == "c":  # C text: it may change any variable it names
@@ -1255,42 +1257,55 @@ class Frame:
             self.emit("break;", depth)
         elif m.name == "for":
             self.gen_for(m, depth)
-        elif m.name == "send":  # the message is an Object
-            self.uses_mailbox = True
+        elif m.name in ("send", "call"):  # the message is an Object
             to, tt = self.expr(a[0])
             release = []
-            to = self.convert(to, tt, "Address", "send: address must be Address, got %s", depth, release)
+            to = self.convert(to, tt, "Address", f"{m.name}: address must be Address, got %s", depth, release)
             if tt != "Address" and not self.em.dyn(tt):
-                raise CompileError(m.line, f"send: expected an Address, got {self.em.display(tt)}")
+                raise CompileError(m.line, f"{m.name}: expected an Address, got {self.em.display(tt)}")
             c, t = self.expr(a[1])
             body = self.convert(c, t, "Object", None, depth, release)
-            self.emit(f"nr_send(&my_addr, {to}, {body});", depth)
-            for r in release:
-                self.emit(r, depth)
+            if m.name == "send":
+                self.uses_mailbox = True
+                self.emit(f"nr_send(&my_addr, {to}, {body});", depth)
+                for r in release:
+                    self.emit(r, depth)
+            else:  # its own address, not the frame's: only the answer comes to it
+                got = self.temp()
+                self.emit(f"{{ NrBox *{got} = nr_call({to}, {body});", depth)
+                for r in release:
+                    self.emit(r, depth + 1)
+                self.gen_take(a[2].val, got, "call", m.line, depth + 1)
+                self.emit("}", depth + 1)
         elif m.name == "receive":
             self.uses_mailbox = True
-            target, t = self.var(a[0].val, m.line)
             got, frm = self.temp(), self.temp()
             self.emit(f"{{ int64_t {frm}; NrBox *{got} = nr_receive(&my_addr, &{frm});", depth)
             if len(a) > 1:
                 self.emit(f"{self.var(a[1].val, m.line)[0]} = {frm};", depth + 1)
             else:
                 self.emit(f"(void){frm};", depth + 1)
-            if t == "Object":
-                self.emit(f"nr_Object_assign(&{target}, {got});", depth + 1)
-            else:
-                release = []
-                v = self.convert(got, "Object", t, f"receive {a[0].val}: it holds {self.em.display(t)}, "
-                                 "cannot hold %s", depth + 1, release)
-                heap = self.em.managed(t)
-                self.emit(f"{heap}_assign(&{target}, {v});" if heap else f"{target} = {v};", depth + 1)
-            self.emit(f"nr_Object_release({got}); }}", depth + 1)
+            self.gen_take(a[0].val, got, "receive", m.line, depth + 1)
+            self.emit("}", depth + 1)
         elif m.name == "match":
             self.gen_match(m, depth)
         elif m.name == "c":
             self.gen_c(m, depth)
         else:
             raise not_yet(m.line, m.name)
+
+    def gen_take(self, name, got, how, line, depth):
+        """A received box into variable name, checked against its class, and released."""
+        target, t = self.var(name, line)
+        if t == "Object":
+            self.emit(f"nr_Object_assign(&{target}, {got});", depth)
+        else:
+            release = []
+            v = self.convert(got, "Object", t, f"{how} {name}: it holds {self.em.display(t)}, "
+                             "cannot hold %s", depth, release)
+            heap = self.em.managed(t)
+            self.emit(f"{heap}_assign(&{target}, {v});" if heap else f"{target} = {v};", depth)
+        self.emit(f"nr_Object_release({got});", depth)
 
     def gen_match(self, m, depth):
         """An if chain on the box's class, not a C switch: a stop in a case must

@@ -276,6 +276,17 @@ Each stage ends with every example and test passing and the benchmarks run.
   String or nil, Bool); `std/network`'s connections write through the pool,
   one write out at a time, and close only once no write is out. Everything
   compiles with `-pthread`.
+- `call address message answer` (a frame message, 3 args): `nr_call` sends
+  from a fresh address, receives on it and kills it, so the answer can't be
+  confused with the frame's other messages and later replies are dropped.
+  An ended address answers nil at once; `nr_calls` lists the calls waiting,
+  and `nr_kill` sends each one waiting on the killed address nil from
+  nowhere, so a callee that ends mid-call can't leave its caller waiting.
+  The console fails at once. std/http's `readFrom` calls its connection. The answer variable is
+  bound like receive's (Object if new, else checked on arrival:
+  `Frame.gen_take`, shared with receive). `tests/calls.noreturn` covers it.
+  Next, maybe: methods' sends use the caller's address (the network's
+  `flush` could then send its job itself), with `call` for isolation.
 
 ## Stage 4
 

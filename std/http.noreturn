@@ -26,9 +26,10 @@ let Request Record
     field body String
     field complete Bool   # false if the request was malformed or the client left
 
+# Each part is a call, so only the connection's answer is taken for it; a
+# connection that has closed answers nil.
 Request define readFrom [ request connection Address |
-    send connection 0
-    receive first
+    call connection 0 first
     let gotLine Bool is first String
     if gotLine [
         let text String
@@ -48,8 +49,7 @@ Request define readFrom [ request connection Address |
     let reading request.complete
     loop [
         unless reading [ stop ]
-        send connection 0
-        receive line
+        call connection 0 line
         let gotLine Bool is line String
         ifElse gotLine [
             let blank Bool == line.length 0
@@ -83,8 +83,7 @@ Request define readFrom [ request connection Address |
     let hasBody Bool > size 0
     if hasBody [
         if request.complete [
-            send connection size
-            receive body
+            call connection size body
             let gotBody Bool is body String
             ifElse gotBody
                 [ request.body := body ]

@@ -1,0 +1,7 @@
+apple costs 3
+pear costs 5
+plum costs 5
+main asked: 3
+an actor that ended while asked: nil
+an actor that had ended: nil
+noreturn runtime error: call: the console prints, and never answers

@@ -310,15 +310,20 @@ send room 2.5                     # compile error: room takes RoomMessage, not F
 
 An address that takes more can be held where one that takes less is wanted, and a plain `Address` takes anything, so it goes anywhere; not the other way round. `sender` is a plain Address, so a reply is checked only when it is received, as is an address that went through an Object.
 
-`receive` in the block reads the actor's own mailbox, so requests and replies to its own requests arrive in one queue. To wait for a reply without taking a request by mistake, ask from a method: a method's frame has an address of its own, which only the reply is sent to.
+`receive` in the block reads the actor's own mailbox, so requests and replies to its own requests arrive in one queue. To ask and wait for the answer alone, use `call`: it sends from an address made for the call, waits for the first message to it, and frees it, so requests that arrive meanwhile wait their turn in the actor's mailbox:
 
 ```
-Int define priceOf [ price item String |
-    send prices item          # sent from this method's frame
-    receive reply             # so only prices' answer comes here
-    price := reply
+let shop Address run 0 [ s |
+    loop [
+        receive order sender
+        let price 0
+        call prices order price   # only prices' answer comes here; an Int, checked as it arrives
+        send sender price
+    ]
 ]
 ```
+
+A second reply to a call's address reaches nothing. An actor that ends before it answers, or had ended already, answers `nil`, so a call never waits for an answer that can't come; `std/http` reads a request this way, and gets `nil` from a connection whose client left. A method's frame has an address of its own too, so a `send` and a `receive` in a method work the same way. See `tests/calls.noreturn`.
 
 When a frame or an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
 

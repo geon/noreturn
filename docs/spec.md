@@ -111,6 +111,8 @@ Control flow is statements, not messages:
     send address message
     receive reply                    waits for a message to this frame
     receive reply sender             and binds the Address of the frame that sent it
+    call address message answer      sends from an address of its own, and waits for
+                                     the first message to it: the answer
     match value                      runs the case for value's class
         Circle [ c | ... ]           c is value, as a Circle
         Nil [ ... ]
@@ -152,6 +154,15 @@ message: `numbers map [ n | n * 2 ]`. Declared classes must agree with it.
 
 A frame is a running method or block: its variables, and the place `receive`
 waits on.
+
+`call` doesn't use the frame's address: it makes one for the call, sends the
+message from it, waits for the first message to it, and frees it, so a
+second reply reaches nothing. The answer goes into its variable, checked
+against the variable's class as it arrives; a new variable is an Object,
+since an address says what it takes, not what it answers. If the address
+reaches nothing, or stops reaching anything before it answers (the actor
+ends), the answer is nil. A call to the console stops the program: it never
+answers.
 
 ## Object
 

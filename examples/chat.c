@@ -2396,8 +2396,17 @@ static NrMsg *nr_dequeue(int64_t addr) {
 
 static void nr_drop(NrMsg *m) { nr_Object_release(m->body); free(m); }
 
-/* Free a mailbox: drop its messages and let its slot be reused. */
+/* The calls waiting for an answer: each call's own address, and the address
+ * it called. A frame in a call waits on one, so there are few. */
+typedef struct { int64_t me, to; } NrCall;
+static NrCall *nr_calls;
+static int nr_ncalls, nr_capcalls;
+
+/* Free a mailbox: drop its messages and let its slot be reused. A call
+ * waiting on it gets nil, from nowhere: no answer can come anymore. */
 static void nr_kill(int64_t addr) {
+    for (int k = 0; k < nr_ncalls; k++)
+        if (nr_calls[k].to == addr) nr_enqueue(nr_calls[k].me, NULL, -1);
     NrMsg *m;
     while ((m = nr_dequeue(addr))) nr_drop(m);
     NrMailbox *b = NR_MAILBOX(addr);
@@ -2594,6 +2603,31 @@ NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
     *sender = m->sender;
     free(m);
     return body;
+}
+
+/* call to message answer: send from an address of the call's own, wait for
+ * the first message to it, and free the address, so later ones reach nothing.
+ * Returns the answer, owned: nil if the address reaches nothing, or stops
+ * reaching anything before it answers. */
+NR_FN NrBox *nr_call(int64_t to, NrBox *body) {
+    if (to < 0) nr_fail("call: this address is nowhere; bind it with run first");
+    NrMailbox *b = nr_mailbox(to);
+    if (!b) return NULL;
+    if (b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
+    int64_t me = -1, from;
+    nr_frame_address(&me);
+    if (nr_ncalls == nr_capcalls) {
+        nr_capcalls = nr_capcalls ? nr_capcalls * 2 : 16;
+        nr_calls = realloc(nr_calls, sizeof(NrCall) * (size_t)nr_capcalls);
+        if (!nr_calls) nr_fail("out of memory");
+    }
+    nr_calls[nr_ncalls++] = (NrCall){me, to};
+    nr_enqueue(to, body, me);
+    NrBox *answer = nr_receive(&me, &from);
+    for (int k = 0; k < nr_ncalls; k++)
+        if (nr_calls[k].me == me) { nr_calls[k] = nr_calls[--nr_ncalls]; break; }
+    nr_kill(me);
+    return answer;
 }
 
 /* A fault in the running actor's guard page is a stack overflow: say so.
@@ -3516,7 +3550,8 @@ NR_FN void nr_block2(nr_R_Connection_m3 *self, int64_t v_pool) {
         { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
             v_sender = t2;
             nr_Object_assign(&v_message, t1);
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 172 */
         { NrBox *t3 = v_message; nr_Object_retain(t3);
             int t4 = nr_class_of(t3);
@@ -3829,7 +3864,8 @@ NR_FN void nr_block6(int64_t *self) {
         { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
             v_sender = t2;
             nr_Object_assign(&v_message, t1);
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 92 */
         { NrBox *t3 = v_message; nr_Object_retain(t3);
             int t4 = nr_class_of(t3);
@@ -3935,7 +3971,8 @@ NR_FN void nr_block11(nr_R_Acceptor_m3 *self) {
         { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
             (void)t2;
             nr_Object_assign(&v_ready, t1);
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 286 */
         v_client = -1LL;
         /* line 287 */
@@ -3990,7 +4027,8 @@ NR_FN void nr_block10(int64_t *self) {
             (void)t2;
             nr_R_Listen_m3 t3 = nr_unbox_Listen_m3(t1, "receive request: it holds Listen, cannot hold %s");
             v_request = t3;
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 261 */
         v_port = v_request.f_port;
         /* line 262 */
@@ -4107,7 +4145,8 @@ NR_FN void nr_block18(nr_A_AddressArray * *self) {
             (void)t2;
             NrBox *t3 = nr_in_Object_of__Address__Leave__String(t1, "receive message: it holds Object of Address Leave String, cannot hold %s");
             nr_Object_assign(&v_message, t3);
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 30 */
         { NrBox *t4 = v_message; nr_Object_retain(t4);
             int t5 = nr_class_of(t4);
@@ -4203,7 +4242,8 @@ NR_FN void nr_block25(int64_t *self, int64_t v_room) {
         (void)t4;
         NrBox *t5 = nr_in_Object_of__Nil__String(t3, "receive answer: it holds Object of Nil String, cannot hold %s");
         nr_Object_assign(&v_answer, t5);
-        nr_Object_release(t3); }
+        nr_Object_release(t3);
+        }
     /* line 47 */
     { NrBox *t6 = v_answer; nr_Object_retain(t6);
         int t7 = nr_class_of(t6);
@@ -4235,7 +4275,8 @@ NR_FN void nr_block25(int64_t *self, int64_t v_room) {
                     (void)t13;
                     NrBox *t14 = nr_in_Object_of__Nil__String(t12, "receive line: it holds Object of Nil String, cannot hold %s");
                     nr_Object_assign(&v_line, t14);
-                    nr_Object_release(t12); }
+                    nr_Object_release(t12);
+                    }
                 /* line 56 */
                 { NrBox *t15 = v_line; nr_Object_retain(t15);
                     int t16 = nr_class_of(t15);
@@ -4325,7 +4366,8 @@ NR_FN void nr_block24(int64_t *self, int64_t v_room) {
             (void)t2;
             NrBox *t3 = nr_in_Object_of__Address__Nil(t1, "receive message: it holds Object of Address Nil, cannot hold %s");
             nr_Object_assign(&v_message, t3);
-            nr_Object_release(t1); }
+            nr_Object_release(t1);
+            }
         /* line 41 */
         { NrBox *t4 = v_message; nr_Object_retain(t4);
             int t5 = nr_class_of(t4);

@@ -19,6 +19,7 @@ See README.md and docs/spec.md for the language. In short:
     ]
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this frame
+    call prices item price                     send, and wait for the answer to this message only
     import "console" console                   the address of the terminal
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,
                                                methods in the prelude
@@ -71,9 +72,10 @@ BUILTINS = {
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
 #   for n numbers [ ... ]   send address message   receive message   receive message sender
+#   call address message answer: send, from an address of its own, and wait for its answer
 #   match shape  Circle [ c | ... ]  Square [ s | ... ]  else [ ... ]
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
-                  "send": 2, "receive": 1, "match": 1}
+                  "send": 2, "receive": 1, "call": 3, "match": 1}
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
@@ -521,6 +523,10 @@ class Parser:
         if name in ("for", "receive"):
             for a in args[:2 if name == "receive" else 1]:
                 self.local_name(Tok("name", a.val, start.line, 0, False, 0))
+        if name == "call":
+            if args[2].kind != "name":
+                raise CompileError(start.line, "expected: call address message answer")
+            self.local_name(Tok("name", args[2].val, start.line, 0, False, 0))
         for k in BODIES.get(name, ()):
             if args[k].kind != "block" or args[k].val[0] is not None:
                 raise CompileError(start.line, f"{name}: expected a body [ ... ]")
@@ -655,6 +661,8 @@ def let_targets(stmts, acc):
             args.extend(m.args)
             if s.target == ("frame",) and m.name in ("receive", "for"):
                 acc.extend(a.val for a in m.args[:2 if m.name == "receive" else 1])
+            if s.target == ("frame",) and m.name == "call":
+                acc.append(m.args[2].val)
             if s.target == ("frame",) and m.name == "match":
                 acc.extend(a.val for a in m.args[2::3] if a.val)
         for a in args:

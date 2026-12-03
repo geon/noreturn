@@ -1,0 +1,65 @@
+# calls.noreturn: call sends from an address of its own and waits for the
+# first message to it, so an actor can ask something in the middle of its own
+# loop without taking one of its requests for the answer. The address is
+# freed after the answer: a second reply reaches nothing. An actor that ends
+# before it answers answers nil; the console never answers.
+
+import "console" console
+
+let prices Address run 0 [ p |
+    loop [
+        receive item sender
+        let price 0
+        match item
+            String [ name |
+                let apple Bool == name "apple"
+                ifElse apple [ price := 3 ] [ price := 5 ]
+            ]
+            else [ ]
+        send sender price
+        send sender "a second reply, to nowhere"
+    ]
+]
+
+# The shop asks prices for each order's price, while more orders queue up
+# behind; a receive there would have taken the next order as the price.
+let shop Address run 0 [ s |
+    loop [
+        receive order sender
+        let price 0
+        call prices order price          # an Int answer, checked as it comes
+        let line String
+        line append order append " costs " append price
+        send sender line
+    ]
+]
+send shop "apple"
+send shop "pear"
+send shop "plum"
+receive first
+receive second
+receive third
+send console first
+send console second
+send console third
+
+# From the main program too, with an answer of any class.
+call prices "apple" answer
+let line String
+line append "main asked: " append answer
+send console line
+
+# An actor that ends without answering, or has ended, answers nil: no answer
+# can come anymore.
+let quitter Address run 0 [ q | receive question ]
+call quitter "anyone there?" answer
+let line String
+line append "an actor that ended while asked: " append answer
+send console line
+call quitter "still there?" answer
+let line String
+line append "an actor that had ended: " append answer
+send console line
+
+# The console never answers, so a call to it stops the program.
+call console "hello?" answer

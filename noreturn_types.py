@@ -618,13 +618,15 @@ class Checker:
         elif m.name == "stop":
             if not self.loops:
                 raise CompileError(m.line, "stop: only inside the body of a loop or a for")
-        elif m.name == "send":
+        elif m.name in ("send", "call"):
             to = self.type_of(a[0], scope)
-            self.expect_address(to, m.line, "send")
+            self.expect_address(to, m.line, m.name)
             want, given = self.classes.accepts(to), self.type_of(a[1], scope)
             if not self.fits(want, given):
-                raise CompileError(m.line, f"send: {a[0].val if a[0].kind == 'name' else 'it'} takes "
+                raise CompileError(m.line, f"{m.name}: {a[0].val if a[0].kind == 'name' else 'it'} takes "
                                            f"{name_of(want)}, not {name_of(given)}")
+            if m.name == "call" and a[2].val not in scope.vars:
+                scope.vars[a[2].val] = OBJECT  # an address says what it takes, not what it answers
         elif m.name == "receive":
             name = a[0].val
             if name not in scope.vars:

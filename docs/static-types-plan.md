@@ -169,7 +169,7 @@ Each stage ends with every example and test passing and the benchmarks run.
   `noreturn_emit.py` generates C; `noreturn_runtime.c` is the runtime.
   `--typed` is gone, and `tests/typed/` is now `tests/`.
 - Every test in `run_tests.sh` passes: the 19 examples with expected output,
-  the ten tests in `tests/` (each may end with a run-time error, compared
+  the eleven tests in `tests/` (each may end with a run-time error, compared
   too), Chat and HTTP. The Chat test needs port 8080 free; the HTTP tests
   use 8081 and 8082. When a port is taken by a server the user is running,
   the tests refuse to start rather than talk to it: run them against a copy
@@ -222,10 +222,23 @@ Each stage ends with every example and test passing and the benchmarks run.
   mailbox. Waiting for a reply belongs in a method, whose frame has an
   address of its own. `tasks` prints its go-ahead a turn later than before,
   since the relay now yields after taking a message.
-- Next, under discussion: a switch on an Object's class that binds the value
-  unboxed per case (replacing `is`-then-`:=` ladders like chat's room), and
-  maybe selective receive with the same cases. The user asked whether the
-  switch should take a Record.
+- Closed Objects: `let Shape Object of Circle Square Nil`. Before checking,
+  `Compiler.close_objects` makes each list a set (sorted, nested lists
+  flattened, repeats dropped, a list naming Object is Object), names it
+  `Object_of__Circle__Nil__Square` and renames every alias to it, so two
+  lists with the same members are one class. Its values are Object's boxes.
+  Storing a member boxes it, anything else is a compile error; from a wider
+  Object, a generated `nr_in_<class>` checks the class at run time. `:=` on
+  one uses `nr_Object_assign`, which takes any member (plain Object's
+  `nr_Object_set` keeps the class). It is abstract unless Nil is a member.
+  `:=` from a closed Object into a member class still unboxes with a run-time
+  check. `tests/closed.noreturn` covers it.
+- Next, agreed: `match` on class (name not settled), which must cover every
+  member of a closed Object and needs an `else` for a plain one; then port
+  chat's room and the network's connection to it; then maybe selective
+  receive with the same cases. Open: a closed Object without Nil is abstract,
+  so `let m RoomMessage` fails; values come from receive, parameters or
+  array elements.
 
 ## Stage 4
 

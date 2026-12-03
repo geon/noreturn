@@ -49,9 +49,14 @@ class Classes:
     """The class hierarchy: built-in classes plus, at the top level,
     `let X Array of Y` (arrays) and `let X Object field a Y` (records)."""
 
-    def __init__(self, program):
+    def __init__(self, program, closed=None):
         self.parent = {c: OBJECT for c in BUILTIN_CLASSES}
         self.parent[OBJECT] = None
+        # Closed Objects (`Object of A B`): canonical class -> its members, sorted.
+        # Values are boxes, as an Object's; only the classes they may hold differ.
+        self.closed = dict(closed or {})
+        for c in self.closed:
+            self.parent[c] = OBJECT
         # String is Array of Byte. Built in rather than made in the prelude while
         # the old back end gives Strings a representation of their own.
         self.parent["String"] = "Array"
@@ -67,6 +72,11 @@ class Classes:
             if s.target[0] != "class":
                 continue
             cls = s.target[1]
+            if cls == OBJECT or cls in self.closed:
+                if s.let:
+                    continue  # its let made it a closed Object, gathered already
+                raise CompileError(s.line, f"a closed Object has no methods or format of its own; "
+                                           f"its classes have theirs")
             if s.let:
                 parent = s.let[1].val
                 if parent in self.fields:
@@ -176,6 +186,22 @@ class Classes:
             cls = self.parent.get(cls)
         return False
 
+    def dynamic(self, t):
+        """Whether values of t are boxes whose class is known at run time: Object,
+        or a closed Object."""
+        return t == OBJECT or (isinstance(t, str) and t in self.closed)
+
+    def holds(self, t, cls):
+        """Whether a value of class cls can be in a box of class t."""
+        return t == OBJECT or cls in self.closed.get(t, (cls,))
+
+    def may_hold(self, t, u):
+        """Whether some value fits both t and u, both dynamic: an Object or a
+        closed Object, checked at run time where it meets t."""
+        if t == OBJECT or u == OBJECT:
+            return True
+        return bool(set(self.closed[t]) & set(self.closed[u]))
+
     def is_array(self, t):
         return isinstance(t, str) and self.inherits(t, "Array")
 
@@ -220,6 +246,8 @@ class Classes:
         if self.is_record(cls):
             return (cls != "Record" and not self.unbound(cls)
                     and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
+        if cls in self.closed:  # its prototype is nil, if it may hold nil
+            return "Nil" in self.closed[cls]
         return cls not in (OBJECT, "Block", "Byte")
 
     def abstract_reason(self, cls):
@@ -250,12 +278,13 @@ def name_of(t):
 
 
 class Checker:
-    def __init__(self, modules):
+    def __init__(self, modules, closed):
         """modules: each with .stmts, in the order they run (dependencies first).
-        Classes are program-wide; each module's top level has a scope of its own."""
+        Classes are program-wide; each module's top level has a scope of its own.
+        closed: each closed Object class, canonical, and its members."""
         self.modules = modules
         self.program = [s for m in modules for s in m.stmts]
-        self.classes = Classes(self.program)
+        self.classes = Classes(self.program, closed)
         self.scopes = []
         for _ in modules:
             scope = Scope()
@@ -296,20 +325,30 @@ class Checker:
 
     def fits(self, expected, actual):
         """Can a value of class `actual` go where `expected` is needed? Only a value
-        of that exact class: a copy of a class is a class of its own. Object is
-        checked at run time."""
-        if expected == OBJECT or actual == OBJECT:
-            return True
-        return name_of(expected) == name_of(actual)
+        of that exact class: a copy of a class is a class of its own. An Object
+        takes any value, a closed Object a value of one of its classes; an
+        Object meeting a class or a closed Object is checked at run time, where
+        it might hold one."""
+        d = self.classes.dynamic
+        if not isinstance(expected, str) or not isinstance(actual, str):
+            return expected == OBJECT or actual == OBJECT or name_of(expected) == name_of(actual)
+        if d(expected) and d(actual):
+            return self.classes.may_hold(expected, actual)
+        if d(expected):
+            return self.classes.holds(expected, actual)
+        if d(actual):
+            return self.classes.holds(actual, expected)
+        return expected == actual
 
     def same(self, a, b):
-        """For := and let: the exact same class (or Object, checked at runtime)."""
-        return a == OBJECT or b == OBJECT or name_of(a) == name_of(b)
+        """For := and let: the exact same class, or an Object that may hold it
+        (checked at run time)."""
+        return self.fits(a, b)
 
     def unboxed(self, expected, actual, line, what):
         """An Object goes where a class is expected only once unboxed: `let p Point`
         then `p := v`, which checks its class at run time."""
-        if actual == OBJECT and expected != OBJECT:
+        if self.classes.dynamic(actual) and not self.classes.dynamic(expected):
             raise CompileError(line, f"{what} is {name_of(expected)}, got an Object; unbox it first: "
                                      f"let x {name_of(expected)} then x := the value")
 
@@ -455,7 +494,7 @@ class Checker:
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]
-            elif t == OBJECT:
+            elif self.classes.dynamic(t):
                 return OBJECT
             else:
                 raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
@@ -570,7 +609,7 @@ class Checker:
             self.type_of(m.args[0], scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
-        if t == OBJECT:
+        if self.classes.dynamic(t) and name != ":=":
             # A dynamic receiver: the runtime finds the method. Still check the blocks.
             return
         if name == ":=":
@@ -613,7 +652,7 @@ class Checker:
                 raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
             self.check_function(args[0], [elem], line, "each")
         elif name in ("from", "until", "by"):
-            if not (t == OBJECT or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
+            if not (self.classes.dynamic(t) or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
             self.expect("Int", args[0], line, name)
         elif name == "find":
@@ -664,9 +703,9 @@ class Checker:
         elif name == "appendFields":
             self.expect("String", t, line, name)
             a = args[0]
-            if a != OBJECT and not self.classes.is_record(a):
+            if not self.classes.dynamic(a) and not self.classes.is_record(a):
                 raise CompileError(line, f"appendFields: expected a record, got {name_of(a)}")
-            elif self.recording and a != OBJECT:
+            elif self.recording and not self.classes.dynamic(a):
                 # Each field is written by its class's format.
                 for n, _ in self.classes.fields[a]:
                     self.appended.setdefault(self.classes.field(a, n)[1], line)
@@ -676,7 +715,7 @@ class Checker:
             self.check_method(name, t, args, line)
 
 
-def check(modules):
-    checker = Checker(modules)
+def check(modules, closed=None):
+    checker = Checker(modules, closed or {})
     checker.check()
     return checker

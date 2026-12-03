@@ -704,6 +704,37 @@ class Compiler:
         self.modules.append(module)
         return module
 
+    def close_objects(self):
+        """`let X Object of A B C`: X names the class of Objects that hold only
+        an A, a B or a C. Two lists with the same classes are one class,
+        whatever their order or names: each becomes a canonical class, its
+        members sorted by program-wide name, with nested lists flattened and
+        repeats dropped; a list holding Object is Object. Every name for it is
+        replaced by the canonical one."""
+        canon = {}  # program-wide name -> canonical class
+        self.closed = {}  # canonical class -> its members, sorted
+        for module in self.modules:
+            for s in module.stmts:
+                if not (s.target[0] == "class" and s.let and s.let[1].val == "Object"):
+                    continue
+                of = [m for m in s.msgs if m.name == "of"]
+                if not of:
+                    raise CompileError(s.line, f"Object can only be copied with of: let {self.display.get(s.target[1], s.target[1])} Object of A B ...")
+                if len(s.msgs) != 1:
+                    raise CompileError(s.line, "a closed Object takes only of: no fields, methods or format")
+                members = set()
+                for a in of[0].args:
+                    c = canon.get(a.val, a.val)
+                    members |= set(self.closed.get(c, (c,)))
+                name = "Object" if "Object" in members else "Object_of__" + "__".join(sorted(members))
+                if name != "Object":
+                    self.closed[name] = tuple(sorted(members))
+                    self.display[name] = "Object of " + " ".join(self.display.get(c, c) for c in self.closed[name])
+                canon[s.target[1]] = name
+        if canon:
+            for module in self.modules:
+                rename_classes(module.stmts, canon)
+
     def compile(self, src, runtime, prelude="", path=None, lib_dirs=()):
         self.base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
         # Where imports are looked for after the importing file's own directory.
@@ -717,9 +748,10 @@ class Compiler:
         self.param_names = set()
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False, trusted=True)
         self.load(path or "main.noreturn", [], None, src)
+        self.close_objects()
         import noreturn_types
         import noreturn_emit
-        self.checker = noreturn_types.check(self.modules)
+        self.checker = noreturn_types.check(self.modules, self.closed)
         return noreturn_emit.generate(self, runtime)
 
 

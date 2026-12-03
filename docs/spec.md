@@ -151,6 +151,22 @@ Object is the one place where a class is known only at run time.
 - A message to an Object is looked up in the boxed value's class at run time.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.
 
+### Closed Objects
+
+`let Shape Object of Circle Square Nil` is an Object that holds only those
+classes. The list is a set: it is sorted, a nested closed Object adds its own
+members, a repeat counts once, and a list naming `Object` is plain Object. Two
+lists with the same members are the same class, whatever their names; it
+reads as `Object of Circle Nil Square`.
+
+- Its values are boxes, like Object's. Storing a member boxes it; storing any
+  other class is a compile error.
+- `:=` takes any member, changing the box's class.
+- A closed Object goes where a wider one goes as it is. From Object, or from a
+  closed Object with other members, the class is checked at run time.
+- It is abstract unless `Nil` is a member; then its prototype is nil.
+- It has no fields, methods or format of its own: messages go to its classes.
+
 ## Actors
 
 `address run value [ v | ... ]` makes address a new actor: a coroutine with

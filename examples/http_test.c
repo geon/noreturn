@@ -2273,9 +2273,10 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 }
 
 /* ---- mailboxes ----
- * Every address names a mailbox. An actor's mailbox has a handler that runs
- * once per message, on the actor's state; a frame gets a mailbox when it first
- * sends or receives, and loses it when it ends. Messages are Objects.
+ * Every address names a mailbox. An actor's mailbox is its block's: the block
+ * runs once and takes messages with receive; the actor and its mailbox end
+ * when the block returns. Any other frame gets a mailbox when it first sends
+ * or receives, and loses it when it ends. Messages are Objects.
  *
  * Every actor is a task: a coroutine with its own stack. A task that receives
  * on an empty mailbox yields to the scheduler and is woken when a message

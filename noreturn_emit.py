@@ -109,6 +109,7 @@ class Emitter:
         self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
         self.sites = []    # [Site]
         self.equals = set()  # classes whose nr_eq_<class> is generated
+        self.closed_checks = set()  # the nr_in_<closed Object> functions made
         self.compares_objects = False  # == on Objects: nr_eq_Object is generated last
         self.counter = 0
 
@@ -121,9 +122,15 @@ class Emitter:
 
     # -- classes
 
+    def dyn(self, cls):
+        """Whether values of cls are boxes: Object, or a closed Object."""
+        return self.classes.dynamic(cls)
+
     def ctype(self, cls, line):
         if cls in C_TYPES:
             return C_TYPES[cls]
+        if self.dyn(cls):
+            return "NrBox *"
         if cls in self.made:
             return f"nr_A_{cls} *" if self.classes.is_array(cls) else f"nr_R_{cls}"
         raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
@@ -132,6 +139,8 @@ class Emitter:
         self.ctype(cls, line)
         if cls in PROTOTYPES:
             return PROTOTYPES[cls]
+        if self.dyn(cls):  # a closed Object that may hold nil
+            return "NULL"
         if self.classes.is_record(cls):
             protos = [self.prototype(f, line) for _, f in self.fields(cls)] or ["0"]
             return f"((nr_R_{cls}){{{', '.join(protos)}}})"
@@ -155,7 +164,7 @@ class Emitter:
     def managed(self, cls):
         """The C prefix of a class's _retain, _release and _assign, or None for
         a class whose values hold no counted buffer."""
-        if cls == "Object":
+        if self.dyn(cls):
             return "nr_Object"
         if self.classes.is_array(cls):
             return self.array(cls)
@@ -195,7 +204,7 @@ class Emitter:
                 if s.target[0] != "class":
                     continue
                 cls = s.target[1]
-                if s.let and self.classes.has_prototype(cls):
+                if s.let and self.classes.has_prototype(cls) and not self.dyn(cls):
                     self.declare(cls, s.line)
         defined = {}
         for module in self.comp.modules:
@@ -223,10 +232,10 @@ class Emitter:
         while checker.appended.keys() - done:
             cls = min(checker.appended.keys() - done)
             done.add(cls)
-            if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls in ("Object", "Nil"):
+            if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls == "Nil" or self.dyn(cls):
                 continue
             block = checker.format_for(cls)
-            if block is None or cls == "Object":
+            if block is None:
                 raise not_yet(checker.appended[cls], f"append of {self.display(cls)}")
             self.formats[cls] = (block, checker.check_format(block, cls), f"nr_f_{cls}")
 
@@ -303,7 +312,7 @@ class Emitter:
         arrays and records, Objects of different classes are just unequal."""
         if cls in SCALARS:
             return f"({x} == {y})"
-        if cls == "Object":
+        if self.dyn(cls):
             self.compares_objects = True
             return f"nr_eq_Object({x}, {y})"
         record = self.classes.is_record(cls)
@@ -332,6 +341,19 @@ class Emitter:
         return f"nr_eq_{cls}(&{x}, &{y})" if record else f"nr_eq_{cls}({x}, {y})"
 
     # -- Object
+
+    def closed_check(self, cls):
+        """The function checking a box holds one of a closed Object's classes."""
+        fn = f"nr_in_{cls}"
+        if fn not in self.closed_checks:
+            self.closed_checks.add(fn)
+            ids = [self.class_id(c) for c in self.classes.closed[cls]]
+            proto = f"NR_FN NrBox *{fn}(NrBox *b, const char *fmt)"
+            test = " && ".join(f"c != {i}" for i in ids)
+            self.functions.append((proto, [proto + " {", "    int c = nr_class_of(b);",
+                                           f"    if ({test}) nr_fail(fmt, nr_class_name(c));",
+                                           "    return b;", "}"]))
+        return fn
 
     def class_id(self, cls):
         if cls == "Nil":
@@ -648,7 +670,7 @@ class Frame:
         """(C expression, class) of the value segs name in c, of class t. Past an
         Object, a read function gives it boxed: released after the statement."""
         for k, g in enumerate(segs):
-            if t == "Object":
+            if self.em.dyn(t):
                 rest = segs[k:]
                 indexes = [x for x in rest if isinstance(x, str) and self.int_var(x)]
                 fn = self.em.site("read", None, rest, (), indexes, line)
@@ -678,7 +700,7 @@ class Frame:
         unique, its class, the steps left). The walk stops at an Object: the
         steps after it depend on the class of what it holds."""
         for k, g in enumerate(segs):
-            if t == "Object":
+            if self.em.dyn(t):
                 return p, t, segs[k:]
             if self.classes.is_array(t):
                 p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.classes.element(t)
@@ -755,9 +777,12 @@ class Frame:
         """let name value: target becomes a copy of the value."""
         c, vt = self.expr(value)
         release = []
-        if t == "Object":
-            c = self.convert(c, vt, t, None, depth, release)
-            self.emit(f"nr_Object_let(&{target}, {c}, {c_string(name)});", depth)
+        if self.em.dyn(t):
+            c = self.convert(c, vt, t, f"let {name}: it holds {self.em.display(t)}, cannot hold %s", depth, release)
+            if t == "Object":
+                self.emit(f"nr_Object_let(&{target}, {c}, {c_string(name)});", depth)
+            else:
+                self.emit(f"nr_Object_assign(&{target}, {c});", depth)
         else:
             c = self.convert(c, vt, t, f"let {name}: it holds {self.em.display(t)}, cannot hold %s", depth, release)
             heap = self.em.managed(t)
@@ -770,10 +795,18 @@ class Frame:
         Object, into a box the caller releases (added to release). An Object is
         unboxed where it meets a class: fmt is the error if the box holds
         another, with %s for the class it holds."""
-        if frm == to or (to != "Object" and frm != "Object"):
+        dyn = self.em.dyn
+        if frm == to or not (dyn(to) or dyn(frm)):
             return c
         tmp = self.temp()
-        if to == "Object":
+        if dyn(to) and dyn(frm):  # a box already: check it may be here
+            closed = self.classes.closed
+            if to in closed and not (frm in closed and set(closed[frm]) <= set(closed[to])):
+                fmt = fmt or f"this is {self.em.display(to)}, cannot hold %s"
+                self.emit(f"NrBox *{tmp} = {self.em.closed_check(to)}({c}, {c_string(fmt)});", depth)
+                return tmp
+            return c
+        if dyn(to):
             if frm == "Nil":
                 return "NULL"
             self.emit(f"NrBox *{tmp} = {self.em.box(frm, 0)}({c});", depth)
@@ -884,7 +917,7 @@ class Frame:
 
     def send_now(self, p, t, m, args, depth, rest=()):
         name, line = m.name, m.line
-        if t == "Object" and (rest or name != ":="):
+        if self.em.dyn(t) and (rest or name != ":="):
             self.send_dynamic(p, rest, m, args, depth)
             return
         x = p[1:] if p.startswith("&") else f"(*{p})"
@@ -894,15 +927,17 @@ class Frame:
         self.unbox_args(name, t, a, ts, line, depth, release)
         if name == ":=":
             heap = self.em.managed(t)
-            if t == "Object":
-                v = self.convert(a[0], ts[0], t, None, depth, release)
-                self.emit(f"nr_Object_set({p}, {v});", depth)
+            if self.em.dyn(t):
+                v = self.convert(a[0], ts[0], t, f":=: this is {self.em.display(t)}, cannot hold %s", depth, release)
+                # An Object keeps the class it holds; a closed Object takes any of its classes.
+                setter = "nr_Object_set" if t == "Object" else "nr_Object_assign"
+                self.emit(f"{setter}({p}, {v});", depth)
             else:
                 v = self.convert(a[0], ts[0], t, f":=: this is {self.em.display(t)}, cannot hold %s", depth, release)
                 self.emit(f"{heap}_assign({p}, {v});" if heap else f"{x} = {v};", depth)
         elif name == "is":
             cls = a[1]
-            if ts[0] != "Object":
+            if not self.em.dyn(ts[0]):
                 self.emit(f"{x} = {int(ts[0] == cls)};", depth)
             elif cls == "Object":  # no value is exactly an Object
                 self.emit(f"{x} = 0;", depth)
@@ -914,7 +949,7 @@ class Frame:
             else:
                 self.emit(f"{x} {name}= {a[0]};", depth)
         elif name in ("==", "!=") and not (ts[0] in SCALARS and ts[1] in SCALARS):
-            l, r = ts
+            l, r = ("Object" if self.em.dyn(k) else k for k in ts)  # a closed Object is a box too
             if l == "Object" and r == "Object":
                 same = f"nr_eq_objects({a[0]}, {a[1]}, {c_string(name)})"
                 self.em.compares_objects = True
@@ -974,6 +1009,9 @@ class Frame:
     def unbox_args(self, name, t, a, ts, line, depth, release):
         """An Object passed where a built-in message takes a class: unboxed, its
         class checked, with the old runtime's messages. Changes a and ts."""
+        for k, at in enumerate(ts):
+            if self.em.dyn(at):  # a closed Object is unboxed as an Object is
+                ts[k] = "Object"
         want = []
         if name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
             want = [t]
@@ -1034,7 +1072,7 @@ class Frame:
         if t == "Nil":
             self.append_literal(p, "nil", depth)
             return
-        if t == "Object":  # by the format of the class the box holds
+        if self.em.dyn(t):  # by the format of the class the box holds
             self.emit(f"{self.em.site('append')}({p}, {c});", depth)
             return
         self.em.ensure_format(t, m.line if m else 0)
@@ -1061,7 +1099,7 @@ class Frame:
         declared = [self.classes.resolve(t, c) or "Object" for c in block.param_classes[1:]]
         a, release = [], []
         for (c, at), want, param in zip(args, declared, block.val[0][1:]):
-            if at != want and "Object" not in (at, want) and not self.em.checker.fits(want, at):
+            if at != want and not self.em.checker.fits(want, at):
                 raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
             c = self.convert(c, at, want, f"{m.name}: {param} is {self.em.display(want)}, got %s", depth, release)
             a.append(f"&{c}" if self.classes.is_record(want) else c)
@@ -1155,7 +1193,7 @@ class Frame:
         before the body runs: a stop in the body would skip a release after."""
         depth = self.depth
         c, t = self.expr(a)
-        if t == "Object":
+        if self.em.dyn(t):
             c = f"{self.em.unbox('Bool', a.line)}({c}, \"condition: expected a Bool, got %s\")"
         elif t != "Bool":
             raise CompileError(a.line, f"expected a Bool, got {self.em.display(t)}")
@@ -1206,7 +1244,7 @@ class Frame:
             to, tt = self.expr(a[0])
             release = []
             to = self.convert(to, tt, "Address", "send: address must be Address, got %s", depth, release)
-            if tt not in ("Address", "Object"):
+            if tt != "Address" and not self.em.dyn(tt):
                 raise CompileError(m.line, f"send: expected an Address, got {self.em.display(tt)}")
             c, t = self.expr(a[1])
             body = self.convert(c, t, "Object", None, depth, release)

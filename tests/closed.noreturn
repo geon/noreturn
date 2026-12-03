@@ -1,0 +1,55 @@
+# closed.noreturn: closed Objects, `Object of A B`. Two lists with the same
+# classes, in any order, are one class; a nested list flattens. A closed
+# Object that may hold nil starts as nil. Values of its classes are boxed into
+# it; one is unboxed with :=. It goes in an array, a method parameter, an
+# Object and a wider closed Object freely; from an Object it is checked at run
+# time. append and == see the class it holds. Ends with an Object holding a
+# class the closed Object doesn't take.
+
+let Shape Object of Int String Nil
+let Other Object of Nil String Int      # the same class as Shape
+let Wide Object of Shape Float          # Float Int Nil String
+let Shapes Array of Shape
+let Things Array of Object
+
+Shapes define add [ list s Shape | list push s ]
+
+let shapes Shapes
+shapes push 3 push "three" push nil
+shapes add 4
+let other Other
+other := "other"
+shapes add other
+let fresh Shape
+shapes push fresh                       # nil: its prototype
+
+let line String
+line append shapes
+send console line
+
+let n 0
+n := shapes.0
+let text String
+text := shapes.1
+let wide Wide
+wide := shapes.3                        # wider: no check
+let eq Bool == shapes.0 3
+let ne Bool != shapes.1 "three"
+line := ""
+line append n append " " append text append " " append wide append " " append eq append " " append ne
+send console line
+
+let things Things
+things push 7 push "seven" push 2.5
+let s Shape
+s := things.0                           # from an Object: checked, an Int
+shapes add s
+let w Wide
+w := things.2                           # a Float fits Wide
+line := ""
+line append s append " " append w append " " append shapes.length
+send console line
+
+let me Address
+things push me
+s := things.3                           # an Address: not one of Shape's classes

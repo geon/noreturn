@@ -8,27 +8,27 @@
 # ends with it.
 
 import "console" console
-import "network" Listen Listener network
+import "network" Listen Listener network Connection Attach
 
-let AddressArray Array of Address
-let Leave Record field connection Address
+let Connections Array of Connection
+let Leave Record field connection Connection
 
 # What the room takes, and what a session gets from its client: a line, or
 # nil when the client leaves.
-let RoomMessage Object of Address String Leave
+let RoomMessage Object of Connection String Leave
 let Room Address of RoomMessage
 let Line Object of String Nil
 let Session Address of Line
 
 # The room: the connections of everyone who has joined.
-#   an Address    joins that connection
+#   a Connection  joins
 #   a String      is sent to everyone
 #   a Leave       its connection leaves
-let room Room run AddressArray [ members |
+let room Room run Connections [ members |
     loop [
         receive message
         match message
-            Address [ joiner | members push joiner ]
+            Connection [ joiner | members push joiner ]
             String [ said | members each [ member | send member said ] ]
             Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
     ]
@@ -39,9 +39,10 @@ let lobby Listener run 0 [ s |
     loop [
         receive message
         match message
-            Address [ connection |
+            Connection [ connection |
                 let session Session run connection [ client |
-                    send client client        # attach: client's lines now come to this session
+                    let attach Attach
+                    send client attach        # client's lines now come to this session
                     send client "your name?\n"
                     receive answer
                     match answer

@@ -1111,6 +1111,8 @@ class Frame:
         c, t = arg
         if not self.classes.is_record(t):
             raise CompileError(m.line, f"appendFields: expected a record, got {self.em.display(t)}")
+        if not self.classes.fields[t]:  # {}: the record itself is never read
+            self.emit(f"(void){c};", depth)
         self.append_literal(p, "{", depth)
         for k, (name, _) in enumerate(self.classes.fields[t]):
             self.append_literal(p, (", " if k else "") + name + ": ", depth)

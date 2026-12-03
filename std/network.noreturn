@@ -1,21 +1,22 @@
 # network.noreturn: TCP on 127.0.0.1, as actors.
 #
-#     import "network" Listen Listener network
+#     import "network" Listen Listener network Connection Attach Close
 #     let lobby Listener run 0 [ s | ... ]
 #     let listen Listen
 #     listen.port := 8080
 #     listen.listener := lobby
 #     send network listen
 #
-# The listener gets a connection's address when a client connects, and nil from
-# it if the client leaves before anyone attaches or asks. A connection takes:
-#   a String (or any value, as append writes it)   writes it to the client
-#   nil                                            closes it
-#   its own address    attaches it: every line it reads, and nil when the client
-#                      leaves, goes to the sending actor
-#   an Int             asks for one thing: 0 the next line, n the next n bytes
+# The listener gets a Connection when a client connects, and nil from it if
+# the client leaves before anyone attaches or asks. A Connection takes:
+#   a String     writes it to the client
+#   an Int       asks for one thing: 0 the next line, n the next n bytes
+#   an Attach    attaches it: every line it reads, and nil when the client
+#                leaves, goes to the sender
+#   a Close      closes it, once what was sent before is written
 # A line comes without its \r\n. What a connection reads waits until someone
-# attaches or asks.
+# attaches or asks. An ask is answered with the String, or nil if the client
+# has left.
 #
 # The runtime's part is nr_watch: an actor watching a socket gets nil from
 # nowhere when it can be read. Writing is done by std/pool's threads, one
@@ -63,18 +64,28 @@ declare `
     }
 `
 
-# What a listener gets: a new connection's address, or nil from one whose
-# client left before anyone attached or asked.
-let Arrival Object of Address Nil
+let Attach Record
+let Close Record
+let ConnectionMessage Object of String Int Attach Close
+let Connection Address of ConnectionMessage
+
+# What a listener gets: a new connection, or nil from one whose client left
+# before anyone attached or asked.
+let Arrival Object of Connection Nil
 let Listener Address of Arrival
 let Listen Record field port Int field listener Listener
+
+# What a connection's actor takes besides: a Done from the pool when a write
+# is back, and nil from nowhere when its socket can be read.
+let ConnectionInbox Object of String Int Attach Close Done Nil
+let Inbox Address of ConnectionInbox
 
 # A connection's state. mode: 0 keep what it reads, 1 send every line to the
 # owner (attached), 2 answer one request at a time (pending: one is waiting;
 # want: 0 a line, n that many bytes). outgoing waits for the write that is out
 # (writing) to come back. closing: the owner closed it or the client left, and
 # it closes when no write is out.
-let Connection Record
+let ConnectionState Record
     field fd Int
     field listener Listener
     field owner Address
@@ -87,7 +98,7 @@ let Connection Record
     field closing Bool
 
 # `conn deliver`: pass on what conn has read, as its mode says.
-Connection define deliver [ conn |
+ConnectionState define deliver [ conn |
     loop [
         let pushing Bool == conn.mode 1
         let pulling Bool == conn.mode 2
@@ -132,7 +143,7 @@ Connection define deliver [ conn |
 
 # `conn flush`: hand what is waiting to be written to the pool, unless a write
 # is out already. The Done comes back to the connection's actor.
-Connection define flush [ conn |
+ConnectionState define flush [ conn |
     let busy conn.writing
     let empty Bool == conn.outgoing.length 0
     busy || empty
@@ -147,7 +158,7 @@ Connection define flush [ conn |
     ]
 ]
 
-Connection define close [ conn |
+ConnectionState define close [ conn |
     let fd conn.fd
     `
         nr_unwatch((int)$fd);
@@ -155,92 +166,78 @@ Connection define close [ conn |
     `
 ]
 
-# `conn connect fd listener`: conn becomes a new connection on socket fd,
-# whose listener gets nil if the client leaves before anyone attaches or asks.
-# Its actor ends when the connection closes, so later messages reach nothing.
-Address define connect [ conn fd Int listener Listener |
-    let state Connection
-    state.fd := fd
-    state.listener := listener
-    conn run state [ c |
-        let me Address
-        ` $me = nr_actor_address(); `
-        loop [
-            receive message sender
-            match message
-                Done [ d |                        # a write is back
-                    let job d.job
-                    ` nr_socket_write_free($job); `
-                    c.writing := false
-                    c flush
-                    let busy c.writing
-                    let closed c.closing
-                    unless busy [ if closed [ c close; stop ] ]
-                ]
-                else [
-                    let closed c.closing          # closing: only Dones matter now
-                    unless closed [
-                        match message
-                            Nil [
-                                let nowhere Address
-                                let polled Bool == sender nowhere
-                                ifElse polled [               # the socket can be read
-                                    let fd c.fd
-                                    let buffer c.buffer
-                                    let gone false
-                                    `
-                                        char tmp[4096];
-                                        ssize_t n = read((int)$fd, tmp, sizeof tmp);
-                                        if (n <= 0) $gone = 1;
-                                        else nr_str_append(&$buffer, tmp, (long)n);
-                                    `
-                                    c.buffer := buffer
-                                    ifElse gone [
-                                        let unclaimed Bool == c.mode 0
-                                        ifElse unclaimed [ send c.listener nil ] [ send c.owner nil ]
-                                        c.closing := true
-                                    ] [
-                                        ` nr_watch((int)$fd, $me); `
-                                        c deliver
-                                    ]
-                                ] [                           # nil from the owner: close
-                                    let fd c.fd
-                                    ` nr_unwatch((int)$fd); `
-                                    c.closing := true
-                                ]
-                                let busy c.writing
-                                let closing c.closing
-                                unless busy [ if closing [ c close; stop ] ]
-                            ]
-                            Int [ n |
-                                ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
-                                c.owner := sender
-                                c.mode := 2
-                                c.pending := true
-                                c.want := n
-                                c deliver
-                            ]
-                            else [
-                                let attach false
-                                match message
-                                    Address [ to | attach == to me ]
-                                    else [ ]
-                                ifElse attach [
-                                    c.owner := sender
-                                    c.mode := 1
-                                    c.pending := false
-                                    c.want := 0
-                                    c deliver
-                                ] [
-                                    c.outgoing append message
-                                    c flush
-                                ]
-                            ]
+# `c serve`: the connection's actor, until it closes. Its messages come to
+# this method, which runs as part of the actor.
+ConnectionState define serve [ c |
+    let me Address
+    ` $me = nr_actor_address(); `
+    loop [
+        let message ConnectionInbox
+        receive message sender
+        let closing c.closing          # closing: only writes coming back matter now
+        match message
+            Done [ d |
+                let job d.job
+                ` nr_socket_write_free($job); `
+                c.writing := false
+                c flush
+            ]
+            Nil [                      # from nowhere: the socket can be read
+                unless closing [
+                    let fd c.fd
+                    let buffer c.buffer
+                    let gone false
+                    `
+                        char tmp[4096];
+                        ssize_t n = read((int)$fd, tmp, sizeof tmp);
+                        if (n <= 0) $gone = 1;
+                        else nr_str_append(&$buffer, tmp, (long)n);
+                    `
+                    c.buffer := buffer
+                    ifElse gone [
+                        let unclaimed Bool == c.mode 0
+                        ifElse unclaimed [ send c.listener nil ] [ send c.owner nil ]
+                        c.closing := true
+                    ] [
+                        ` nr_watch((int)$fd, $me); `
+                        c deliver
                     ]
                 ]
-        ]
+            ]
+            String [ text |
+                unless closing [
+                    c.outgoing append text
+                    c flush
+                ]
+            ]
+            Int [ n |
+                unless closing [
+                    ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
+                    c.owner := sender
+                    c.mode := 2
+                    c.pending := true
+                    c.want := n
+                    c deliver
+                ]
+            ]
+            Attach [ a |
+                unless closing [
+                    c.owner := sender
+                    c.mode := 1
+                    c.pending := false
+                    c.want := 0
+                    c deliver
+                ]
+            ]
+            Close [ x |
+                let fd c.fd
+                ` nr_unwatch((int)$fd); `
+                c.closing := true
+            ]
+        let busy c.writing
+        let closed c.closing
+        unless busy [ if closed [ c close; stop ] ]
     ]
-    ` nr_watch((int)$fd, $conn); `
 ]
 
 let Acceptor Record field fd Int field listener Listener
@@ -282,8 +279,13 @@ let network Network run 0 [ n |
                 `
                 let accepted Bool >= client 0
                 if accepted [
-                    let conn Address
-                    conn connect client a.listener
+                    let state ConnectionState
+                    state.fd := client
+                    state.listener := a.listener
+                    let inbox Inbox run state [ c | c serve ]
+                    ` nr_watch((int)$client, $inbox); `
+                    let conn Connection
+                    conn := inbox
                     send a.listener conn
                 ]
             ]

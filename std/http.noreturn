@@ -10,6 +10,10 @@
 #     response header "Cache-Control" "no-store"
 #     response.body append "not here"
 #     response sendTo connection           then the connection is closed
+#
+# connection is a Connection from std/network.
+
+import "network" Connection Close
 
 let Strings Array of String
 
@@ -31,7 +35,7 @@ let Request Record
 let Answer Object of String Nil
 
 # Each part is a call, so only the connection's answer is taken for it.
-Request define readFrom [ request connection Address |
+Request define readFrom [ request connection Connection |
     let first Answer
     call connection 0 first
     match first
@@ -143,7 +147,7 @@ Response define header [ response name String value String |
     response.headers push header
 ]
 
-Response define sendTo [ response connection Address |
+Response define sendTo [ response connection Connection |
     let status response.status
     let unset Bool == status 0
     if unset [ status := 200 ]
@@ -163,5 +167,6 @@ Response define sendTo [ response connection Address |
     out append "Content-Length: " append response.body.length append "\r\n"
     out append "Connection: close\r\n\r\n" append response.body
     send connection out
-    send connection nil
+    let close Close
+    send connection close
 ]

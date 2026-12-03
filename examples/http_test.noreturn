@@ -6,7 +6,7 @@
 
 import "console" console
 import "http" Request Response
-import "network" Listen Listener network
+import "network" Listen Listener network Connection
 
 
 # Fill in the response for a request.
@@ -42,7 +42,7 @@ let server Listener run 0 [ s |
     loop [
         receive message
         match message
-            Address [ connection |
+            Connection [ connection |
                 let session Address run connection [ client |
                     let request Request
                     request readFrom client

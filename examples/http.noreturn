@@ -11,7 +11,7 @@
 import "console" console
 import "http" Request Response
 import "files"
-import "network" Listen Listener network
+import "network" Listen Listener network Connection
 
 let Strings Array of String
 let Addresses Array of Address
@@ -100,7 +100,7 @@ let server Listener run 0 [ s |
     loop [
         receive message
         match message
-            Address [ connection |
+            Connection [ connection |
                 let session Address run connection [ client |
                     let request Request
                     request readFrom client

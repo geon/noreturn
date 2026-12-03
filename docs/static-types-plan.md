@@ -294,6 +294,17 @@ Each stage ends with every example and test passing and the benchmarks run.
   std/network's `flush` sends its job to the pool itself. The docs no
   longer speak of frames. examples/mailboxes shows ended actors' slots
   being reused instead of method frames'.
+- A connection's messages are closed: users hold a `Connection`
+  (`Address of ConnectionMessage`: String, Int, Attach, Close), which
+  `Arrival` carries, so wrong sends (a Float, a Done) are compile errors.
+  `Attach` and `Close` are empty records, replacing "its own address" and
+  "nil from anyone but nowhere", so Nil now only means the socket can be
+  read. The actor is an `Inbox`, taking a Done and Nil besides, and runs
+  `ConnectionState serve`: a method whose receive declares its variable as
+  `ConnectionInbox` first, so its match has a case per class and no else.
+  (Methods dispatch on plain Address, so they can't be defined on an
+  address class.) appendFields of a record without fields no longer leaves
+  an unused C variable.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

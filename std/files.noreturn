@@ -113,8 +113,11 @@ let WriteFile Record field path String field text String
 let FileRequest Object of ReadFile WriteFile
 let Files Address of FileRequest
 
-# The actor takes Dones from the pool too, so it is a plain Address inside.
-let server Address run 0 [ f |
+# The actor takes Dones from the pool too: inside, it is an address that
+# takes them, which goes where a Files is wanted.
+let FilesMessage Object of ReadFile WriteFile Done
+let FilesServer Address of FilesMessage
+let server FilesServer run 0 [ f |
     loop [
         receive message sender
         match message
@@ -153,7 +156,6 @@ let server Address run 0 [ f |
                     send requester ok
                 ]
             ]
-            else [ ]
     ]
 ]
 let files Files

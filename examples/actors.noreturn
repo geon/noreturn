@@ -36,15 +36,11 @@ Int define report [ number |
 let answer 42
 answer report
 
-# A method's frame can wait for a reply too. It gets its own address, so only
-# the reply comes there.
-Int define fetchTotal [ number from Address |
-    send from 0
-    receive reply
-    number := reply
-]
+# call sends from an address of its own and waits for the answer to it, so
+# nothing else sent to this frame is taken for it. fetched is an Int, so the
+# answer is checked as it arrives.
 let fetched 0
-fetched fetchTotal counter
+call counter 0 fetched
 
 let line String
 line

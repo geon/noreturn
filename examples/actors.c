@@ -2716,7 +2716,6 @@ NR_FN void nr_m_String_trim(NrString * *self);
 NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Int_report(int64_t *self);
-NR_FN void nr_m_Int_fetchTotal(int64_t *self, int64_t v_from);
 static void nr_module0(void);
 static void nr_module1(void);
 NR_FN void nr_block2(int64_t *self);
@@ -3230,27 +3229,6 @@ NR_FN void nr_m_Int_report(int64_t *self) {
     NrString_release(v_line);
 }
 
-NR_FN void nr_m_Int_fetchTotal(int64_t *self, int64_t v_from) {
-    int64_t my_addr = -1;
-    NrBox * v_reply = NULL; (void)v_reply;
-    /* line 42 */
-    NrBox *t1 = nr_box_Int(0LL);
-    nr_send(&my_addr, v_from, t1);
-    nr_Object_release(t1);
-    /* line 43 */
-    { int64_t t3; NrBox *t2 = nr_receive(&my_addr, &t3);
-        (void)t3;
-        nr_Object_assign(&v_reply, t2);
-        nr_Object_release(t2);
-        }
-    /* line 44 */
-    NrBox * t4 = v_reply;
-    int64_t t5 = nr_unbox_Int(t4, ":=: this is Int, cannot hold %s");
-    (*self) = t5;
-    nr_frame_exit(my_addr);
-    nr_Object_release(v_reply);
-}
-
 static void nr_module0(void) {
 }
 
@@ -3358,21 +3336,26 @@ static void nr_main(void) {
     v_answer = 42LL;
     /* line 37 */
     nr_m_Int_report(&v_answer);
-    /* line 46 */
+    /* line 42 */
     v_fetched = 0LL;
-    /* line 47 */
-    int64_t t9 = v_counter;
-    nr_m_Int_fetchTotal(&v_fetched, t9);
-    /* line 49 */
+    /* line 43 */
+    NrBox *t9 = nr_box_Int(0LL);
+    { NrBox *t10 = nr_call(v_counter, t9);
+        nr_Object_release(t9);
+        int64_t t11 = nr_unbox_Int(t10, "call fetched: it holds Int, cannot hold %s");
+        v_fetched = t11;
+        nr_Object_release(t10);
+        }
+    /* line 45 */
     NrString_assign(&v_line, NULL);
-    /* line 50 */
+    /* line 46 */
     nr_str_append(&v_line, "fetched ", 8);
-    int64_t t10 = v_fetched;
-    nr_str_append_int(&v_line, t10);
-    /* line 53 */
-    NrBox *t11 = nr_box_String(v_line);
-    nr_send(&my_addr, v_console, t11);
-    nr_Object_release(t11);
+    int64_t t12 = v_fetched;
+    nr_str_append_int(&v_line, t12);
+    /* line 49 */
+    NrBox *t13 = nr_box_String(v_line);
+    nr_send(&my_addr, v_console, t13);
+    nr_Object_release(t13);
     nr_finish();
     nr_frame_exit(my_addr);
     nr_Object_release(v_total);

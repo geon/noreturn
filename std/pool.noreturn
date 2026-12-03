@@ -82,7 +82,12 @@ declare `
 # What a job's sender gets back when its work is done.
 let Done Record field job Int
 
-let pool Address run 0 [ p |
+# What the pool takes: a job, and nil from nowhere when the pipe holds a
+# finished one.
+let PoolMessage Object of Int Nil
+let Pool Address of PoolMessage
+
+let pool Pool run 0 [ p |
     let me Address
     ` $me = nr_actor_address(); `
     let finished -1   # the pipe's read end; -1 until the first job starts the threads
@@ -103,7 +108,7 @@ let pool Address run 0 [ p |
                 let first Bool == out 1
                 if first [ ` nr_watch((int)$finished, $me); ` ]
             ]
-            else [            # nil from nowhere: the pipe holds a finished job
+            Nil [             # from nowhere: the pipe holds a finished job
                 let job 0
                 let owner Address
                 `

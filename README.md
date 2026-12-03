@@ -101,7 +101,7 @@ match message
     else [ ]                 # an Object can be anything: its match needs an else
 ```
 
-An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. The list is a set, sorted, so two lists with the same members are the same class. `p := v` also unboxes, checking the class at run time, and `isPoint is v Point` tests a value's exact class.
+An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `p := v` also unboxes, checking the class at run time, and `isPoint is v Point` tests a value's exact class.
 
 A message sent to an Object is dispatched on its class at run time. If that class doesn't take the message, the program stops: `String does not understand '+'`.
 

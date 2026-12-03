@@ -26,53 +26,56 @@ let Request Record
     field body String
     field complete Bool   # false if the request was malformed or the client left
 
-# Each part is a call, so only the connection's answer is taken for it; a
-# connection that has closed answers nil.
+# What a connection answers when asked: the line or the bytes, or nil if the
+# client has left (or the connection has closed).
+let Answer Object of String Nil
+
+# Each part is a call, so only the connection's answer is taken for it.
 Request define readFrom [ request connection Address |
+    let first Answer
     call connection 0 first
-    let gotLine Bool is first String
-    if gotLine [
-        let text String
-        text := first
-        let parts Strings
-        parts split text " "
-        let wellFormed Bool == parts.length 3
-        if wellFormed [
-            request.method := parts.0
-            request.path := parts.1
-            request.version := parts.2
-            request.complete := true
+    match first
+        String [ text |
+            let parts Strings
+            parts split text " "
+            let wellFormed Bool == parts.length 3
+            if wellFormed [
+                request.method := parts.0
+                request.path := parts.1
+                request.version := parts.2
+                request.complete := true
+            ]
         ]
-    ]
+        Nil [ ]
 
     # Headers, one per line, up to an empty line.
     let reading request.complete
     loop [
         unless reading [ stop ]
+        let line Answer
         call connection 0 line
-        let gotLine Bool is line String
-        ifElse gotLine [
-            let blank Bool == line.length 0
-            ifElse blank [ reading := false ] [
-                let text String
-                text := line
-                let colon -1
-                colon indexOf text ":"
-                let hasColon Bool > colon 0
-                if hasColon [
-                    let header Header
-                    header.name slice text 0 colon
-                    header.name toLowerCase
-                    let start colon + 1
-                    header.value slice text start text.length
-                    header.value trim
-                    request.headers push header
+        match line
+            String [ text |
+                let blank Bool == text.length 0
+                ifElse blank [ reading := false ] [
+                    let colon -1
+                    colon indexOf text ":"
+                    let hasColon Bool > colon 0
+                    if hasColon [
+                        let header Header
+                        header.name slice text 0 colon
+                        header.name toLowerCase
+                        let start colon + 1
+                        header.value slice text start text.length
+                        header.value trim
+                        request.headers push header
+                    ]
                 ]
             ]
-        ] [
-            reading := false
-            request.complete := false
-        ]
+            Nil [
+                reading := false
+                request.complete := false
+            ]
     ]
 
     # The body: exactly Content-Length bytes.
@@ -83,11 +86,11 @@ Request define readFrom [ request connection Address |
     let hasBody Bool > size 0
     if hasBody [
         if request.complete [
+            let body Answer
             call connection size body
-            let gotBody Bool is body String
-            ifElse gotBody
-                [ request.body := body ]
-                [ request.complete := false ]
+            match body
+                String [ text | request.body := text ]
+                Nil [ request.complete := false ]
         ]
     ]
 ]

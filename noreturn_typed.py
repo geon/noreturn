@@ -111,6 +111,8 @@ class Emitter:
         self.formats_made = False  # after this, a format is generated as soon as it is needed
         self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
         self.sites = []    # [Site]
+        self.uses_files = False  # nr_files_answer reads and writes, rather than failing
+        self.uses_network = False  # the nr_net_ functions box and read, rather than finding nothing
         self.equals = set()  # classes whose nr_eq_<class> is generated
         self.compares_objects = False  # == on Objects: nr_eq_Object is generated last
         self.counter = 0
@@ -127,6 +129,8 @@ class Emitter:
     def ctype(self, cls, line):
         if cls in C_TYPES:
             return C_TYPES[cls]
+        if cls in ("FileWrite", "Listen") and cls not in self.made:  # built-in records, declared when used
+            self.declare(cls, line)
         if cls in self.made:
             return f"nr_A_{cls} *" if self.classes.is_array(cls) else f"nr_R_{cls}"
         raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
@@ -420,10 +424,58 @@ class Emitter:
             return [f"nr_fail({c_string(e.msg)});"]
         return frame.lines
 
+    def gen_network(self):
+        """What the runtime's network needs to know of the program's classes:
+        boxing the lines it reads and the connections it makes, reading the Int
+        or Address sent to a connection, and the fields of a Listen."""
+        net = self.uses_network
+        if net:
+            text, address, n, listen = (self.class_id(c) for c in ("String", "Address", "Int", "Listen"))
+            self.ctype("Listen", 0)
+        def fn(proto, body, none):
+            self.functions.append((proto, [proto + " {"] + (body if net else [f"    (void)b; return {none};"]) + ["}"]))
+        fn("NR_FN NrBox *nr_net_text(NrString *b)", net and [f"    return nr_box_String(b);"], "NULL")
+        fn("NR_FN NrBox *nr_net_address(int64_t b)", net and [f"    return nr_box_Address(b);"], "NULL")
+        fn("NR_FN int nr_net_int(NrBox *b, int64_t *v)",
+           net and [f"    if (nr_class_of(b) != {n}) return 0;",
+                    "    *v = *(int64_t *)NR_PAYLOAD(b);",
+                    "    return 1;"], "(void)v, 0")
+        fn("NR_FN int nr_net_is_address(NrBox *b, int64_t *v)",
+           net and [f"    if (nr_class_of(b) != {address}) return 0;",
+                    "    *v = *(int64_t *)NR_PAYLOAD(b);",
+                    "    return 1;"], "(void)v, 0")
+        fn("NR_FN int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener)",
+           net and [f"    if (nr_class_of(b) != {listen}) return 0;",
+                    "    nr_R_Listen *l = NR_PAYLOAD(b);",
+                    "    *port = l->f_port;",
+                    "    *listener = l->f_listener;",
+                    "    return 1;"], "(void)port, (void)listener, 0")
+
     def finish_objects(self):
         """Fill in the dispatch cases, until no new class meets Object, then the
         functions of the boxes themselves."""
         self.site("append")  # the console writes any message
+        answer = ["    switch (nr_class_of(request)) {"]
+        if self.uses_files:
+            text, write = self.class_id("String"), self.class_id("FileWrite")
+            self.class_id("Bool")  # the answer to a write
+            self.ctype("FileWrite", 0)
+            answer += [f"    case {text}: {{",
+                       "        NrString *t = NULL;",
+                       "        if (!nr_file_read(*(NrString **)NR_PAYLOAD(request), &t)) { NrString_release(t); return NULL; }",
+                       "        NrBox *b = nr_box_String(t);",
+                       "        NrString_release(t);",
+                       "        return b; }",
+                       f"    case {write}: {{",
+                       "        nr_R_FileWrite *w = NR_PAYLOAD(request);",
+                       "        return nr_box_Bool(nr_file_write(w->f_path, w->f_text)); }"]
+        answer += ["    }",
+                   "    nr_fail(\"files: expected a path to read, or a FileWrite, got %s\", "
+                   "nr_class_name(nr_class_of(request)));",
+                   "    return NULL;"]
+        proto = "NR_FN NrBox *nr_files_answer(NrBox *request)"
+        self.functions.append((proto, [proto + " {"] + answer + ["}"]))
+        self.gen_network()
         progress = True
         while progress:
             progress = False
@@ -578,8 +630,12 @@ class Frame:
         t = self.vtype(name, line)
         if name == "console" and t == "Address":
             return "NR_CONSOLE_ADDR", t
-        if name in ("network", "files") and t == "Address":
-            raise not_yet(line, f"the address {name}")
+        if name == "files" and t == "Address":
+            self.em.uses_files = True
+            return "NR_FILES_ADDR", t
+        if name == "network" and t == "Address":
+            self.em.uses_network = True
+            return "NR_NETWORK_ADDR", t
         if name == self.receiver:
             return "(*self)", t
         if name in self.record_params and name not in self.owned_params:

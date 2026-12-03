@@ -160,7 +160,7 @@ Each stage ends with every example and test passing and the benchmarks run.
   declared signature; decide whether its class names its parameter classes
   (`Block of Int`), and add a general way to call one.
 
-## Where things stand (2026-12-02)
+## Where things stand (2026-12-03)
 
 - Stages 1, 2 and 3 are done: all six benchmarks, modules and blocks with
   parameters run on the typed back end. Every test in `run_tests.sh` passes: the 18
@@ -177,10 +177,14 @@ Each stage ends with every example and test passing and the benchmarks run.
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
 - Stage 4 is done: formats, String as `Array of Byte`, the String operations
-  as prelude methods, and Object. Stage 5's first slice is done: actors. Eighteen examples run on the typed back end: the seven benchmarks,
-  `floats`, `math`, `pipelines`, `format`, `generics`, `quicksort`, `actors`,
-  `tasks`, `mailboxes`, `records` and `modules`. Left: `files`, `http`,
-  `http_test` and `chat`, which need files and the network.
+  as prelude methods, and Object. Stage 5 is done: actors, files and the
+  network. Every example runs on the typed back end, and `run_tests.sh` runs
+  each on both: the seven benchmarks, `floats`, `math`, `pipelines`,
+  `format`, `generics`, `quicksort`, `actors`, `tasks`, `mailboxes`,
+  `records`, `modules` and `files` against their `.expected`; `chat`,
+  `http` and `http_test` through their Python tests, which take the server
+  to run as arguments. The servers were also checked with ASan and UBSan,
+  and with `leaks` on a running server after traffic: clean.
 - `tests/typed/` holds the typed back end's own tests: copy on write, records,
   nested arrays, Floats, modules, blocks, formats, Strings, the String
   methods (`text`, whose expected output came from the old built-ins) and
@@ -201,7 +205,11 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A built-in message an Object's class doesn't take fails differently on the
   two: "String does not understand '+'" on the typed back end, the built-in's
   own check ("+: receiver must be Int, got String") on the old one.
-- Next: stage 5's second slice, files; then the network. See "Stage 5".
+- Next: stage 6, removing the old back end and the parts of the runtime only
+  it used. Before it goes, settle what the two differences above become in
+  the language (append's format chosen when compiling; the message for a
+  built-in an Object's class doesn't take), since after it there is nothing
+  to compare against.
 
 ## Stage 4
 
@@ -275,10 +283,17 @@ Slices, in order:
    got String"). Reading a path through an Object (`p.x` of a message) is a
    read function, like a dispatch, returning the value boxed: released after
    the statement, or for a condition before its body runs.
-2. **Files**: `files` and `FileWrite`, answered at once to the sending frame.
+2. **Files** (done): `files` and `FileWrite`, answered at once to the sending
+   frame by a generated `nr_files_answer`, which knows the program's classes.
    `files`, and `http`'s use of it.
-3. **The network**: `Listen`, connections, `poll` in the scheduler. `chat`,
-   `http` and `http_test`; then the old back end can go.
+3. **The network** (done): the old runtime's connection code, ported with
+   boxes. A connection is a mailbox with a socket, an owner and a mode (hold,
+   push every line, or answer one request at a time); `nr_step` waits in
+   `poll` when no task is ready, and ends when nothing is open. What the
+   runtime needs of the program's classes (boxing a line or an address,
+   reading an Int, an Address or a Listen out of a box) is generated as the
+   `nr_net_` functions, as stubs when the program never names `network`.
+   `chat`, `http` and `http_test`.
 
 ## Stage 3, first slice: Sieve
 

@@ -15,7 +15,7 @@ for expected in examples/*.expected; do
     fi
 done
 # The programs the typed back end (noreturnc.py --typed) compiles so far: same expected output.
-TYPED="sieve permute queens towers bounce nbody floats math pipelines format generics quicksort headers actors tasks mailboxes records modules"
+TYPED="sieve permute queens towers bounce nbody floats math pipelines format generics quicksort headers actors tasks mailboxes records modules files"
 for name in $TYPED; do
     base="examples/$name"
     python3 noreturnc.py "$base.noreturn" --typed -o "${base}_typed.c"
@@ -45,9 +45,16 @@ rm -rf "$out"
 python3 noreturnc.py examples/chat.noreturn
 cc -O2 -std=gnu11 -Wall -Werror -o examples/chat examples/chat.c -lm
 python3 examples/chat_test.py || fail=1
+python3 noreturnc.py examples/chat.noreturn --typed -o examples/chat_typed.c
+cc -O2 -std=gnu11 -Wall -Werror -o examples/chat_typed examples/chat_typed.c -lm
+if out=$(python3 examples/chat_test.py examples/chat_typed); then echo "$out (typed)"; else fail=1; fi
 for server in http http_test; do
     python3 noreturnc.py examples/$server.noreturn
     cc -O2 -std=gnu11 -Wall -Werror -o examples/$server examples/$server.c -lm
+    python3 noreturnc.py examples/$server.noreturn --typed -o examples/${server}_typed.c
+    cc -O2 -std=gnu11 -Wall -Werror -o examples/${server}_typed examples/${server}_typed.c -lm
 done
 python3 examples/http_test.py > /dev/null && echo "ok   examples/http.noreturn (std/http; the web chat)" || fail=1
+python3 examples/http_test.py examples/http_test_typed examples/http_typed > /dev/null \
+    && echo "ok   examples/http.noreturn (std/http; the web chat) (typed)" || fail=1
 exit $fail

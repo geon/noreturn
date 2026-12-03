@@ -272,7 +272,7 @@ class Checker:
         # How many frame while / frame for bodies, written in place, enclose the
         # statement being checked: where frame stop may go.
         self.loops = 0
-        # The classes code appends: the typed back end compiles their formats.
+        # The classes code appends: the back end compiles their formats.
         # Not recorded while a format is checked once for all its class's copies.
         self.appended = {}  # class -> the first line appending it
         self.recording = True

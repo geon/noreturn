@@ -27,13 +27,14 @@ See README.md and docs/spec.md for the language. In short:
 prelude.noreturn is compiled ahead of every program: the format blocks of
 the built-in classes, and the String methods.
 
-Compilation: each block with parameters becomes a C function (a frame). A body
-is compiled in place, and control flow becomes the matching C statement.
+This file loads the program: lexing, parsing and modules. noreturn_types.py
+checks it, and noreturn_emit.py compiles it to C, ahead of which goes
+noreturn_runtime.c.
 
 Modules: every file is loaded, checked and compiled into one C file. Each
 file's top level is a C function of its own, run once, dependencies first; its
-top-level values are copied into an exports array as it ends, and an import
-copies them from there. A module's classes get program-wide names (Point_m1),
+top-level values are copied into globals as it ends, and an import copies them
+from there. A module's classes get program-wide names (Point_m1),
 which error messages translate back.
 """
 import os
@@ -44,7 +45,7 @@ import sys
 # noreturn_types imports this module; when run as a script, let it find this copy.
 sys.modules.setdefault("noreturnc", sys.modules[__name__])
 
-# Builtin messages and their arity. Implemented in noreturn_runtime.c as nr_b_<name>.
+# Builtin messages and their arity.
 BUILTINS = {
     ":=": 1,  # replace the value, keeping its class
     "+": 1, "-": 1, "*": 1, "/": 1, "%": 1,  # + - * /: Ints or Floats; %: Ints
@@ -85,13 +86,9 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 #   let Point Object field x Int field y Int
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Range",
                    "Listen", "FileWrite", "Block"]
-LITERALS = {"true": "nr_bool(1)", "false": "nr_bool(0)", "nil": "nr_nil()"}
-# Comparisons: messages to an answer, and the C names of their builtins.
-OPS = {"<": "lt", ">": "gt", "<=": "le", ">=": "ge", "==": "eq", "!=": "ne"}
-# Arithmetic and logic: the C operator each message is.
-ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod"}
-LOGIC = {"!": "not", "&&": "and", "||": "or"}
-C_NAMES = dict(OPS, **ARITH, **LOGIC, **{":=": "assign"})
+LITERALS = ("true", "false", "nil")
+# Comparisons: messages to an answer.
+OPS = ("<", ">", "<=", ">=", "==", "!=")
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
 # The addresses every top level starts with.
@@ -568,22 +565,6 @@ def c_string(s):
     return '"' + "".join(out) + '"'
 
 
-# Range's messages and the slots of the fields they set.
-RANGE_FIELDS = {"from": 0, "until": 1, "by": 2}
-
-# Classes whose values are a plain number inside the Value: no reference counting.
-SCALARS = ("Int", "Float", "Bool", "Address")
-# The prototypes of the scalar classes, as C: `let test Bool` is a plain assignment.
-SCALAR_PROTOTYPES = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}
-# The union member holding each scalar class's number.
-MEMBER = {"Int": "i", "Float": "d", "Bool": "i", "Address": "i"}
-
-
-def lvalue(ptr):
-    """The C lvalue behind a receiver pointer expression: &v_x -> v_x, recv -> (*recv)."""
-    return ptr[1:] if ptr.startswith("&") else f"(*{ptr})"
-
-
 def let_targets(stmts, acc):
     """Locals of a frame: let targets in its body and in its parameterless blocks."""
     for s in stmts:
@@ -604,694 +585,6 @@ def let_targets(stmts, acc):
     return acc
 
 
-def name_uses(stmts, acc):
-    """Every mention of a variable name in statements, nested blocks included
-    (but not a block's own parameters and lets): as an argument, a path's root
-    or index, or a statement's receiver. A let's own target is not a use.
-    Returns acc: name -> count."""
-    def arg(a):
-        if a.kind == "name":
-            acc[a.val] = acc.get(a.val, 0) + 1
-        elif a.kind == "path":
-            root, segs = a.val
-            for g in [root] + [g for g in segs if isinstance(g, str)]:
-                acc[g] = acc.get(g, 0) + 1
-        elif a.kind == "block":
-            params, body = a.val
-            if params is None:
-                name_uses(body, acc)  # runs on this frame
-            else:
-                # its own frame: its parameters and lets are its own names, not ours
-                own = set(params) | set(let_targets(body, []))
-                for n, count in name_uses(body, {}).items():
-                    if n not in own:
-                        acc[n] = acc.get(n, 0) + count
-    for s in stmts:
-        if s.target[0] == "var" and not s.let:
-            acc[s.target[1]] = acc.get(s.target[1], 0) + 1
-        elif s.target[0] == "path":
-            arg(Arg("path", s.target[1:], s.line))
-        if s.let:
-            arg(s.let[1])
-        for m in s.msgs:
-            for a in m.args:
-                arg(a)
-    return acc
-
-
-def range_locals(stmts, candidates):
-    """The candidates that can live as three C integers instead of a Range record:
-    made only by `let r Range` with from, until and by, and used only as the
-    source of a frame for. Anything else that mentions them keeps the record."""
-    lets, sources = {}, {}
-    def scan(stmts):
-        for s in stmts:
-            if s.let and s.let[0] in candidates:
-                ok = (s.let[1].kind == "name" and s.let[1].val == "Range"
-                      and all(m.name in RANGE_FIELDS for m in s.msgs))
-                lets[s.let[0]] = lets.get(s.let[0], True) and ok
-            for m in s.msgs:
-                if s.target == ("frame",) and m.name == "for" and m.args[1].kind == "name":
-                    sources[m.args[1].val] = sources.get(m.args[1].val, 0) + 1
-                for a in m.args:
-                    if a.kind == "block" and a.val[0] is None:
-                        scan(a.val[1])  # runs on this frame
-    scan(stmts)
-    uses = name_uses(stmts, {})
-    return {n for n in candidates if lets.get(n) and uses.get(n, 0) == sources.get(n, 0)}
-
-
-class Frame:
-    """One C function: the program's main frame, or a block with parameters."""
-
-    def __init__(self, comp, params, body, parent, scope, module=None):
-        self.comp = comp
-        self.parent = parent
-        self.scope = scope  # the checker's types for this frame, or None: everything dynamic
-        # A module's top level is a frame of its own, run once before the main file's.
-        self.top = parent is None
-        self.is_main = self.top and module == comp.entry
-        self.module = module
-        self.receiver = params[0] if params else None
-        self.params = params[1:] if params else []
-        self.body = body
-        self.captures = []
-        self.locals = []
-        for name in let_targets(body, []):
-            if name not in self.locals and name not in (params or []) and name not in WELL_KNOWN:
-                self.locals.append(name)
-        # Range locals kept as C integers r_<name>_from, _until, _step: no record at all.
-        self.ranges = set()
-        if not self.top or self.is_main:  # a module's top-level values may be imported: keep them Values
-            self.ranges = range_locals(body, {n for n in self.locals if self.stype(n) == "Range"})
-        if self.top and not self.is_main:
-            # What other modules can import: every top-level local, copied out when the module ends.
-            comp.exports[module] = list(self.locals)
-            if self.locals:
-                comp.globals.append(f"static Value nr_exports{module}[{len(self.locals)}];")
-        self.lines = []
-        if self.is_main:
-            self.fn = "nr_main"
-        elif self.top:
-            self.fn = f"nr_module{module}"
-        else:
-            self.fn = comp.new_name("fn")
-
-    # -- names
-
-    def owns(self, name):
-        return (name == self.receiver or name in self.params or name in self.locals
-                or name in self.captures or (self.top and name in WELL_KNOWN))
-
-    def resolve(self, name, line, soft=False):
-        """Find a variable; names from enclosing frames are captured by value."""
-        if self.owns(name):
-            return True
-        if self.parent and self.parent.resolve(name, line, soft=True):
-            self.captures.append(name)
-            return True
-        if soft:
-            return False
-        raise CompileError(line, f"unknown variable '{name}'")
-
-    def val(self, name, line):
-        self.resolve(name, line)
-        return "(*recv)" if name == self.receiver else f"v_{name}"
-
-    def ptr(self, name, line):
-        self.resolve(name, line)
-        return "recv" if name == self.receiver else f"&v_{name}"
-
-    # -- expressions (each yields a Value the caller owns)
-
-    def segs(self, segs, line):
-        """A static array describing the path steps after the root."""
-        parts = []
-        for g in segs:
-            if isinstance(g, int):
-                parts.append(f"{{1, {g}LL}}")
-            else:
-                if g != "length":
-                    self.resolve(g, line, soft=True)  # an index may live in an outer frame
-                parts.append(f"{{0, {self.comp.intern(g)}}}")
-        name = self.comp.new_name("path")
-        self.comp.globals.append(f"static const NrSeg {name}[] = {{{', '.join(parts)}}};")
-        return name
-
-    def index_now(self, g, line):
-        """The index of a one-step path, resolved at compile time when possible.
-        The runtime falls back to the general lookup if the root is a frame."""
-        if isinstance(g, int):
-            return f"nr_int({g}LL)"
-        if g != "length" and self.resolve(g, line, soft=True):
-            return self.val(g, line)
-        return "nr_nil()"
-
-    def path_expr(self, root, segs, line):
-        if len(segs) == 1:
-            idx = self.index_now(segs[0], line)
-            return f"nr_path1(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {idx})"
-        return f"nr_path_get(slots, nslots, {self.val(root, line)}, {self.segs(segs, line)}, {len(segs)})"
-
-    # -- static types (step 3: use what the checker proved)
-
-    def stype(self, name):
-        """The class the checker proved for a variable, or None if unknown or dynamic."""
-        t = self.scope.lookup(name) if self.scope else None
-        return t if isinstance(t, str) and t != "Object" else None
-
-    def scalar_array(self, t):
-        """An array class whose elements are plain integers inside the Value."""
-        classes = self.comp.checker.classes
-        return (t is not None and classes.is_array(t) and t != "String" and classes.element(t) in SCALARS
-                and not classes.holds_bytes(t))  # a Byte is checked when stored
-
-    def static_index(self, g):
-        """A path index as a C int64 expression, if it is statically an Int."""
-        if isinstance(g, int):
-            return f"{g}LL"
-        if g != "length" and self.stype(g) == "Int" and self.resolve(g, 0, soft=True):
-            return f"{self.val(g, 0)}.as.i"
-        return None
-
-    def fast(self, a):
-        """(class, C Value expression) for a scalar argument the checker proved, else None.
-        The expression needs no reference counting."""
-        if a.kind == "int":
-            return "Int", f"nr_int({a.val}LL)"
-        if a.kind == "float":
-            return "Float", f"nr_float({a.val!r})"
-        if a.kind == "name" and a.val in SCALAR_PROTOTYPES:  # a scalar class used as a value
-            return a.val, SCALAR_PROTOTYPES[a.val]
-        if a.kind == "name" and a.val in ("true", "false"):
-            return "Bool", f"nr_bool({int(a.val == 'true')})"
-        if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
-            t = self.stype(a.val)
-            if t in SCALARS and self.resolve(a.val, a.line, soft=True):
-                return t, self.val(a.val, a.line)
-            return None
-        if a.kind == "path":
-            p = self.static_path(a.val[0], a.val[1], a.line)
-            if p and p[0] in SCALARS:
-                return p
-        return None
-
-    def static_path(self, root, segs, line):
-        """(class, C expression) reading a path whose every step the checker proved:
-        an array element at an Int index, an array's length, or a record field.
-        The Value is borrowed: retain it to keep it. None if any step is dynamic."""
-        classes = self.comp.checker.classes
-        t = self.stype(root)
-        if t is None or not self.resolve(root, line, soft=True):
-            return None
-        expr = self.val(root, line)
-        for k, g in enumerate(segs):
-            if k and t == "Object":
-                return None
-            if t == "String":  # its own representation, not an Arr
-                return ("Int", f"nr_int({expr}.as.t->len)") if g == "length" and k == len(segs) - 1 else None
-            if classes.is_array(t):
-                if g == "length":
-                    return ("Int", f"nr_int({expr}.as.a->len)") if k == len(segs) - 1 else None
-                idx = self.static_index(g)
-                if not idx:
-                    return None
-                expr, t = f"nr_get_fast({expr}, {idx})", classes.element(t)
-            elif classes.is_record(t):
-                slot, t = classes.field(t, g)
-                expr = f"{expr}.as.r->f[{slot}]"
-            else:
-                return None
-        return t, expr
-
-    def static_ref(self, root, segs, line):
-        """(class or None, C statements) setting `Value *pe` to the place a path names,
-        made unique all the way down: the receiver of a path statement. Uses the
-        steps the checker proved, or the general walk if one is dynamic."""
-        classes = self.comp.checker.classes
-        t = self.stype(root)
-        code = [f"Value *pe = {self.ptr(root, line)};"]
-        for k, g in enumerate(segs):
-            if t is None or (k and t == "Object"):
-                break
-            if classes.is_array(t) and t != "String":
-                idx = self.static_index(g)
-                if not idx:
-                    break
-                code.append(f"pe = nr_elem_ref(pe, {idx});")
-                t = classes.element(t)
-            elif classes.is_record(t):
-                slot, t = classes.field(t, g)
-                code.append(f"pe = nr_field_ref(pe, {slot});")
-            else:
-                break
-        else:
-            return (t if t != "Object" else None), " ".join(code)
-        return None, (f"Value *pe = nr_path_ref(slots, nslots, {self.ptr(root, line)},"
-                      f" {self.segs(segs, line)}, {len(segs)});")
-
-    def arg_expr(self, a):
-        if a.kind == "int":
-            return f"nr_int({a.val}LL)"
-        if a.kind == "float":
-            return f"nr_float({a.val!r})"
-        if a.kind == "str":
-            return f"nr_lit(&{self.comp.literal(a.val)})"
-        if a.kind == "path":
-            p = self.static_path(a.val[0], a.val[1], a.line)
-            if p:
-                return p[1] if p[0] in SCALARS else f"nr_retain({p[1]})"
-            return self.path_expr(a.val[0], a.val[1], a.line)
-        if a.kind == "block":
-            params, stmts = a.val
-            return self.closure(a)[0]  # a body never gets here: the checker allows it only in control flow
-        name = a.val
-        if name in LITERALS:
-            return LITERALS[name]
-        if name[0].isupper():  # a class used as a value: a new, empty instance
-            if name not in self.comp.classes:
-                raise CompileError(a.line, f"unknown class {name}")
-            return f"nr_new_instance(nrc_{name})"
-        return f"nr_retain({self.val(name, a.line)})"
-
-    def closure(self, a):
-        """A block with parameters: (C expression creating it, its Frame)."""
-        params, stmts = a.val
-        scope = self.comp.checker.scope_for(a, self.scope) if self.scope else None
-        child = Frame(self.comp, params, stmts, self, scope)
-        child.generate()
-        caps = "".join(f", {self.val(c, a.line)}" for c in child.captures)
-        return f"nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps})", child
-
-    # -- statements
-
-    def emit(self, line, depth=1):
-        self.lines.append("    " * depth + line)
-
-    def gen_stmts(self, stmts):
-        for s in stmts:
-            self.gen_stmt(s)
-
-    def gen_stmt(self, s):
-        self.emit(f"/* line {s.line} */")
-        kind = s.target[0]
-        if kind == "import":  # a copy of each imported value
-            _, exporter, pairs = s.target
-            for name, alias in pairs:
-                if not name[0].isupper():
-                    k = self.comp.exports[exporter].index(name)
-                    self.emit(f"nr_assign({self.ptr(alias, s.line)}, nr_exports{exporter}[{k}]);")
-            return
-        if s.let and s.let[0] in self.ranges:
-            r = f"r_{s.let[0]}"
-            self.emit(f"{r}_from = 0; {r}_until = 0; {r}_step = 1;")
-            for m in s.msgs:
-                f = self.fast(m.args[0])
-                value = f"{f[1]}.as.i" if f and f[0] == "Int" else f"nr_as_int({self.arg_expr(m.args[0])}, {c_string(m.name)})"
-                self.emit(f"{r}_{ {'from': 'from', 'until': 'until', 'by': 'step'}[m.name] } = {value};")
-            return
-        if s.let and kind == "class":
-            name, parent = s.let
-            self.emit(f"nrc_{name} = nr_subclass({c_string(self.comp.display.get(name, name))}, nrc_{parent.val});")
-            # Methods defined before this class was: their versions for it.
-            self.comp.created.add(name)
-            for ident, closure in self.comp.pending.pop(name, []):
-                self.emit(f"nr_define(nrc_{name}, {ident}, {closure});")
-        elif s.let:
-            name, value = s.let
-            f = self.fast(value)
-            if f and f[0] == self.stype(name):  # proven: same scalar class
-                self.emit(f"{lvalue(self.ptr(name, s.line))} = {f[1]};")
-            elif (value.kind == "name" and value.val[0].isupper() and value.val == self.stype(name)
-                  and self.comp.checker.classes.is_record(value.val)):
-                # a new record of the local's own class: reuse its record if nobody shares it
-                self.emit(f"nr_let_new({self.ptr(name, s.line)}, nrc_{value.val}, {c_string(name)});")
-            else:
-                self.emit(f"{{ Value a0 = {self.arg_expr(value)}; nr_let({self.ptr(name, s.line)}, a0, {c_string(name)});"
-                          " nr_release(a0); }")
-        if kind == "frame":
-            for m in s.msgs:
-                self.gen_frame_msg(m)
-        elif kind == "class":
-            cls = f"nrc_{s.target[1]}"
-            classes = self.comp.checker.classes
-            for m in s.msgs:
-                if m.name == "param":
-                    continue  # parameters exist only while compiling
-                if m.name == "of":
-                    name = s.target[1]
-                    item = classes.params.get("Array", [None])[0]
-                    if classes.is_array(name) and item in classes.bindings.get(name, {}):
-                        self.emit(f"nr_class_of_elements({cls}, nrc_{classes.bindings[name][item]});")
-                    if classes.is_record(name):
-                        # Fields declared with a parameter get the bound class.
-                        for k, (_, declared) in enumerate(classes.fields[name]):
-                            bound = classes.resolve(name, declared)
-                            if classes.is_param(name, declared) and bound:
-                                self.emit(f"nr_bind_field({cls}, {k}, nrc_{bound});")
-                    continue
-                if m.name == "format":
-                    self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; nr_set_format({cls}, a0); nr_release(a0); }}")
-                    continue
-                if m.name == "field":
-                    ident = self.comp.intern(m.args[0].val)
-                    fcls = m.args[1].val
-                    # A field of a parameter's class has no class until a copy binds it.
-                    fexpr = "NULL" if classes.is_param(s.target[1], fcls) else f"nrc_{fcls}"
-                    self.emit(f"nr_add_field({cls}, {ident}, {fexpr});")
-                    continue
-                self.gen_define(m)
-        elif kind == "var":
-            target = self.ptr(s.target[1], s.line)
-            for m in s.msgs:
-                self.gen_send(target, m, self.stype(s.target[1]))
-        else:
-            # A path receiver, like ps.0.x: change it in place, inside the local. Per message,
-            # the arguments are taken first, then every container on the way is made unique
-            # (copied only if shared), so the change reaches no other copy.
-            _, root, segs = s.target
-            ttype, ref = self.static_ref(root, segs, s.line)
-            for m in s.msgs:
-                self.gen_send("pe", m, ttype, ref)
-
-    def static_type(self, a):
-        """The class the checker proved for an argument, or None."""
-        if a.kind == "int":
-            return "Int"
-        if a.kind == "float":
-            return "Float"
-        if a.kind == "str":
-            return "String"
-        if a.kind == "name" and not a.val[0].isupper() and a.val not in LITERALS:
-            return self.stype(a.val) if self.resolve(a.val, a.line, soft=True) else None
-        if a.kind == "path":
-            p = self.static_path(a.val[0], a.val[1], a.line)
-            return p[0] if p and p[0] != "Object" else None
-        return None
-
-    def append_primitive(self, m, ttype):
-        """`text append x`, where x's class still has the prelude's format: the
-        primitive that format block calls, without the dispatch."""
-        if m.name != "append" or ttype != "String":
-            return None
-        t = self.static_type(m.args[0])
-        if t in self.comp.custom_formats:
-            return None
-        return {"Int": "appendDecimal", "Float": "appendFloat", "String": "appendString"}.get(t)
-
-    def method_version(self, name, cls):
-        """The static closure holding a method's version for cls, if cls is known and
-        the method is defined only once, so the version can't change."""
-        classes = self.comp.checker.classes
-        if not cls or cls == "Object" or not isinstance(cls, str):
-            return None
-        block = classes.find_method(cls, name)
-        if block is None or name in self.comp.redefined:
-            return None
-        return self.comp.method_globals.get((id(block), cls))
-
-    def gen_define(self, m):
-        """Class define name [ ... ]: the method compiled once per class it was checked
-        for, each version registered on its class. A class created later gets its
-        version when it is created."""
-        block = m.args[1]
-        ident = self.comp.intern(m.args[0].val)
-        params, stmts = block.val
-        for cls, scope in self.comp.checker.method_instances[id(block)]:
-            child = Frame(self.comp, params, stmts, self, scope)
-            child.generate()
-            caps = "".join(f", {self.val(c, block.line)}" for c in child.captures)
-            closure = self.comp.method_globals[(id(block), cls)]
-            self.emit(f"{{ Value a0 = nr_closure({child.fn}, {len(params)}, {len(child.captures)}{caps});"
-                      f" nr_assign(&{closure}, a0); nr_release(a0); }}")
-            if cls in self.comp.created:
-                self.emit(f"nr_define(nrc_{cls}, {ident}, {closure});")
-            else:
-                self.comp.pending.setdefault(cls, []).append((ident, closure))
-
-    def gen_send(self, target, m, ttype=None, ref=None):
-        """Send m to the Value *target. ref, if given, declares target: it runs
-        after the arguments are evaluated, just before the call."""
-        mark = len(self.lines)
-        if ref:
-            self.emit("{ " + ref)
-        if self.gen_fast_send(target, m, ttype):  # scalar arguments: their order does not matter
-            if ref:
-                self.emit("}")
-            return
-        del self.lines[mark:]
-        ref = ref or ""
-        if m.name == "is":
-            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; {ref} nr_b_is({target}, a0, nrc_{m.args[1].val});"
-                      " nr_release(a0); }")
-            return
-        temps = [f"a{k}" for k in range(len(m.args))]
-        decls = " ".join(f"Value {t} = {self.arg_expr(a)};" for t, a in zip(temps, m.args))
-        if m.name in BUILTINS:
-            cname = self.append_primitive(m, ttype) or C_NAMES.get(m.name, m.name)
-            call = f"nr_b_{cname}({', '.join([target] + temps)});"
-        else:
-            arr = f"Value args[] = {{{', '.join(temps)}}}; " if temps else ""
-            args = "args" if temps else "NULL"
-            call = f"{arr}nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {args});"
-            direct = self.method_version(m.name, ttype)
-            if direct:
-                # The receiver's class is known, so is the method's version for it: call it,
-                # unless its define hasn't run yet.
-                call = (f"{arr}if ({direct}.tag == T_BLOCK) {direct}.as.f.fn({target}, {args}, {direct}.as.f.env);"
-                        f" else nr_send({target}, {self.comp.intern(m.name)}, {len(temps)}, {args});")
-        rel = " ".join(f"nr_release({t});" for t in temps)
-        self.emit(" ".join(p for p in ["{", decls, ref, call, rel, "}"] if p))
-
-    def gen_loop(self, target, m, ttype):
-        """each, map, collect and fold with a block written in place, whose classes the
-        checker proved, over a source of a proven class: a C loop that calls the block's
-        function directly, with no dispatch. Returns False otherwise."""
-        classes = self.comp.checker.classes
-        block = m.args[-1]
-        if target == "pe" or block.kind != "block" or block.val[0] is None:
-            return False  # a path receiver: its pointer must not outlive the source's copy
-        if not self.scope or self.comp.checker.scope_for(block, self.scope) is None:
-            return False
-        source = m.args[0] if m.name in ("collect", "fold") else None
-        stype = self.static_type(source) if source else ttype
-        if stype is None or classes.source_element(stype) in (None, "Object"):
-            return False
-        if m.name in ("map", "collect") and (not classes.is_array(ttype) or classes.holds_bytes(ttype)):
-            return False  # the runtime checks each Byte it stores
-        if m.name == "find" and ttype != classes.source_element(stype):
-            return False
-        make, child = self.closure(block)
-        fn = child.fn
-        x = lvalue(target)
-        src = self.arg_expr(source) if source else f"nr_retain({x})"
-        self.emit(f"{{ Value blk = {make}; Env *env = blk.as.f.env; Value src = {src};")
-        if m.name == "map":
-            # the receiver is the source: change its elements where they are
-            self.emit(f"  nr_release(src); nr_arr_unique({target});")
-            self.emit(f"  for (long k = 0; k < {x}.as.a->len; k++) {fn}(&{x}.as.a->data[k], NULL, env);")
-            self.emit("  nr_release(blk); }")
-            return True
-        self.emit(f"  long n = nr_source_len(src, {c_string(m.name)});")
-        if classes.is_array(stype) and stype != "String":
-            self.emit("  for (long k = 0; k < n; k++) { Value el = src.as.a->data[k];")
-        elif classes.inherits(stype, "Range"):
-            self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
-            self.emit("  for (long k = 0; k < n; k++, x += step) { Value el = nr_int(x);")
-        else:  # a String: its bytes
-            self.emit("  for (long k = 0; k < n; k++) { Value el = nr_source_at(src, k);")
-        if m.name == "find":
-            self.emit(f"    Value answer = nr_bool(0); {fn}(&answer, &el, env);")
-            self.emit(f"    if (answer.as.i) {{ nr_assign({target}, el); break; }}")
-        elif m.name == "each":
-            self.emit(f"    Value e = nr_retain(el); {fn}(&e, NULL, env); nr_release(e);")
-        elif m.name == "fold":
-            self.emit(f"    {fn}({target}, &el, env);")
-        else:  # collect: a fresh item, filled in by the block, moved into the array
-            item = classes.element(ttype)
-            proto = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(
-                item, f"nr_new_instance(nrc_{item})")
-            self.emit(f"    Value item = {proto}; {fn}(&item, &el, env); nr_push_fast({target}, item);")
-        self.emit("  }")
-        self.emit("  nr_release(src); nr_release(blk); }")
-        return True
-
-    def gen_fast_send(self, target, m, ttype):
-        """Plain C for messages whose classes the checker proved. Returns False otherwise."""
-        if m.name in ("each", "map", "collect", "fold", "find") and self.gen_loop(target, m, ttype):
-            return True
-        x = lvalue(target)
-        if ttype == "Int" and m.name in ("+", "-", "*"):
-            f = self.fast(m.args[0])
-            if f and f[0] == "Int":
-                self.emit(f"{x}.as.i {m.name}= {f[1]}.as.i;")
-                return True
-        if ttype == "Float" and m.name in ("+", "-", "*", "/"):
-            f = self.fast(m.args[0])
-            if f and f[0] == "Float":
-                self.emit(f"{x}.as.d {m.name}= {f[1]}.as.d;")
-                return True
-        if m.name in OPS and ttype == "Bool":
-            fa, fb = (self.fast(a) for a in m.args)
-            if fa and fb and fa[0] == fb[0] and (m.name in ("==", "!=") or fa[0] in ("Int", "Float")):
-                x2 = MEMBER[fa[0]]
-                self.emit(f"{x} = nr_bool({fa[1]}.as.{x2} {m.name} {fb[1]}.as.{x2});")
-                return True
-        if m.name in RANGE_FIELDS and ttype and self.comp.checker.classes.inherits(ttype, "Range"):
-            f = self.fast(m.args[0])
-            if f and f[0] == "Int":
-                self.emit(f"nr_rec_unique({target}); {x}.as.r->f[{RANGE_FIELDS[m.name]}] = {f[1]};")
-                return True
-        if ttype in SCALARS and m.name == ":=":
-            f = self.fast(m.args[0])
-            if f and f[0] == ttype:
-                self.emit(f"{x} = {f[1]};")
-                return True
-        if self.scalar_array(ttype) and m.name == "push":
-            f = self.fast(m.args[0])
-            if f and f[0] == self.comp.checker.classes.element(ttype):
-                self.emit(f"nr_push_fast({target}, {f[1]});")
-                return True
-        if self.scalar_array(ttype) and m.name == "swap":
-            i, j = (self.fast(a) for a in m.args)
-            if i and j and i[0] == j[0] == "Int":
-                self.emit(f"nr_swap_fast({target}, {i[1]}.as.i, {j[1]}.as.i);")
-                return True
-        return False
-
-    def gen_body(self, a, depth=1):
-        """A body: statements of this scope, compiled in place."""
-        self.gen_stmts(a.val[1])
-
-    def gen_cond(self, a):
-        """A condition: a Bool, as a C int expression."""
-        f = self.fast(a)
-        if f and f[0] == "Bool":
-            return f"{f[1]}.as.i"
-        return f"nr_truth({self.arg_expr(a)})"
-
-    def gen_for(self, m):
-        """frame for name source [ ... ]: a C loop over a copy of the source. The block
-        runs on this frame, like a while loop's, so it can change any local."""
-        name, source, body = m.args
-        classes = self.comp.checker.classes
-        var = lvalue(self.ptr(name.val, m.line))
-        if source.kind == "name" and source.val in self.ranges:
-            r = f"r_{source.val}"
-            self.emit(f"{{ int64_t x = {r}_from, step = {r}_step; long n = nr_range_len(x, {r}_until, step);")
-            self.emit("  for (long k = 0; k < n; k++, x += step) {")
-            self.emit(f"    {var} = nr_int(x);" if self.stype(name.val) == "Int" else f"    nr_assign(&{var}, nr_int(x));")
-            self.gen_body(body, 2)
-            self.emit("  } }")
-            return
-        stype = self.static_type(source)
-        elem = classes.source_element(stype) if stype else None
-        self.emit(f"{{ Value src = {self.arg_expr(source)}; long n = nr_source_len(src, \"for\");")
-        step = ""
-        if stype and classes.is_array(stype) and stype != "String":
-            el = "src.as.a->data[k]"
-        elif stype and classes.inherits(stype, "Range"):  # count in C
-            self.emit("  int64_t x = src.as.r->f[0].as.i, step = src.as.r->f[2].as.i;")
-            el, step = "nr_int(x)", ", x += step"
-        else:
-            el = "nr_source_at(src, k)"
-        self.emit(f"  for (long k = 0; k < n; k++{step}) {{")
-        if elem in SCALARS and self.stype(name.val) == elem:
-            self.emit(f"    {var} = {el};")
-        else:
-            self.emit(f"    nr_assign(&{var}, {el});")
-        self.gen_body(body, 2)
-        self.emit("  }")
-        self.emit("  nr_release(src); }")
-
-    def gen_frame_msg(self, m):
-        if m.name == "send":
-            self.emit(f"{{ Value a0 = {self.arg_expr(m.args[0])}; Value a1 = {self.arg_expr(m.args[1])};"
-                      " nr_send_msg(&my_addr, a0, a1); nr_release(a0); nr_release(a1); }")
-        elif m.name == "receive":
-            self.emit(f"nr_receive(&my_addr, {self.ptr(m.args[0].val, m.line)});")
-        elif m.name == "for":
-            self.gen_for(m)
-        elif m.name == "stop":
-            self.emit("break; /* stop */")
-        elif m.name in ("if", "unless"):
-            neg = "!" if m.name == "unless" else ""
-            self.emit(f"if ({neg}({self.gen_cond(m.args[0])})) {{")
-            self.gen_body(m.args[1], 2)
-            self.emit("}")
-        elif m.name == "ifElse":
-            self.emit(f"if ({self.gen_cond(m.args[0])}) {{")
-            self.gen_body(m.args[1], 2)
-            self.emit("} else {")
-            self.gen_body(m.args[2], 2)
-            self.emit("}")
-        else:  # loop
-            self.emit("for (;;) {")
-            self.gen_body(m.args[0], 2)
-            self.emit("}")
-
-    # -- the function
-
-    def generate(self):
-        self.gen_stmts(self.body)
-        self.emit("goto nr_exit;")
-
-        if self.top:
-            out = [f"static void {self.fn}(void) {{"]
-        else:
-            out = [f"static void {self.fn}(Value *recv, Value *args, Env *env) {{",
-                   "    (void)args; (void)env;"]
-        out.append("    int64_t my_addr = -1; /* this frame's mailbox, created on first send or receive */")
-        owned = []
-        for k, p in enumerate(self.params):
-            out.append(f"    Value v_{p} = nr_retain(args[{k}]);")
-            owned.append(p)
-        for k, c in enumerate(self.captures):
-            out.append(f"    Value v_{c} = nr_retain(env->v[{k}]);")
-            owned.append(c)
-        if self.top:
-            out.append("    Value v_console = nr_address(NR_CONSOLE_ADDR);")
-            out.append("    Value v_network = nr_address(NR_NETWORK_ADDR);")
-            out.append("    Value v_files = nr_address(NR_FILES_ADDR);")
-            out.append("    (void)v_console; (void)v_network; (void)v_files;")
-            owned += list(WELL_KNOWN)
-        for name in self.locals:
-            if name in self.ranges:
-                out.append(f"    int64_t r_{name}_from = 0, r_{name}_until = 0, r_{name}_step = 1;")
-                continue
-            init = {"Int": "nr_int(0)", "Float": "nr_float(0.0)", "Bool": "nr_bool(0)"}.get(self.stype(name), "nr_nil()")
-            out.append(f"    Value v_{name} = {init}; (void)v_{name};")
-            owned.append(name)
-        if self.is_main:
-            for k in range(self.comp.entry):  # the modules, dependencies first
-                out.append(f"    nr_module{k}();")
-        if self.scope and not self.top:
-            # This frame was compiled for the classes the checker proved; make sure it gets them.
-            for p in ([self.receiver] if self.receiver else []) + self.params + self.captures:
-                t = self.stype(p)
-                if t:
-                    out.append(f"    nr_guard({'(*recv)' if p == self.receiver else 'v_' + p}, nrc_{t}, {c_string(p)});")
-        slots = [f"{{{self.comp.intern(n)}, &v_{n}}}" for n in owned]
-        if self.receiver:
-            slots.insert(0, f"{{{self.comp.intern(self.receiver)}, recv}}")
-        if any("slots" in line for line in self.lines):
-            out.append(f"    NrSlot slots[] = {{{', '.join(slots) or '{-1, NULL}'}}}; int nslots = {len(slots)};")
-        # Otherwise no variable has its address taken, so the C compiler can keep them in registers.
-        out.extend(self.lines)
-        out.append("nr_exit: ;")
-        if self.is_main:
-            out.append("    nr_finish();")
-        elif self.top:
-            for k, name in enumerate(self.locals):
-                out.append(f"    nr_assign(&nr_exports{self.module}[{k}], v_{name});")
-        out.append("    nr_frame_exit(my_addr);")
-        for name in owned:
-            if self.stype(name) not in SCALARS:  # a proven number or Bool holds nothing to free
-                out.append(f"    nr_release(v_{name});")
-        out.append("}")
-        self.comp.functions.append((self.fn, self.top, out))
-
-
 class Module:
     """One file: its statements, and what other files can import from it."""
     def __init__(self, index, label, stmts, classes, values):
@@ -1303,33 +596,8 @@ class Module:
 
 
 class Compiler:
-    def __init__(self):
-        self.counter = 0
-        # The runtime expects these first, as NR_ID_*: length, then the fields of Range, Listen and FileWrite.
-        self.names = ["length", "from", "until", "step", "port", "listener", "path", "text"]
-        self.globals = []
-        self.literals = {}  # text -> the name of its static Str
-        self.functions = []
+    """Loads the program and its modules, checks it, and hands it to the back end."""
 
-    def literal(self, text):
-        """The static Str holding a string literal, one per distinct text."""
-        if text not in self.literals:
-            name = f"nr_lit{len(self.literals)}"
-            n = len(text.encode("utf-8"))
-            self.globals.append(f"static Str {name} = {{1, {n}, {n}, (char *){c_string(text)}}};")
-            self.literals[text] = name
-        return self.literals[text]
-
-    def new_name(self, prefix):
-        self.counter += 1
-        return f"{prefix}{self.counter}"
-
-    def intern(self, name):
-        if name not in self.names:
-            self.names.append(name)
-        return self.names.index(name)
-
-    # -- modules
 
     def find(self, ipath, here, line):
         """Where an import's file is. "./x" and "../x" are relative to the importing
@@ -1406,7 +674,7 @@ class Compiler:
         self.modules.append(module)
         return module
 
-    def compile(self, src, runtime, prelude="", path=None, lib_dirs=(), typed=False):
+    def compile(self, src, runtime, prelude="", path=None, lib_dirs=()):
         self.base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
         # Where imports are looked for after the importing file's own directory.
         env = [d for d in os.environ.get("NORETURN_PATH", "").split(os.pathsep) if d]
@@ -1414,61 +682,19 @@ class Compiler:
         self.modules = []   # in the order they run: the prelude, dependencies, the main file last
         self.by_path = {}
         self.display = {}   # program-wide class name -> the name it was written with
-        self.exports = {}   # module index -> its top-level locals, as nr_exports<index>
         self.classes = list(BUILTIN_CLASSES)
         self.arity = dict(BUILTINS)
         self.param_names = set()
-        self.entry = None
-        self.created = set(BUILTIN_CLASSES)  # classes whose creation has been generated
-        self.pending = {}  # class -> [(method name id, closure)] to register when it is created
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False)
         self.load(path or "main.noreturn", [], None, src)
-        self.entry = len(self.modules) - 1
         import noreturn_types
+        import noreturn_emit
         self.checker = noreturn_types.check(self.modules)
-        if typed:
-            import noreturn_typed
-            return noreturn_typed.generate(self, runtime)
-        # A static closure for each version of each method, named before any code is
-        # generated, so a call can name the version it runs.
-        self.method_globals = {}
-        defined = {}
-        for module in self.modules:
-            for s in module.stmts:
-                for msg in s.msgs if s.target[0] == "class" else []:
-                    if msg.name == "define":
-                        key = (s.target[1], msg.args[0].val)
-                        defined[key] = defined.get(key, 0) + 1
-                        for cls, _ in self.checker.method_instances.get(id(msg.args[1]), []):
-                            name = self.new_name("nr_method")
-                            self.method_globals[(id(msg.args[1]), cls)] = name
-                            self.globals.append(f"static Value {name};")
-        self.redefined = {name for (_, name), count in defined.items() if count > 1}
-        # Classes whose format block the program replaced: append dispatches for them.
-        ours = {id(m.args[0]) for s in self.modules[0].stmts for m in s.msgs if m.name == "format"}
-        self.custom_formats = {c for c, block in self.checker.classes.formats if id(block) not in ours}
-        for k, module in enumerate(self.modules):
-            Frame(self, None, module.stmts, None, self.checker.scopes[k], module=k).generate()
-        out = ["/* Generated by noreturnc. Requires GCC or Clang. */", runtime, ""]
-        for name in self.classes:
-            if name not in BUILTIN_CLASSES:
-                out.append(f"static NrClass *nrc_{name};")
-        names = ", ".join(c_string(n) for n in self.names) or '""'
-        out.append(f"static const char *const nr_name_list[] = {{{names}}};")
-        out.extend(self.globals)
-        for fn, top, _ in self.functions:
-            if not top:
-                out.append(f"static void {fn}(Value *recv, Value *args, Env *env);")
-        out.append("")
-        for _, _, lines in self.functions:
-            out.extend(lines)
-            out.append("")
-        out.append("int main(void) { nr_names = nr_name_list; nr_start(); nr_main(); return 0; }")
-        return "\n".join(out) + "\n"
+        return noreturn_emit.generate(self, runtime)
 
 
 def main(argv):
-    args, lib_dirs, out_path, run, typed = [], [], None, False, False
+    args, lib_dirs, out_path, run = [], [], None, False
     rest = iter(argv[1:])
     for a in rest:
         if a == "-o":
@@ -1479,19 +705,16 @@ def main(argv):
             lib_dirs.append(a[2:])
         elif a == "--run":
             run = True
-        elif a == "--typed":
-            typed = True
         else:
             args.append(a)
     if len(args) != 1 or "" in lib_dirs:
-        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run] [--typed]",
+        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run]",
               file=sys.stderr)
         return 2
     src_path = args[0]
     out_path = out_path or os.path.splitext(src_path)[0] + ".c"
     here = os.path.dirname(os.path.abspath(__file__))
-    # The typed back end has a runtime of its own.
-    with open(os.path.join(here, "noreturn_typed_runtime.c" if typed else "noreturn_runtime.c")) as f:
+    with open(os.path.join(here, "noreturn_runtime.c")) as f:
         runtime = f.read()
     # Actors are coroutines: minicoro is inlined ahead of the runtime, like the runtime itself.
     with open(os.path.join(here, "minicoro.h")) as f:
@@ -1503,7 +726,7 @@ def main(argv):
         src = f.read()
     comp = Compiler()
     try:
-        c = comp.compile(src, runtime, prelude, src_path, lib_dirs, typed)
+        c = comp.compile(src, runtime, prelude, src_path, lib_dirs)
     except CompileError as e:
         where = (os.path.normpath(os.path.join(os.path.dirname(src_path), e.file))
                  if e.file and e.file != "prelude.noreturn" else (e.file or src_path))

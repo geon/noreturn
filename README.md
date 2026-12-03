@@ -99,7 +99,9 @@ joiner := message            # an error at run time if message isn't an Address
 members push joiner
 ``` `isPoint is v Point` tests a value's exact class.
 
-Where the classes are proven, the compiler emits plain C: Int, Float and Bool arithmetic and comparisons, direct access to typed arrays, and ordinary C loops for `loop` and `for`.
+A message sent to an Object is dispatched on its class at run time. If that class doesn't take the message, the program stops: `String does not understand '+'`.
+
+Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `loop` and `for` are C loops, and a method is one C function per class it is used on.
 
 ## Numbers
 
@@ -194,7 +196,7 @@ Line format [ text l |
 ]
 ```
 
-Copies of the class use it too, unless they have their own.
+Copies of the class use it too, unless they have their own. Which format writes a class is decided when compiling: its last `format` in the program, so an `append` written before the `format` statement uses it too.
 
 Every built-in class gets its format block from `prelude.noreturn`, which is compiled ahead of every program. They are ordinary blocks, written with primitive messages that write without dispatching: `appendDecimal` (an Int), `appendFloat`, `appendString` (a String), `appendAddress` and `appendFields` (a record as `{x: 3, y: 4}`). `Record`'s block uses `appendFields`, so that is how a record class without its own format is written. `Array`'s block is a plain loop.
 
@@ -332,4 +334,4 @@ python3 noreturnc.py program.noreturn -I my-libraries --run
 benchmarks/run.py
 ```
 
-`benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), and Headers, a String benchmark shaped like reading HTTP headers, each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times.
+`benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), and Headers, a String benchmark shaped like reading HTTP headers, each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times. Against C, on one machine: Permute 1.0x, NBody 1.2x, Bounce and Towers 1.5x, Queens 1.9x, Sieve 2.1x, Headers 3.3x.

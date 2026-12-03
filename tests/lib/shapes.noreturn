@@ -1,4 +1,4 @@
-# shapes.noreturn: the module tests/typed/modules.noreturn imports.
+# shapes.noreturn: the module tests/modules.noreturn imports.
 
 let Ints Array of Int
 let Box Record

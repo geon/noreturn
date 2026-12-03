@@ -2,13 +2,11 @@
 """Runs each benchmark in noreturn and as its C baseline, and compares them.
 
 Usage:
-    benchmarks/run.py [name ...] [--runs N] [--typed]
+    benchmarks/run.py [name ...] [--runs N]
 
 A benchmark is examples/<name>.noreturn, with a C baseline of the same
 structure in benchmarks/<name>.c. Both print one line, which must match.
 Each program runs N times (default 5); the table shows the fastest run.
---typed adds a column for the typed back end (noreturnc.py --typed), for the
-benchmarks it compiles so far.
 """
 import os
 import subprocess
@@ -29,19 +27,11 @@ def build_c(out_dir, name):
     return c_exe
 
 
-def build_nr(out_dir, name, typed=False):
-    """The noreturn program, by the old back end or the typed one; None if the
-    typed one does not compile it yet."""
-    suffix = "_typed" if typed else "_nr"
-    nr_c = os.path.join(out_dir, f"{name}{suffix}.c")
-    nr_exe = os.path.join(out_dir, f"{name}{suffix}")
-    result = subprocess.run([sys.executable, os.path.join(ROOT, "noreturnc.py"),
-                             os.path.join(ROOT, "examples", f"{name}.noreturn"), "-o", nr_c]
-                            + (["--typed"] if typed else []),
-                            capture_output=typed, text=True)
-    if typed and result.returncode:
-        return None
-    result.check_returncode()
+def build_nr(out_dir, name):
+    nr_c = os.path.join(out_dir, f"{name}_nr.c")
+    nr_exe = os.path.join(out_dir, f"{name}_nr")
+    subprocess.run([sys.executable, os.path.join(ROOT, "noreturnc.py"),
+                    os.path.join(ROOT, "examples", f"{name}.noreturn"), "-o", nr_c], check=True)
     subprocess.run(["cc", *CFLAGS, "-o", nr_exe, nr_c, "-lm"], check=True)
     return nr_exe
 
@@ -63,13 +53,8 @@ def main(argv):
         k = argv.index("--runs")
         runs = int(argv[k + 1])
         del argv[k:k + 2]
-    typed = "--typed" in argv
-    if typed:
-        argv.remove("--typed")
     names = argv[1:] or BENCHMARKS
     header = f"{'benchmark':<10} {'C ms':>8} {'noreturn ms':>12} {'ratio':>7}"
-    if typed:
-        header += f" {'typed ms':>9} {'ratio':>7}"
     print(header)
     ok = True
     with tempfile.TemporaryDirectory() as out_dir:
@@ -81,16 +66,6 @@ def main(argv):
             if c_out != nr_out:
                 ok = False
                 notes.append(f"MISMATCH: C says {c_out!r}, noreturn says {nr_out!r}")
-            if typed:
-                typed_exe = build_nr(out_dir, name, typed=True)
-                if typed_exe is None:
-                    row += f" {'-':>9} {'':>7}"
-                else:
-                    t_time, t_out = fastest(typed_exe, runs)
-                    row += f" {t_time * 1000:>9.1f} {t_time / c_time:>6.1f}x"
-                    if c_out != t_out:
-                        ok = False
-                        notes.append(f"MISMATCH: C says {c_out!r}, typed says {t_out!r}")
             print(row + "".join("  " + n for n in notes))
     return 0 if ok else 1
 

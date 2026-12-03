@@ -1,9 +1,8 @@
 # formats.noreturn: append by each class's format, decided when compiling. A
 # record of an array of records (the prelude's Record and Array formats), a
 # format using a top-level value (copied when the format statement runs), and
-# the program's own format for Int. The typed back end uses a class's last
-# format everywhere, the old one the format set when append runs: so the Int
-# format comes before any append, where both agree.
+# the program's own format for Int. A class's last format is used everywhere,
+# by appends before it too.
 
 Int format [ text n | text appendString "#" appendDecimal n ]
 

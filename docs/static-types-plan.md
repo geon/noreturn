@@ -139,6 +139,7 @@ Each stage ends with every example and test passing and the benchmarks run.
 5. **Actors and I/O.** Coroutines, mailboxes, the network and files on the new
    back end. Actors, tasks, mailboxes, Chat and HTTP move.
 6. **Remove the old back end** and the parts of the runtime only it used.
+   (Done.)
 
 ## Open questions
 
@@ -162,54 +163,36 @@ Each stage ends with every example and test passing and the benchmarks run.
 
 ## Where things stand (2026-12-03)
 
-- Stages 1, 2 and 3 are done: all six benchmarks, modules and blocks with
-  parameters run on the typed back end. Every test in `run_tests.sh` passes: the 18
-  examples with expected output, the six benchmarks again typed, Chat and HTTP.
-  The Chat test
-  needs port 8080 free; the HTTP tests use 8081 and 8082. When a port is taken
-  by a server the user is running, the tests refuse to start rather than talk
-  to it: run them against a copy on another port instead.
-- Benchmarks (`benchmarks/run.py --typed`), against C, old back end then typed
-  (the machine is noisy: a few tenths either way): Sieve 3.5x then 1.7x,
-  Permute 3.7x then 1.1x, Queens 3.0x then 1.9x, Towers 7.5x then 1.5x, Bounce
-  4.2x then 1.3x, NBody 2.9x then 1.1x.
+- All six stages are done. The old back end (the tagged `Value` runtime and
+  `noreturnc.py`'s code generator) is gone. `noreturnc.py` now holds the
+  lexer, parser and module loading; `noreturn_types.py` checks;
+  `noreturn_emit.py` generates C; `noreturn_runtime.c` is the runtime.
+  `--typed` is gone, and `tests/typed/` is now `tests/`.
+- Every test in `run_tests.sh` passes: the 19 examples with expected output,
+  the ten tests in `tests/` (each may end with a run-time error, compared
+  too), Chat and HTTP. The Chat test needs port 8080 free; the HTTP tests
+  use 8081 and 8082. When a port is taken by a server the user is running,
+  the tests refuse to start rather than talk to it: run them against a copy
+  on another port instead.
+- Benchmarks (`benchmarks/run.py`), against C (the machine is noisy: a few
+  tenths either way): Sieve 2.1x, Permute 1.0x, Queens 1.9x, Towers 1.6x,
+  Bounce 1.5x, NBody 1.2x, Headers 3.3x. The old back end ran them at 3x to
+  8x, and Headers at 19x.
+- Decided when the old back end went, keeping what the typed one did:
+  `append` uses a class's last `format` in the program, decided when
+  compiling, so an append written before a `format` statement uses it too;
+  and a built-in message an Object's class doesn't take stops the program
+  with "String does not understand '+'".
 - A Float prints as the shortest text that reads back as it, so 100.0 prints
-  `1e+02`. Both back ends do this; the typed one copies the old on purpose.
-  Worth deciding in stage 4, when formats move.
-- Stage 4 is done: formats, String as `Array of Byte`, the String operations
-  as prelude methods, and Object. Stage 5 is done: actors, files and the
-  network. Every example runs on the typed back end, and `run_tests.sh` runs
-  each on both: the seven benchmarks, `floats`, `math`, `pipelines`,
-  `format`, `generics`, `quicksort`, `actors`, `tasks`, `mailboxes`,
-  `records`, `modules` and `files` against their `.expected`; `chat`,
-  `http` and `http_test` through their Python tests, which take the server
-  to run as arguments. The servers were also checked with ASan and UBSan,
-  and with `leaks` on a running server after traffic: clean.
-- `tests/typed/` holds the typed back end's own tests: copy on write, records,
-  nested arrays, Floats, modules, blocks, formats, Strings, the String
-  methods (`text`, whose expected output came from the old built-ins) and
-  Objects with equality. `run_tests.sh` runs each on both
-  back ends against one `.expected`. Add one there for any case no example
-  reaches; drop it once an example covers the same ground.
-- The typed back end decides `append` when compiling: a class's last
-  `format`. The old one uses the format set when `append` runs, so a program
-  that appends before replacing a format prints differently on the two. No
-  example does; decide whether the language says so when the old back end goes.
-- `headers` (examples, benchmarks) is a String benchmark of our own, shaped
-  like `std/http`'s header reading: C 61 ms, old back end 19x, typed 3.3x.
-  Most of the typed time is malloc and free, and `slice` growing its result a
-  byte at a time: a bulk copy, or reserving room first, would cut it. A run
-  at 1.3x turned out to be a literal bug (each `NR_LIT` expansion is a buffer
-  of its own, so holding a literal argument around a message freed one still
-  in use); a literal argument is now taken into a temporary once.
-- A built-in message an Object's class doesn't take fails differently on the
-  two: "String does not understand '+'" on the typed back end, the built-in's
-  own check ("+: receiver must be Int, got String") on the old one.
-- Next: stage 6, removing the old back end and the parts of the runtime only
-  it used. Before it goes, settle what the two differences above become in
-  the language (append's format chosen when compiling; the message for a
-  built-in an Object's class doesn't take), since after it there is nothing
-  to compare against.
+  `1e+02`. Still open.
+- A method defined twice for one class is a compile error: a call runs the
+  one version for its class. The old back end let the later define win.
+- Headers: most of its time is malloc and free, and `slice` growing its
+  result a byte at a time. The user chose not to add a bulk copy for now.
+- Not supported yet, as compile errors ("not supported yet: ..."): whatever
+  no example or test reached; `noreturn_emit.py`'s `not_yet` calls list them.
+- Next: nothing staged. Candidates: the open questions above, the Float
+  printing, and what the `not_yet` errors leave out.
 
 ## Stage 4
 

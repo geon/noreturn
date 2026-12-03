@@ -177,10 +177,10 @@ Each stage ends with every example and test passing and the benchmarks run.
   `1e+02`. Both back ends do this; the typed one copies the old on purpose.
   Worth deciding in stage 4, when formats move.
 - Stage 4 is done: formats, String as `Array of Byte`, the String operations
-  as prelude methods, and Object. Twelve examples run on the typed back end: the six benchmarks,
-  `floats`, `math`, `pipelines`, `format`, `generics` and `quicksort`. The
-  rest need actors and addresses, stage 5: `records` and `modules` too, which
-  otherwise compile.
+  as prelude methods, and Object. Stage 5's first slice is done: actors. Eighteen examples run on the typed back end: the seven benchmarks,
+  `floats`, `math`, `pipelines`, `format`, `generics`, `quicksort`, `actors`,
+  `tasks`, `mailboxes`, `records` and `modules`. Left: `files`, `http`,
+  `http_test` and `chat`, which need files and the network.
 - `tests/typed/` holds the typed back end's own tests: copy on write, records,
   nested arrays, Floats, modules, blocks, formats, Strings, the String
   methods (`text`, whose expected output came from the old built-ins) and
@@ -201,7 +201,7 @@ Each stage ends with every example and test passing and the benchmarks run.
 - A built-in message an Object's class doesn't take fails differently on the
   two: "String does not understand '+'" on the typed back end, the built-in's
   own check ("+: receiver must be Int, got String") on the old one.
-- Next: stage 5, actors and I/O; see "Stages".
+- Next: stage 5's second slice, files; then the network. See "Stage 5".
 
 ## Stage 4
 
@@ -254,6 +254,31 @@ Slices, in order:
    Also here, since `records` needed it: `==` and `!=` on records, arrays,
    Strings and Objects, by generated `nr_eq_<class>` functions, comparing what
    they hold, as the old runtime does.
+
+## Stage 5
+
+Slices, in order:
+
+1. **Actors** (done). The typed runtime takes the old one's mailboxes
+   (slots with generations, so a freed frame's old addresses reach nothing),
+   its run queue and its coroutines (minicoro, inlined, with a guard page per
+   stack), with messages as boxes. An Address is an `int64_t`; `console` is
+   the constant 0, and slots 1 and 2 are kept for the network and files, as
+   before. A frame that sends or receives gets `my_addr`, made on first use
+   and freed when the frame ends; `nr_main` runs the scheduler until nothing
+   can happen. `send` boxes its message (to `console` by name it is written
+   at once, by its class's format); `receive` unboxes into its variable.
+   `actor` puts a copy of the state and of the values the handler uses in an
+   environment on the heap, and the actor's task calls a generated function
+   with it once per message. Built-ins unbox an Object argument where they
+   take a class, with the old runtime's messages ("+: argument must be Int,
+   got String"). Reading a path through an Object (`p.x` of a message) is a
+   read function, like a dispatch, returning the value boxed: released after
+   the statement, or for a condition before its body runs.
+2. **Files**: `files` and `FileWrite`, answered at once to the sending frame.
+   `files`, and `http`'s use of it.
+3. **The network**: `Listen`, connections, `poll` in the scheduler. `chat`,
+   `http` and `http_test`; then the old back end can go.
 
 ## Stage 3, first slice: Sieve
 

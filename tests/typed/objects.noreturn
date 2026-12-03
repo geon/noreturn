@@ -2,8 +2,9 @@
 # boxed into an array; `is` testing the exact class; unboxing with :=;
 # messages and paths sent through a box, to built-in messages and methods;
 # copy on write of a shared box; append of Objects, nil included; a method
-# with an Object parameter; == on records, arrays, Strings and Objects. Ends
-# with an unboxing of the wrong class.
+# with an Object parameter; == on records, arrays, Strings and Objects; paths
+# read through a box, in a condition too. Ends with an unboxing of the wrong
+# class.
 
 let Point Record field x Int field y Int
 let Point3 Point field z Int
@@ -96,5 +97,20 @@ line append " " append eq
 eq == things.3 nil
 line append " " append eq
 send console line
+
+let k 1
+let px things.2.x
+let len things.1.length
+let second things.4.k
+let read String
+read append px append " " append len append " " append second
+let loops 0
+loop [
+    let big Bool > things.4.k 7
+    loops + 1
+    if big [ stop ]
+]
+read append " " append loops
+send console read
 
 back := things.0

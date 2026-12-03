@@ -5,11 +5,14 @@
  * NR_ARRAY; error messages match the old runtime's, so a program fails the same
  * way on both back ends. */
 #include <math.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 /* Every helper: a program that never calls one is no warning. */
 #define NR_FN static __attribute__((unused))
@@ -241,7 +244,305 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
     nr_Object_assign(p, v);
 }
 
-/* send console text, until stage 5. */
+/* ---- mailboxes ----
+ * Every address names a mailbox. An actor's mailbox has a handler that runs
+ * once per message, on the actor's state; a frame gets a mailbox when it first
+ * sends or receives, and loses it when it ends. Messages are Objects.
+ *
+ * Every actor is a task: a coroutine with its own stack. A task that receives
+ * on an empty mailbox yields to the scheduler and is woken when a message
+ * arrives. The main program runs on the process stack, and the scheduler runs
+ * there too: while main waits, or after it ends.
+ *
+ * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
+ * A freed mailbox's slot is reused with the next generation, so older
+ * addresses of it reach nothing. -1 is nowhere; the console is 0, the
+ * network 1 and files 2. */
+
+static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
+
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_FILES } NrKind;
+/* An actor's handler: its compiled block, called with the environment that
+ * holds the actor's state and the values the block uses. */
+typedef void (*NrHandler)(void *env, NrBox *message, int64_t sender);
+
+typedef struct NrTask {
+    mco_coro *co;
+    int64_t addr;
+    int queued;
+    struct NrTask *next;  /* run queue */
+} NrTask;
+
+typedef struct NrMsg { NrBox *body; int64_t sender; struct NrMsg *next; } NrMsg;
+typedef struct {
+    NrMsg *head, *tail;
+    NrKind kind;
+    int64_t gen;     /* bumped when the mailbox is freed */
+    NrTask *waiter;  /* the task blocked until this mailbox gets a message */
+    void *env;
+    NrHandler run;
+} NrMailbox;
+
+#define NR_SLOT(addr) ((addr) & 0xffffffffLL)
+#define NR_GEN(addr) ((addr) >> 32)
+#define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
+#define NR_CONSOLE_ADDR 0LL
+
+static NrMailbox *nr_mailboxes;
+static int64_t nr_nmailboxes, nr_capmailboxes;
+static int64_t *nr_free_slots, nr_nfree, nr_capfree;
+static NrTask *nr_runq_head, *nr_runq_tail;
+static NrTask *nr_current; /* the running task; NULL on the main program's stack */
+
+/* The mailbox an address names, or NULL if it is nowhere or was freed. */
+static NrMailbox *nr_mailbox(int64_t addr) {
+    if (addr < 0 || NR_SLOT(addr) >= nr_nmailboxes) return NULL;
+    NrMailbox *b = &nr_mailboxes[NR_SLOT(addr)];
+    return b->gen == NR_GEN(addr) ? b : NULL;
+}
+#define NR_MAILBOX(addr) (&nr_mailboxes[NR_SLOT(addr)])
+
+static int64_t nr_new_address(void) {
+    int64_t slot;
+    if (nr_nfree) {
+        slot = nr_free_slots[--nr_nfree];
+    } else {
+        if (nr_nmailboxes == nr_capmailboxes) {
+            nr_capmailboxes = nr_capmailboxes ? nr_capmailboxes * 2 : 16;
+            nr_mailboxes = realloc(nr_mailboxes, sizeof(NrMailbox) * (size_t)nr_capmailboxes);
+            if (!nr_mailboxes) nr_fail("out of memory");
+        }
+        slot = nr_nmailboxes++;
+        nr_mailboxes[slot].gen = 0;
+    }
+    NrMailbox *b = &nr_mailboxes[slot];
+    int64_t gen = b->gen;
+    memset(b, 0, sizeof *b);
+    b->gen = gen;
+    return gen << 32 | slot;
+}
+
+static void nr_runq_push(NrTask *t) {
+    if (t->queued) return;
+    t->queued = 1;
+    t->next = NULL;
+    if (nr_runq_tail) nr_runq_tail->next = t; else nr_runq_head = t;
+    nr_runq_tail = t;
+}
+
+static NrTask *nr_runq_pop(void) {
+    NrTask *t = nr_runq_head;
+    if (t) {
+        nr_runq_head = t->next;
+        if (!nr_runq_head) nr_runq_tail = NULL;
+        t->queued = 0;
+    }
+    return t;
+}
+
+/* Suspend the running task until mailbox addr gets a message. */
+static void nr_block_on(int64_t addr) {
+    NR_MAILBOX(addr)->waiter = nr_current;
+    if (mco_yield(nr_current->co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+}
+
+static void nr_enqueue(int64_t to, NrBox *body, int64_t sender) {
+    NrMailbox *b = nr_mailbox(to);
+    if (!b) return;
+    NrMsg *m = nr_alloc(sizeof *m);
+    nr_Object_retain(body);
+    m->body = body; m->sender = sender; m->next = NULL;
+    if (b->tail) b->tail->next = m; else b->head = m;
+    b->tail = m;
+    if (b->waiter) { NrTask *t = b->waiter; b->waiter = NULL; nr_runq_push(t); }
+}
+
+static NrMsg *nr_dequeue(int64_t addr) {
+    NrMailbox *b = NR_MAILBOX(addr);
+    NrMsg *m = b->head;
+    if (m) { b->head = m->next; if (!b->head) b->tail = NULL; }
+    return m;
+}
+
+static void nr_drop(NrMsg *m) { nr_Object_release(m->body); free(m); }
+
+/* Free a mailbox: drop its messages and let its slot be reused. */
+static void nr_kill(int64_t addr) {
+    NrMsg *m;
+    while ((m = nr_dequeue(addr))) nr_drop(m);
+    NrMailbox *b = NR_MAILBOX(addr);
+    b->gen = (b->gen + 1) & NR_GEN_MASK;
+    if (nr_nfree == nr_capfree) {
+        nr_capfree = nr_capfree ? nr_capfree * 2 : 16;
+        nr_free_slots = realloc(nr_free_slots, sizeof(int64_t) * (size_t)nr_capfree);
+        if (!nr_free_slots) nr_fail("out of memory");
+    }
+    nr_free_slots[nr_nfree++] = NR_SLOT(addr);
+}
+
+/* A frame's own address, made on first use; freed when the frame ends. */
+NR_FN int64_t nr_frame_address(int64_t *addr) {
+    if (*addr < 0) *addr = nr_new_address();
+    return *addr;
+}
+NR_FN void nr_frame_exit(int64_t addr) {
+    if (addr >= 0) nr_kill(addr);
+}
+
+/* Any value, as append writes it, on a line of its own. */
+static void nr_console_print_Object(NrBox *b) {
+    NrString *t = NULL;
+    nr_append_Object(&t, b);
+    nr_str_append(&t, "\n", 1);
+    fwrite(t->data, 1, (size_t)t->len, stdout);
+    fflush(stdout);
+    NrString_release(t);
+}
+
+/* send to message: the message is boxed, and borrowed here. */
+NR_FN void nr_send(int64_t *self_addr, int64_t to, NrBox *body) {
+    if (to < 0) nr_fail("send: this address is nowhere; bind it with actor first");
+    NrMailbox *b = nr_mailbox(to);
+    if (!b) return; /* a finished frame */
+    if (b->kind == NR_CONSOLE) nr_console_print_Object(body);
+    else nr_enqueue(to, body, nr_frame_address(self_addr));
+}
+
+/* Each actor's stack, the size of the main thread's: only reserved, its pages
+ * get memory once the actor's frames reach them. Below minicoro's bookkeeping
+ * at its low end, a no-access guard page makes an overflow fault at once. */
+#define NR_ACTOR_STACK (8 * 1024 * 1024)
+
+static size_t nr_page_size(void) {
+    static size_t page;
+    if (!page) page = (size_t)sysconf(_SC_PAGESIZE);
+    return page;
+}
+
+static void *nr_stack_alloc(size_t size, void *data) {
+    (void)data;
+    size_t page = nr_page_size();
+    char *p = mmap(NULL, size + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    if (mprotect(p, page, PROT_NONE) != 0) { munmap(p, size + page); return NULL; }
+    return p + page;
+}
+
+static void nr_stack_free(void *ptr, size_t size, void *data) {
+    (void)data;
+    size_t page = nr_page_size();
+    munmap((char *)ptr - page, size + page);
+}
+
+/* An actor's task: run the handler once per message, forever. */
+static void nr_actor_main(mco_coro *co) {
+    NrTask *t = mco_get_user_data(co);
+    for (;;) {
+        NrMsg *m = nr_dequeue(t->addr);
+        if (!m) { nr_block_on(t->addr); continue; }
+        NrMailbox *b = NR_MAILBOX(t->addr);
+        b->run(b->env, m->body, m->sender);  /* b may move while it runs: not used after */
+        nr_drop(m);
+        /* One message per turn, so a busy actor can't starve the others. */
+        if (NR_MAILBOX(t->addr)->head) {
+            nr_runq_push(t);
+            if (mco_yield(co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+        }
+    }
+}
+
+/* address actor state [ state message sender | ... ]: the receiver becomes a
+ * new address, bound to a new actor, which starts on its first message. env
+ * holds the state and the values the handler uses, and is the actor's. */
+NR_FN void nr_actor(int64_t *self, void *env, NrHandler run) {
+    *self = nr_new_address();
+    NrMailbox *b = NR_MAILBOX(*self);
+    b->kind = NR_ACTOR;
+    b->env = env;
+    b->run = run;
+    NrTask *t = nr_alloc(sizeof *t);
+    memset(t, 0, sizeof *t);
+    t->addr = *self;
+    mco_desc desc = mco_desc_init(nr_actor_main, NR_ACTOR_STACK);
+    desc.alloc_cb = nr_stack_alloc;
+    desc.dealloc_cb = nr_stack_free;
+    desc.user_data = t;
+    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("actor: cannot create its task");
+    b->waiter = t;
+}
+
+/* Run one ready task until it blocks or yields. 0 if none is ready. */
+static int nr_step(void) {
+    NrTask *t = nr_runq_pop();
+    if (!t) return 0;
+    nr_current = t;
+    if (mco_resume(t->co) != MCO_SUCCESS) nr_fail("internal: cannot resume a task");
+    nr_current = NULL;
+    return 1;
+}
+
+/* receive name: wait until a message for this frame arrives. Returns it, owned. */
+NR_FN NrBox *nr_receive(int64_t *self_addr) {
+    int64_t me = nr_frame_address(self_addr);
+    NrMsg *m;
+    if (nr_current) {
+        while (!(m = nr_dequeue(me))) nr_block_on(me);
+    } else {  /* the main program: run the scheduler here until the message comes */
+        while (!(m = nr_dequeue(me)))
+            if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
+    }
+    NrBox *body = m->body;
+    free(m);
+    return body;
+}
+
+/* A fault in the running actor's guard page is a stack overflow: say so.
+ * Runs on its own stack, since the faulting one is full. */
+static void nr_on_fault(int sig, siginfo_t *info, void *uc) {
+    (void)uc;
+    char *addr = info->si_addr, *co = nr_current ? (char *)nr_current->co : NULL;
+    if (co && addr < co && addr >= co - nr_page_size()) {
+        static const char msg[] = "noreturn runtime error: stack overflow in an actor\n";
+        fflush(stdout);
+        ssize_t w = write(2, msg, sizeof msg - 1);
+        (void)w;
+        _exit(1);
+    }
+    signal(sig, SIG_DFL);
+}
+
+static void nr_start(void) {
+    static char altstack[64 * 1024];
+    stack_t ss = {.ss_sp = altstack, .ss_size = sizeof altstack};
+    sigaltstack(&ss, NULL);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = nr_on_fault;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    NrKind kinds[] = {NR_CONSOLE, NR_NETWORK, NR_FILES};
+    for (int k = 0; k < 3; k++) {
+        int64_t addr = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
+        NR_MAILBOX(addr)->kind = kinds[k];
+    }
+}
+
+/* When the main frame ends, keep running until nothing can happen anymore. */
+NR_FN void nr_finish(void) {
+    while (nr_step()) {}
+}
+
+/* An Address as append writes it. */
+NR_FN void nr_str_append_address(NrString **s, int64_t a) {
+    char buf[48];
+    int n = a < 0 ? snprintf(buf, sizeof buf, "nowhere")
+          : NR_GEN(a) == 0 ? snprintf(buf, sizeof buf, "address %lld", (long long)a)
+          : snprintf(buf, sizeof buf, "address %lld.%lld", (long long)NR_SLOT(a), (long long)NR_GEN(a));
+    nr_str_append(s, buf, n);
+}
+
+/* send console text: a String, printed on a line of its own. */
 NR_FN void nr_console_print(NrString *s) {
     if (s) fwrite(s->data, 1, (size_t)s->len, stdout);
     fputc('\n', stdout);

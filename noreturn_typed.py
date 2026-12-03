@@ -39,18 +39,18 @@ from noreturn_types import Scope
 
 # The classes the runtime writes itself while they keep the prelude's format.
 DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
-                 "String": "nr_str_append_str"}
+                 "String": "nr_str_append_str", "Address": "nr_str_append_address"}
 # The formatting primitives the prelude's formats call, by the class they write.
-PRIMITIVES = {"appendDecimal": "Int", "appendFloat": "Float", "appendString": "String"}
+PRIMITIVES = {"appendDecimal": "Int", "appendFloat": "Float", "appendString": "String", "appendAddress": "Address"}
 # The messages that take a block, and what the block's receiver is.
 BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
 
 # The C type of each built-in class the back end knows.
 C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t", "Range": "NrRange",
-           "String": "NrString *", "Object": "NrBox *"}
+           "String": "NrString *", "Object": "NrBox *", "Address": "int64_t"}
 PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0, 1})", "String": "NULL",
-              "Object": "NULL"}
-SCALARS = ("Int", "Float", "Bool")
+              "Object": "NULL", "Address": "-1"}  # an Address is nowhere until actor binds it
+SCALARS = ("Int", "Float", "Bool", "Address")
 RANGE_FIELDS = {"from": "from", "until": "until", "by": "step"}
 FLOAT_OPS = {"sqrt": "sqrt", "floor": "floor", "ceil": "ceil", "round": "round", "truncate": "trunc"}
 
@@ -65,12 +65,13 @@ def not_yet(line, what):
 
 
 class Site:
-    """A message to an Object: a C function switching on the box's class. kind
-    is "send" (a message, after the path steps rest) or "append" (writing an
-    Object into a String). cases: class -> C lines, filled in as classes turn up."""
+    """Something done to an Object: a C function switching on the box's class.
+    kind is "send" (a message, after the path steps rest), "read" (the value
+    at the end of rest, boxed) or "append" (writing an Object into a String).
+    cases: class -> C lines, filled in as classes turn up."""
 
-    def __init__(self, fn, kind, m=None, rest=(), params=(), indexes=()):
-        self.fn, self.kind, self.m, self.rest = fn, kind, m, list(rest)
+    def __init__(self, fn, kind, m=None, rest=(), params=(), indexes=(), line=0):
+        self.fn, self.kind, self.m, self.rest, self.line = fn, kind, m, list(rest), line
         self.params = list(params)    # [(C parameter, class)]: the message's arguments
         self.indexes = list(indexes)  # Int variables the path steps index with
         self.cases = {}
@@ -264,7 +265,7 @@ class Emitter:
             out.extend(lines)
             out.append("")
         calls = " ".join(f"nr_module{k}();" for k in range(len(self.comp.modules) - 1))
-        out.append(f"int main(void) {{ {calls} nr_main(); return 0; }}")
+        out.append(f"int main(void) {{ nr_start(); {calls} nr_main(); return 0; }}")
         return "\n".join(out) + "\n"
 
     # -- made when needed: formats, and method versions an Object dispatch calls
@@ -354,14 +355,15 @@ class Emitter:
         self.class_id(cls)
         return f"nr_unbox_{cls}"
 
-    def site(self, kind, m=None, rest=(), params=(), indexes=()):
+    def site(self, kind, m=None, rest=(), params=(), indexes=(), line=0):
         if kind == "append":
             found = [s for s in self.sites if s.kind == "append"]
             if found:
                 return found[0].fn
             site = Site("nr_append_Object", kind)
         else:
-            site = Site(self.new_name("nr_dispatch"), kind, m, rest, params, indexes)
+            site = Site(self.new_name("nr_read" if kind == "read" else "nr_dispatch"), kind, m, rest, params,
+                        indexes, line)
         self.sites.append(site)
         return site.fn
 
@@ -370,7 +372,7 @@ class Emitter:
         scope = Scope()
         scope.vars.update({g: "Int" for g in site.indexes})
         frame = Frame(self, site.fn, scope, None, [], [])
-        line = site.m.line if site.m else 0
+        line = site.m.line if site.m else site.line
         try:
             value = f"(*({self.ctype(cls, line)} *)NR_PAYLOAD(b))"
         except CompileError:
@@ -383,6 +385,15 @@ class Emitter:
             return frame.lines
         m = site.m
         try:
+            if site.kind == "read":
+                c, t = frame.path_read_from(value, cls, site.rest, line)
+                release = []
+                got = frame.convert(c, t, "Object", None, 0, release)
+                if not release:  # an Object already: the caller's own reference
+                    frame.emit(f"nr_Object_retain({got});", 0)
+                frame.flush(0)
+                frame.emit(f"return {got};", 0)
+                return frame.lines
             p, t, rest = frame.path_ref_from(f"&{value}", cls, site.rest, line)
         except CompileError:
             # As the old runtime says it: the first step that fails.
@@ -412,6 +423,7 @@ class Emitter:
     def finish_objects(self):
         """Fill in the dispatch cases, until no new class meets Object, then the
         functions of the boxes themselves."""
+        self.site("append")  # the console writes any message
         progress = True
         while progress:
             progress = False
@@ -425,6 +437,10 @@ class Emitter:
                 proto = f"static void {site.fn}(NrString **s, NrBox *b)"
                 body = ["    switch (nr_class_of(b)) {",
                         "    case NR_CLS_Nil: nr_str_append(s, \"nil\", 3); break;"]
+            elif site.kind == "read":
+                ps = ["NrBox *b"] + [f"int64_t v_{g}" for g in site.indexes]
+                proto = f"static NrBox *{site.fn}({', '.join(ps)})"
+                body = ["    switch (nr_class_of(b)) {"]
             else:
                 ps = ["NrBox **p"] + [f"const {self.ctype(at, 0)} *{c}" if self.classes.is_record(at)
                                        else f"{self.ctype(at, 0)} {c}" for c, at in site.params]
@@ -436,9 +452,15 @@ class Emitter:
                 body.append(f"    case NR_CLS_{cls}: {{")
                 body.extend("        " + x for x in lines)
                 body.append("        break; }")
-            if site.kind != "append":
+            if site.kind == "read":
+                body.append("    default: nr_fail(\"path: cannot step into %s\", nr_class_name(nr_class_of(b)));")
+                body.append("    }")
+                body.append("    return NULL;")
+            elif site.kind != "append":
                 body.append(f"    default: nr_fail({c_string(what)}, nr_class_name(nr_class_of(b)));")
-            body.append("    }")
+                body.append("    }")
+            else:
+                body.append("    }")
             self.functions.append((proto, [proto + " {"] + body + ["}"]))
         names = ["    case NR_CLS_Nil: return \"Nil\";"]
         release, size, retain = [], [], []
@@ -532,6 +554,9 @@ class Frame:
                              and (self.em.managed(self.vtype(p, 0)) or p in self.record_params)]
         self.lines = []
         self.temps = 0
+        self.uses_mailbox = False  # it sends or receives: my_addr, its address, made on first use
+        self.pending = []  # releases of boxes read through Objects, after the statement
+        self.depth = 1
 
     # -- names
 
@@ -551,8 +576,10 @@ class Frame:
     def var(self, name, line):
         """The C lvalue of a variable, and its class."""
         t = self.vtype(name, line)
-        if name in ("console", "network", "files") and t == "Address":
-            raise not_yet(line, f"{name} other than as the address of send")
+        if name == "console" and t == "Address":
+            return "NR_CONSOLE_ADDR", t
+        if name in ("network", "files") and t == "Address":
+            raise not_yet(line, f"the address {name}")
         if name == self.receiver:
             return "(*self)", t
         if name in self.record_params and name not in self.owned_params:
@@ -568,7 +595,19 @@ class Frame:
         self.temps += 1
         return f"t{self.temps}"
 
-    def emit(self, line, depth=1):
+    def int_var(self, name):
+        return (self.scope.vars.get(name) or self.scope.lookup(name)) == "Int"
+
+    def flush(self, depth):
+        """Release what the statement's reads through Objects boxed."""
+        for r in self.pending:
+            self.emit(r, depth)
+        self.pending = []
+
+    def emit(self, line, depth=None):
+        if depth is None:
+            depth = self.depth
+        self.depth = depth
         self.lines.append("    " * depth + line)
 
     # -- expressions
@@ -606,7 +645,21 @@ class Frame:
 
     def path_read(self, root, segs, line):
         c, t = self.var(root, line)
-        for g in segs:
+        return self.path_read_from(c, t, segs, line)
+
+    def path_read_from(self, c, t, segs, line):
+        """(C expression, class) of the value segs name in c, of class t. Past an
+        Object, a read function gives it boxed: released after the statement."""
+        for k, g in enumerate(segs):
+            if t == "Object":
+                rest = segs[k:]
+                indexes = [x for x in rest if isinstance(x, str) and self.int_var(x)]
+                fn = self.em.site("read", None, rest, (), indexes, line)
+                tmp = self.temp()
+                args = [c] + [self.var(x, line)[0] for x in indexes]
+                self.emit(f"NrBox *{tmp} = {fn}({', '.join(args)});")
+                self.pending.append(f"nr_Object_release({tmp});")
+                return tmp, "Object"
             if self.classes.is_array(t):
                 arr = self.em.array(t)
                 if g == "length":
@@ -615,8 +668,6 @@ class Frame:
                     c, t = f"{arr}_at({c}, {self.index(g, line)})", self.classes.element(t)
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 c, t = f"{c}.{self.em.member(t, g)}", self.classes.field(t, g)[1]
-            elif t == "Object":
-                raise not_yet(line, "reading a path through an Object")
             else:
                 raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
@@ -647,6 +698,10 @@ class Frame:
             self.gen_stmt(s, depth)
 
     def gen_stmt(self, s, depth):
+        self.gen_stmt_now(s, depth)
+        self.flush(depth)
+
+    def gen_stmt_now(self, s, depth):
         kind = s.target[0]
         if kind == "class":
             # Classes are C types and their methods functions of their own; a
@@ -763,8 +818,8 @@ class Frame:
     def make_block(self, a, m, depth):
         """A block with parameters written as an argument: its C function, and
         copies of the values it uses, taken now. Returns (function, [C argument],
-        [C lines releasing the copies])."""
-        if a.val[0] is None or m.name not in BLOCK_MESSAGES:
+        [C lines releasing the copies], [(copy, class)])."""
+        if a.val[0] is None or m.name not in BLOCK_MESSAGES + ("actor",):
             raise not_yet(a.line, f"a block as an argument of {m.name}")
         scope = self.em.checker.scope_for(a, self.scope)
         if scope is None:
@@ -772,17 +827,18 @@ class Frame:
         params, stmts = a.val
         child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True)
         child.generate()
-        cargs, release = [], []
+        cargs, release, copies = [], [], []
         for name, t in child.captures.items():
             c, _ = self.var(name, a.line)
             tmp = self.temp()
+            copies.append((tmp, t))
             self.emit(f"{self.em.ctype(t, a.line)} {tmp} = {c};", depth)
             fn = self.em.managed(t)
             if fn:
                 self.emit(f"{fn}_retain({tmp});", depth)
                 release.append(f"{fn}_release({tmp});")
             cargs.append(f"&{tmp}" if self.classes.is_record(t) else tmp)
-        return child.fn, cargs, release
+        return child.fn, cargs, release, copies
 
     def gen_send(self, p, t, m, depth):
         args = self.args(m, depth)
@@ -822,7 +878,7 @@ class Frame:
             call.append(f"&{c}" if self.classes.is_record(at) else c)
         indexes = []
         for g in rest:
-            if isinstance(g, str) and (self.scope.vars.get(g) or self.scope.lookup(g)) == "Int":
+            if isinstance(g, str) and self.int_var(g):
                 indexes.append(g)
                 call.append(self.var(g, m.line)[0])
         fn = self.em.site("send", m, rest, params, indexes)
@@ -837,6 +893,7 @@ class Frame:
         a = [c for c, _ in args]
         ts = [k for _, k in args]
         release = []
+        self.unbox_args(name, t, a, ts, line, depth, release)
         if name == ":=":
             heap = self.em.managed(t)
             if t == "Object":
@@ -894,6 +951,8 @@ class Frame:
             self.emit(f"{x} = (double){a[0]};", depth)
         elif name == "fromFloat":
             self.emit(f"{x} = (int64_t){a[0]};", depth)
+        elif name == "actor" and t == "Address":
+            self.gen_actor(p, args, line, depth)
         elif name in RANGE_FIELDS and t == "Range":
             self.emit(f"{x}.{RANGE_FIELDS[name]} = {a[0]};", depth)
         elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
@@ -926,6 +985,53 @@ class Frame:
             self.gen_call(p, t, m, args, depth)
         for r in release:
             self.emit(r, depth)
+
+    def unbox_args(self, name, t, a, ts, line, depth, release):
+        """An Object passed where a built-in message takes a class: unboxed, its
+        class checked, with the old runtime's messages. Changes a and ts."""
+        want = []
+        if name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
+            want = [t]
+        elif name in ("&&", "||"):
+            want = ["Bool"]
+        elif name in ("fromInt", "from", "until", "by"):
+            want = ["Int"]
+        elif name == "fromFloat":
+            want = ["Float"]
+        elif name in ("<", ">", "<=", ">="):
+            l, r = ts
+            if l == r == "Object":
+                raise not_yet(line, f"{name} on two Objects")
+            for k, (mine, other) in enumerate(((l, r), (r, l))):
+                if mine == "Object":
+                    fmt = (f"'{name}': cannot compare %s with {self.em.display(other)}" if k == 0
+                           else f"'{name}': cannot compare {self.em.display(other)} with %s")
+                    a[k], ts[k] = self.convert(a[k], "Object", other, fmt, depth, release), other
+            return
+        for k, w in enumerate(want):
+            if ts[k] == "Object":
+                fmt = f"{name}: argument must be {self.em.display(w)}, got %s"
+                a[k], ts[k] = self.convert(a[k], "Object", w, fmt, depth, release), w
+
+    def gen_actor(self, p, args, line, depth):
+        """address actor state [ state message sender | ... ]: an environment on
+        the heap holding a copy of the state and of the values the handler
+        uses, and a function the actor's task calls it with, once per message."""
+        (state, st), ((fn, _, _, copies), _) = args
+        env, run = self.em.new_name("nr_env"), self.em.new_name("nr_run")
+        members = [f"{self.em.ctype(st, line)} state;"] + [f"{self.em.ctype(t, line)} {c};" for c, t in copies]
+        self.em.types.append(f"typedef struct {{ {' '.join(members)} }} {env};")
+        given = ["&e->state", "message", "sender"] + [f"&e->{c}" if self.classes.is_record(t) else f"e->{c}"
+                                                       for c, t in copies]
+        proto = f"static void {run}(void *env, NrBox *message, int64_t sender)"
+        self.em.functions.append((proto, [proto + " {", f"    {env} *e = env;", f"    {fn}({', '.join(given)});", "}"]))
+        e = self.temp()
+        self.emit(f"{{ {env} *{e} = nr_alloc(sizeof *{e});", depth)
+        for c, t in [(state, st)] + copies:
+            member = "state" if c is state else c
+            held = self.em.managed(t)
+            self.emit(f"{e}->{member} = {c};" + (f" {held}_retain({c});" if held else ""), depth + 1)
+        self.emit(f"nr_actor({p}, {e}, {run}); }}", depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -979,7 +1085,7 @@ class Frame:
         message, changing the variable it came from leaves the loop's copy alone."""
         name = m.name
         x = p[1:] if p.startswith("&") else f"(*{p})"
-        fn, caps, _ = args[-1][0]
+        fn, caps = args[-1][0][:2]
         if name in ("collect", "fold", "find"):
             src, st = args[0]
         else:  # each, map, filter: the receiver is the source
@@ -1055,11 +1161,19 @@ class Frame:
     # -- control flow
 
     def cond(self, a):
+        """A condition, as a C expression. What reading it boxed is released
+        before the body runs: a stop in the body would skip a release after."""
+        depth = self.depth
         c, t = self.expr(a)
         if t == "Object":
-            return f"{self.em.unbox('Bool', a.line)}({c}, \"condition: expected a Bool, got %s\")"
-        if t != "Bool":
+            c = f"{self.em.unbox('Bool', a.line)}({c}, \"condition: expected a Bool, got %s\")"
+        elif t != "Bool":
             raise CompileError(a.line, f"expected a Bool, got {self.em.display(t)}")
+        if self.pending:
+            k = self.temp()
+            self.emit(f"uint8_t {k} = {c};", depth)
+            self.flush(depth)
+            c = k
         return c
 
     def gen_control(self, m, depth):
@@ -1083,17 +1197,46 @@ class Frame:
             self.emit("break;", depth)
         elif m.name == "for":
             self.gen_for(m, depth)
-        elif m.name == "send":
-            if a[0].kind != "name" or a[0].val != "console":
-                raise not_yet(m.line, "send to an address other than console")
+        elif m.name == "send" and a[0].kind == "name" and a[0].val == "console":
+            # Written straight away, by the message's class's format.
             if a[1].kind == "str":
                 text = a[1].val
                 self.emit(f"nr_console_print_text({c_string(text)}, {len(text.encode('utf-8'))});", depth)
                 return
             c, t = self.expr(a[1])
-            if t != "String":
-                raise not_yet(m.line, f"sending {self.em.display(t)} to console")
-            self.emit(f"nr_console_print({c});", depth)
+            if t == "String":
+                self.emit(f"nr_console_print({c});", depth)
+                return
+            text = self.temp()
+            self.emit(f"{{ NrString *{text} = NULL;", depth)
+            self.gen_append(f"&{text}", (c, t), m, depth + 1)
+            self.emit(f"nr_console_print({text}); NrString_release({text}); }}", depth + 1)
+        elif m.name == "send":  # the message is an Object
+            self.uses_mailbox = True
+            to, tt = self.expr(a[0])
+            release = []
+            to = self.convert(to, tt, "Address", "send: address must be Address, got %s", depth, release)
+            if tt not in ("Address", "Object"):
+                raise CompileError(m.line, f"send: expected an Address, got {self.em.display(tt)}")
+            c, t = self.expr(a[1])
+            body = self.convert(c, t, "Object", None, depth, release)
+            self.emit(f"nr_send(&my_addr, {to}, {body});", depth)
+            for r in release:
+                self.emit(r, depth)
+        elif m.name == "receive":
+            self.uses_mailbox = True
+            target, t = self.var(a[0].val, m.line)
+            got = self.temp()
+            self.emit(f"{{ NrBox *{got} = nr_receive(&my_addr);", depth)
+            if t == "Object":
+                self.emit(f"nr_Object_assign(&{target}, {got});", depth + 1)
+            else:
+                release = []
+                v = self.convert(got, "Object", t, f"receive {a[0].val}: it holds {self.em.display(t)}, "
+                                 "cannot hold %s", depth + 1, release)
+                heap = self.em.managed(t)
+                self.emit(f"{heap}_assign(&{target}, {v});" if heap else f"{target} = {v};", depth + 1)
+            self.emit(f"nr_Object_release({got}); }}", depth + 1)
         else:
             raise not_yet(m.line, m.name)
 
@@ -1180,6 +1323,11 @@ class Frame:
                 fn = self.em.managed(t)
                 out.append(f"    {fn}_assign(&nr_x{self.module}_{name}, v_{name});" if fn
                            else f"    nr_x{self.module}_{name} = v_{name};")
+        if self.fn == "nr_main":  # run what is left until nothing can happen
+            out.append("    nr_finish();")
+        if self.uses_mailbox:
+            out.insert(1, "    int64_t my_addr = -1;")
+            out.append("    nr_frame_exit(my_addr);")
         changed_captures = [n for n in self.captures if n in self.changed]
         for name in self.locals + self.owned_params + changed_captures:
             heap = self.em.managed(self.vtype(name, 0))

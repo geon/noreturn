@@ -3,4 +3,5 @@
 true false true true 12 2 6
 points: 1
 false true true true true false true false true true
+12 5 8 1
 noreturn runtime error: :=: this is Point, cannot hold Int

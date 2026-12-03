@@ -1490,16 +1490,13 @@ def main(argv):
     src_path = args[0]
     out_path = out_path or os.path.splitext(src_path)[0] + ".c"
     here = os.path.dirname(os.path.abspath(__file__))
-    if typed:  # the new back end has a runtime of its own, without actors yet
-        with open(os.path.join(here, "noreturn_typed_runtime.c")) as f:
-            runtime = f.read()
-    else:
-        with open(os.path.join(here, "noreturn_runtime.c")) as f:
-            runtime = f.read()
-        # Actors are coroutines: minicoro is inlined ahead of the runtime, like the runtime itself.
-        with open(os.path.join(here, "minicoro.h")) as f:
-            runtime = ("#define MINICORO_IMPL\n"
-                       + f.read() + "\n" + runtime)
+    # The typed back end has a runtime of its own.
+    with open(os.path.join(here, "noreturn_typed_runtime.c" if typed else "noreturn_runtime.c")) as f:
+        runtime = f.read()
+    # Actors are coroutines: minicoro is inlined ahead of the runtime, like the runtime itself.
+    with open(os.path.join(here, "minicoro.h")) as f:
+        runtime = ("#define MINICORO_IMPL\n"
+                   + f.read() + "\n" + runtime)
     with open(os.path.join(here, "prelude.noreturn")) as f:
         prelude = f.read()
     with open(src_path) as f:

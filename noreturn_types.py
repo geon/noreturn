@@ -35,7 +35,7 @@ class Scope:
     def __init__(self, parent=None, accepts=OBJECT):
         self.vars = {}
         self.parent = parent
-        self.accepts = accepts  # the class of the messages its frame's address takes
+        self.accepts = accepts  # the class of the messages receive gets here: an actor's
 
     def lookup(self, name):
         s = self
@@ -225,12 +225,14 @@ class Classes:
         """Whether a value of class cls can be in a box of class t."""
         return t == OBJECT or cls in self.closed.get(t, (cls,))
 
-    def may_hold(self, t, u):
-        """Whether some value fits both t and u, both dynamic: an Object or a
-        closed Object, checked at run time where it meets t."""
-        if t == OBJECT or u == OBJECT:
+    def holds_all(self, t, u):
+        """Whether every value a box of class u may hold fits in one of class t,
+        both dynamic."""
+        if t == OBJECT:
             return True
-        return bool(set(self.closed[t]) & set(self.closed[u]))
+        if u == OBJECT:
+            return False
+        return set(self.closed[u]) <= set(self.closed[t])
 
     def is_array(self, t):
         return isinstance(t, str) and self.inherits(t, "Array")
@@ -334,8 +336,8 @@ class Checker:
         self.block_scopes = {}
         # id of a method's block -> [(class, scope)]: the method is compiled once per class.
         self.method_instances = {}
-        # How many frame while / frame for bodies, written in place, enclose the
-        # statement being checked: where frame stop may go.
+        # How many loop and for bodies enclose the statement being checked:
+        # where stop may go.
         self.loops = 0
         # The classes code appends: the back end compiles their formats.
         # Not recorded while a format is checked once for all its class's copies.
@@ -354,39 +356,41 @@ class Checker:
     def fits(self, expected, actual):
         """Can a value of class `actual` go where `expected` is needed? Only a value
         of that exact class: a copy of a class is a class of its own. An Object
-        takes any value, a closed Object a value of one of its classes; an
-        Object meeting a class or a closed Object is checked at run time, where
-        it might hold one."""
+        takes any value, a closed Object a value of one of its classes, and a
+        box goes into a box that holds all it may hold. A box never goes where
+        a class is needed: match takes its value out."""
         d = self.classes.dynamic
         if not isinstance(expected, str) or not isinstance(actual, str):
-            return expected == OBJECT or actual == OBJECT or name_of(expected) == name_of(actual)
+            return expected == OBJECT or name_of(expected) == name_of(actual)
         if d(expected) and d(actual):
-            return self.classes.may_hold(expected, actual)
+            return self.classes.holds_all(expected, actual)
         if d(expected):
             return self.classes.holds(expected, actual)
         if d(actual):
-            return self.classes.holds(actual, expected)
+            return False
         if self.classes.is_address(expected) and self.classes.is_address(actual):
             return self.classes.takes_all(actual, expected)
         return expected == actual
 
     def same(self, a, b):
-        """For := and let: the exact same class, or an Object that may hold it
-        (checked at run time)."""
+        """For := and let: what fits."""
         return self.fits(a, b)
 
-    def unboxed(self, expected, actual, line, what):
-        """An Object goes where a class is expected only once unboxed: `let p Point`
-        then `p := v`, which checks its class at run time."""
-        if self.classes.dynamic(actual) and not self.classes.dynamic(expected):
-            raise CompileError(line, f"{what} is {name_of(expected)}, got an Object; unbox it first: "
-                                     f"let x {name_of(expected)} then x := the value")
+    def opaque(self, t, line, what):
+        """An Object is used only as a whole: stored, sent, appended, compared,
+        matched. Everything else takes its value out with match first."""
+        if self.classes.dynamic(t):
+            raise CompileError(line, f"{what}: this is {name_of(t)}; take its value out with match first, "
+                                     "as in: match v  Point [ p | ... ]")
 
     def expect_address(self, t, line, what):
-        if not self.classes.is_address(t) and not self.classes.dynamic(t):
+        self.opaque(t, line, what)
+        if not self.classes.is_address(t):
             raise CompileError(line, f"{what}: expected an Address, got {name_of(t)}")
 
     def expect(self, expected, actual, line, what):
+        if not self.classes.dynamic(expected):
+            self.opaque(actual, line, what)
         if not self.fits(expected, actual):
             raise CompileError(line, f"{what}: expected {name_of(expected)}, got {name_of(actual)}")
 
@@ -399,8 +403,11 @@ class Checker:
     def check(self):
         for module, scope in zip(self.modules, self.scopes):
             self.check_stmts(module.stmts, scope)
-        # Methods no call reached are still checked, on the class that defines them.
+        # Methods no call reached are still checked, on the class that defines them,
+        # unless it has a parameter still unbound: those are checked per binding.
         for (cls, name), block in self.classes.methods.items():
+            if self.classes.unbound(cls):
+                continue
             declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
             self.check_method(name, cls, declared, block.line)
         # A format block runs on the String being built, with a value of its class.
@@ -448,9 +455,9 @@ class Checker:
                 if not name[0].isupper():
                     scope.vars[alias] = self.scopes[exporter].vars.get(name, OBJECT)
             return
-        if kind == "frame":
+        if kind == "control":
             for m in s.msgs:
-                self.check_frame_msg(m, scope)
+                self.check_control(m, scope)
             return
         if s.let:
             name, value = s.let
@@ -528,9 +535,8 @@ class Checker:
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]
-            elif self.classes.dynamic(t):
-                return OBJECT
             else:
+                self.opaque(t, line, f".{g}")
                 raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
         return t
 
@@ -571,7 +577,8 @@ class Checker:
         # A parameter's class may be one of cls's parameters: here it means its binding.
         declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
         for p, want, got in zip(params[1:], declared, arg_types):
-            self.unboxed(want, got, line, f"{name}: {p}")
+            if not self.classes.dynamic(want):
+                self.opaque(got, line, f"{name}: {p}")
             if not self.fits(want, got):
                 raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")
         # The body is checked once per receiver class, with the declared classes.
@@ -594,7 +601,7 @@ class Checker:
         self.check_stmts(a.val[1], scope)
         self.loops -= loop
 
-    def check_frame_msg(self, m, scope):
+    def check_control(self, m, scope):
         """Control flow statements."""
         a = m.args
         if m.name in ("if", "unless", "ifElse"):
@@ -630,7 +637,7 @@ class Checker:
         elif m.name == "receive":
             name = a[0].val
             if name not in scope.vars:
-                scope.vars[name] = scope.accepts  # what this frame's address takes: checked as it comes
+                scope.vars[name] = scope.accepts  # what the actor takes: checked as it comes
             if len(a) > 1:  # receive message sender
                 old = scope.vars.get(a[1].val)
                 if old is not None and old != "Address":
@@ -696,10 +703,11 @@ class Checker:
             self.type_of(m.args[0], scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
-        if self.classes.dynamic(t) and name != ":=":
-            # A dynamic receiver: the runtime finds the method. Still check the blocks.
-            return
+        if name != ":=":
+            self.opaque(t, line, name)
         if name == ":=":
+            if self.classes.dynamic(args[0]) and not self.classes.dynamic(t):
+                self.opaque(args[0], line, ":=")
             if not self.same(t, args[0]):
                 why = ""
                 if self.classes.is_address(t) and self.classes.is_address(args[0]):
@@ -720,7 +728,7 @@ class Checker:
             self.expect("Bool", t, line, f"{name} receiver")
             if name in ("==", "!="):
                 addresses = self.classes.is_address(args[0]) and self.classes.is_address(args[1])
-                if not addresses and not self.same(args[0], args[1]):
+                if not addresses and not self.same(args[0], args[1]) and not self.same(args[1], args[0]):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
             else:
                 a, b = args
@@ -737,7 +745,7 @@ class Checker:
             self.expect("Bool", args[0], line, name)
         elif name == "run":
             self.expect_address(t, line, "run receiver")
-            # The block's frame has the actor's address: what it receives is what the address takes.
+            # The block is the actor's: what it receives is what the address takes.
             self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t))
         elif name == "each":
             elem = self.classes.source_element(t)
@@ -776,11 +784,9 @@ class Checker:
             if name == "pop":
                 pass
             elif name == "push":
-                self.unboxed(elem, args[0], line, f"push into {t}")
                 self.expect(elem, args[0], line, f"push into {t}")
             elif name == "put":
                 self.expect("Int", args[0], line, "put index")
-                self.unboxed(elem, args[1], line, f"put into {t}")
                 self.expect(elem, args[1], line, f"put into {t}")
             elif name == "swap":
                 self.expect("Int", args[0], line, "swap")

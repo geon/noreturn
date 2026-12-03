@@ -305,6 +305,19 @@ Each stage ends with every example and test passing and the benchmarks run.
   (Methods dispatch on plain Address, so they can't be defined on an
   address class.) appendFields of a record without fields no longer leaves
   an unused C variable.
+- Objects are opaque: a box is stored, sent, received, appended, compared
+  and matched, nothing else. A message to a box, a path through one, a box
+  where a class is wanted, and `:=` from a box into a class are compile
+  errors (`Checker.opaque`); `fits` no longer lets a box go where a class or
+  a narrower closed Object is wanted (`holds_all` replaces `may_hold`). The
+  only run-time class checks left are receive and call into a declared
+  variable, and match. Gone from the emitter: Site, the send and read
+  dispatch functions and their cases, send_dynamic, unbox_args, the
+  pending releases of path reads through boxes, and nr_Object_unique (a box
+  never changes). nr_append_Object is the one generated switch. Generic
+  methods no call reaches are no longer checked on a class with an unbound
+  parameter (Array's Item would be Object there). The parser's dead `frame`
+  receiver form is gone; statements of control flow are ("control",).
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

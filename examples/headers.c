@@ -2237,17 +2237,16 @@ NR_FN void nr_str_append_bool(NrString **s, uint8_t b) {
 
 /* ---- Object ----
  * A box: a counted header with the value's class, followed by the value. NULL
- * is nil, of class 0, Nil. Copies share a box; changing a value inside one
- * copies the box first. What depends on the classes a program boxes is
- * generated with it: nr_class_name, nr_Object_release, nr_Object_unique, and
- * per class nr_box_<class> and nr_unbox_<class>. */
+ * is nil, of class 0, Nil. Copies share a box, and a box never changes: match
+ * takes a copy of its value out. What depends on the classes a program boxes
+ * is generated with it: nr_class_name, nr_Object_release, nr_append_Object,
+ * and per class nr_box_<class> and nr_unbox_<class>. */
 
 typedef struct NrBox { long rc; int cls; } NrBox;
 #define NR_PAYLOAD(b) ((void *)((b) + 1))
 
 static const char *nr_class_name(int cls);
 static void nr_Object_release(NrBox *b);
-static void nr_Object_unique(NrBox **p);
 
 NR_FN inline int nr_class_of(const NrBox *b) { return b ? b->cls : 0; }
 NR_FN inline void nr_Object_retain(NrBox *b) { if (b) b->rc++; }
@@ -2724,7 +2723,6 @@ NR_FN NrBox *nr_box_String(NrString * v);
 NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
-NR_FN void nr_Object_unique(NrBox **p);
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n) {
     /* line 10 */
@@ -3447,23 +3445,6 @@ NR_FN void nr_Object_release(NrBox *b) {
     case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     }
     free(b);
-}
-
-NR_FN void nr_Object_unique(NrBox **p) {
-    NrBox *b = *p;
-    if (!b || b->rc == 1) return;
-    size_t size = 0;
-    switch (b->cls) {
-    case NR_CLS_String: size = sizeof(NrString *); break;
-    }
-    NrBox *c = nr_alloc(sizeof(NrBox) + size);
-    memcpy(c, b, sizeof(NrBox) + size);
-    c->rc = 1;
-    b->rc--;
-    *p = b = c;
-    switch (b->cls) {
-    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
-    }
 }
 
 int main(void) { nr_start(); nr_module0(); nr_module1(); nr_main(); return 0; }

@@ -81,8 +81,8 @@ Response define route [ response request Request |
                 if isAfter [ after parse query.1 ]
             ]
         ]
-        send room after
-        receive messages
+        let messages Strings
+        call room after messages     # once there are more than after
         # A reader that has more than there are (the server restarted) starts over.
         let ahead Bool > after messages.length
         if ahead [ after := 0 ]

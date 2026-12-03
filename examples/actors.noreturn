@@ -4,9 +4,10 @@
 # runs. A nonzero message adds to it; 0 asks for the total.
 import "console" console
 
-let counter Address run 0 [ total |
+let Counter Address of Int
+let counter Counter run 0 [ total |
     loop [
-        receive amount sender
+        receive amount sender     # an Int: what a Counter takes
         let asking Bool == amount 0
         ifElse asking
             [ send sender total ]

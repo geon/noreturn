@@ -4,9 +4,10 @@
 import "console" console
 import "./geometry" Point
 
-let tally Address run 0 [ total |
+let Tally Address of Point
+let tally Tally run 0 [ total |
     loop [
-        receive p
+        receive p                 # a Point
         total + p.x + p.y
         let line String
         line append "tally got " append p append ", total " append total

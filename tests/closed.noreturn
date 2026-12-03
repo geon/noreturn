@@ -1,9 +1,9 @@
 # closed.noreturn: closed Objects, `Object of A B`. Two lists with the same
 # classes, in any order, are one class; a nested list flattens. A closed
 # Object that may hold nil starts as nil. Values of its classes are boxed into
-# it; one is unboxed with :=. It goes in an array, a method parameter, an
-# Object and a wider closed Object freely; from an Object it is checked at run
-# time. append and == see the class it holds. Ends with an Object holding a
+# it; match takes one out. It goes in an array, a method parameter, an Object
+# and a wider closed Object freely; a message received into it is checked as
+# it comes in. append and == see the class it holds. Ends with a message of a
 # class the closed Object doesn't take.
 
 import "console" console
@@ -30,28 +30,31 @@ line append shapes
 send console line
 
 let n 0
-n := shapes.0
+match shapes.0
+    Int [ k | n := k ]
+    else [ ]
 let text String
-text := shapes.1
+match shapes.1
+    String [ t | text := t ]
+    else [ ]
 let wide Wide
-wide := shapes.3                        # wider: no check
+wide := shapes.3                        # wider: holds all a Shape may hold
 let eq Bool == shapes.0 3
 let ne Bool != shapes.1 "three"
 line := ""
 line append n append " " append text append " " append wide append " " append eq append " " append ne
 send console line
 
-let things Things
-things push 7 push "seven" push 2.5
+# echo sends back what it gets: an Object, checked where it is received.
+let echo Address run 0 [ e | loop [ receive m sender; send sender m ] ]
 let s Shape
-s := things.0                           # from an Object: checked, an Int
+call echo 7 s                           # an Int: one of Shape's classes
 shapes add s
 let w Wide
-w := things.2                           # a Float fits Wide
+call echo 2.5 w                         # a Float fits Wide
 line := ""
 line append s append " " append w append " " append shapes.length
 send console line
 
 let me Address
-things push me
-s := things.3                           # an Address: not one of Shape's classes
+call echo me s                          # an Address: not one of Shape's classes

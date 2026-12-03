@@ -8,4 +8,4 @@ something else: {x: 3, y: 4}
 something else: x
 Bool true
 first then 2
-noreturn runtime error: :=: this is Object of Int Nil Point String, cannot hold Float
+noreturn runtime error: call shape: it holds Object of Int Nil Point String, cannot hold Float

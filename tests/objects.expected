@@ -1,7 +1,5 @@
 [6, five!, {x: 12, y: 2}, nil, [107, 8], {x: 0, y: 0, z: 0}, 2.5]
 [5, five, {x: 1, y: 0}, nil, [7], {x: 0, y: 0, z: 0}, 2.5]
-true false true true 12 2 6
+true false true true
 points: 1
 false true true true true false true false true true
-12 5 8 1
-noreturn runtime error: :=: this is Point, cannot hold Int

@@ -65,6 +65,7 @@ match mine
     ]
     else [ ]
 
-# From an Object, the class is checked as it comes in.
+# A message received into a Shape is checked as it comes in.
+let echo Address run 0 [ e | receive m sender; send sender 1.5 ]
 let shape Shape
-shape := things.0
+call echo 0 shape

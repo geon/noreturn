@@ -74,7 +74,7 @@ BUILTINS = {
 #   for n numbers [ ... ]   send address message   receive message   receive message sender
 #   call address message answer: send, from an address of its own, and wait for its answer
 #   match shape  Circle [ c | ... ]  Square [ s | ... ]  else [ ... ]
-FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
+CONTROL = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
                   "send": 2, "receive": 1, "call": 3, "match": 1}
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
@@ -91,7 +91,7 @@ LITERALS = ("true", "false", "nil")
 OPS = ("<", ">", "<=", ">=", "==", "!=")
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
-RESERVED = {"let", "frame", "define", "length", "import", "as", "declare", *FRAME_MESSAGES} | set(LITERALS)
+RESERVED = {"let", "define", "length", "import", "as", "declare", *CONTROL} | set(LITERALS)
 
 
 class Loc(int):
@@ -218,7 +218,7 @@ def lex(src, file=None):
 
 class Stmt:
     def __init__(self, target, let, msgs, line):
-        self.target = target  # ("var", name) | ("path", root, segs) | ("frame",) | ("class", name)
+        self.target = target  # ("var", name) | ("path", root, segs) | ("control",) | ("class", name)
         self.let = let        # (name, Arg) or None
         self.msgs = msgs
         self.line = line
@@ -358,7 +358,7 @@ class Parser:
                 j += 1
             if toks[j].kind != "|" or not params:
                 raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
-            if name.val in RESERVED or name.val in FRAME_MESSAGES or name.val in CLASS_MESSAGES:
+            if name.val in RESERVED or name.val in CONTROL or name.val in CLASS_MESSAGES:
                 raise CompileError(t.line, f"'{name.val}' is reserved")
             if name.val in BUILTINS:
                 raise CompileError(t.line, f"'{name.val}' is a builtin message")
@@ -427,11 +427,8 @@ class Parser:
                 name = self.local_name(self.next())
                 let = (name, self.parse_arg(base, "let"))
                 target = ("var", name)
-        elif start.val in FRAME_MESSAGES:
+        elif start.val in CONTROL:
             return self.parse_control(start, base)
-        elif start.val == "frame":
-            raise CompileError(start.line, "control flow is statements: write `if found [ ... ]`, "
-                                           "`send address message`, not `frame if` or `frame send`")
         elif start.val[0].isupper():
             if start.val not in self.classes:
                 raise CompileError(start.line, f"unknown class {start.val}")
@@ -453,17 +450,7 @@ class Parser:
                                            f"to subtract, write - {-t.val}")
             if t.kind not in ("name", "op"):
                 raise CompileError(t.line, f"expected a message, got {t.val!r}")
-            if target[0] == "frame":
-                if t.val not in FRAME_MESSAGES:
-                    raise CompileError(t.line, f"frame understands {', '.join(FRAME_MESSAGES)}; not '{t.val}'")
-                n = FRAME_MESSAGES[t.val]
-                args = [self.parse_arg(base, t.val) for _ in range(n)]
-                if t.val in ("receive", "for"):
-                    if args[0].kind != "name":
-                        raise CompileError(t.line, f"expected: frame {t.val} name ...")
-                    self.local_name(Tok("name", args[0].val, t.line, 0, False, 0))
-                msgs.append(Msg(t.val, args, t.line))
-            elif target[0] == "class":
+            if target[0] == "class":
                 if t.val == "of":  # of Int, of String Int: as many classes as follow
                     args = [self.class_arg(self.parse_arg(base, "of"), t.line)]
                     while (self.continues(self.peek(), base) and self.peek().kind == "name"
@@ -497,7 +484,7 @@ class Parser:
                     raise CompileError(t.line, "expected: define name [ ... ]")
                 msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
             else:
-                if t.val in FRAME_MESSAGES or t.val == "define" or t.val in CLASS_MESSAGES:
+                if t.val in CONTROL or t.val == "define" or t.val in CLASS_MESSAGES:
                     raise CompileError(t.line, f"'{t.val}' is not a message for values")
                 if t.val not in self.arity:
                     raise CompileError(t.line, f"unknown message '{t.val}'")
@@ -514,7 +501,7 @@ class Parser:
         name = start.val
         if name == "match":
             return self.parse_match(start, base)
-        args = [self.parse_arg(base, name) for _ in range(FRAME_MESSAGES[name])]
+        args = [self.parse_arg(base, name) for _ in range(CONTROL[name])]
         if name == "receive" and self.continues(self.peek(), base):  # receive message sender
             args.append(self.parse_arg(base, name))
         if name in ("for", "receive") and any(a.kind != "name" for a in args[:2 if name == "receive" else 1]):
@@ -532,7 +519,7 @@ class Parser:
                 raise CompileError(start.line, f"{name}: expected a body [ ... ]")
         if self.continues(self.peek(), base):
             raise CompileError(start.line, f"{name}: one statement at a time; start the next on a new line or after ;")
-        return Stmt(("frame",), None, [Msg(name, args, start.line)], start.line)
+        return Stmt(("control",), None, [Msg(name, args, start.line)], start.line)
 
     def parse_match(self, start, base):
         """match value, then cases: a class and a body taking the value as that
@@ -561,7 +548,7 @@ class Parser:
             args += [case, var, Arg("block", (None, stmts), body.line)]
         if len(args) == 1:
             raise CompileError(start.line, "match: expected cases, as in: match v  Int [ n | ... ]  else [ ... ]")
-        return Stmt(("frame",), None, [Msg("match", args, start.line)], start.line)
+        return Stmt(("control",), None, [Msg("match", args, start.line)], start.line)
 
     def parse_c(self, text, base):
         """`C text`: C, written in place. $name stands for a variable."""
@@ -569,7 +556,7 @@ class Parser:
             raise CompileError(text.line, "C text is only allowed in the prelude and std/")
         if self.continues(self.peek(), base):
             raise CompileError(text.line, "C text: one statement at a time; start the next on a new line or after ;")
-        return Stmt(("frame",), None, [Msg("c", [Arg("ctext", text.val, text.line)], text.line)], text.line)
+        return Stmt(("control",), None, [Msg("c", [Arg("ctext", text.val, text.line)], text.line)], text.line)
 
     def parse_declare(self):
         """declare `C text`: C at file scope, ahead of every function the program
@@ -659,11 +646,11 @@ def let_targets(stmts, acc):
             args.append(s.let[1])
         for m in s.msgs:
             args.extend(m.args)
-            if s.target == ("frame",) and m.name in ("receive", "for"):
+            if s.target == ("control",) and m.name in ("receive", "for"):
                 acc.extend(a.val for a in m.args[:2 if m.name == "receive" else 1])
-            if s.target == ("frame",) and m.name == "call":
+            if s.target == ("control",) and m.name == "call":
                 acc.append(m.args[2].val)
-            if s.target == ("frame",) and m.name == "match":
+            if s.target == ("control",) and m.name == "match":
                 acc.extend(a.val for a in m.args[2::3] if a.val)
         for a in args:
             if a.kind == "block" and a.val[0] is None:

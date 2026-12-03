@@ -27,7 +27,7 @@ operations on it, the built-in messages.
 | Address        | a reference to a mailbox                | `actor`                                    |
 | Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
 | Record         | named fields, each of one class         | paths                                      |
-| Object         | a box: any value, with its class        | unboxing with `:=`                         |
+| Object         | a box: any value, with its class        | `match`                                    |
 | Block          | code, and copies of the values it uses  | run by the messages it is passed to        |
 
 A comparison is a message to a Bool, which becomes its result:
@@ -95,8 +95,7 @@ A method is a block defined on a class:
 - A call must pass exactly those classes.
 - Copies of the class have the method too. It is compiled once per class it is
   used on, so each copy gets code for its own layout.
-- Which method runs is decided when compiling, from the receiver's class. Only
-  a message to an Object is decided at run time.
+- Which method runs is decided when compiling, from the receiver's class.
 
 ## Control flow
 
@@ -169,14 +168,20 @@ answers.
 
 ## Object
 
-Object is the one place where a class is known only at run time.
+Object is the one place where a class is known only at run time. A box is
+opaque: it is used only as a whole.
 
 - A value stored where an Object goes is boxed, with its class.
+- A box can be stored, sent, received, appended (by the format of the class it
+  holds) and compared with `==` and `!=`.
 - `isPoint is v Point` tests the box's class, exactly.
-- `match v` takes the value out as the class it holds.
-- `p := v`, with p a Point, unboxes; the class is checked at run time.
-- A message to an Object is looked up in the boxed value's class at run time.
+- `match v` takes a copy of the value out, as the class it holds. That is the
+  only way to it: a message to a box, a path through one (`v.x`), or a box
+  where a class is wanted is a compile error. A changed value goes back with
+  `:=`, `put` or `push`.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.
+- A box changes class only by being replaced; nothing changes a value inside
+  one, so copies share it.
 
 ### Closed Objects
 
@@ -189,8 +194,9 @@ reads as `Object of Circle Nil Square`.
 - Its values are boxes, like Object's. Storing a member boxes it; storing any
   other class is a compile error.
 - `:=` takes any member, changing the box's class.
-- A closed Object goes where a wider one goes as it is. From Object, or from a
-  closed Object with other members, the class is checked at run time.
+- A closed Object goes where a wider one goes as it is: one that holds all
+  its members. Nothing else goes into it, except a message that `receive` or
+  `call` puts into a variable of its class: that is checked as it comes in.
 - It is abstract unless `Nil` is a member; then its prototype is nil.
 - It has no fields, methods or format of its own: messages go to its classes.
 

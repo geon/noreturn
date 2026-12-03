@@ -36,6 +36,7 @@ send relay 2
 
 # 2. Fairness: an actor that keeps messaging itself doesn't starve one with a higher address.
 let spinner Address run 0 [ n |
+    let self Address              # what it is sent: checked as it comes in
     loop [
         receive self sender
         let line String

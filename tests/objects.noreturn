@@ -1,10 +1,9 @@
-# objects.noreturn: Object, the one dynamic class. Values of several classes
-# boxed into an array; `is` testing the exact class; unboxing with :=;
-# messages and paths sent through a box, to built-in messages and methods;
-# copy on write of a shared box; append of Objects, nil included; a method
-# with an Object parameter; == on records, arrays, Strings and Objects; paths
-# read through a box, in a condition too. Ends with an unboxing of the wrong
-# class.
+# objects.noreturn: Object, the one dynamic class. A box holds a value with
+# its class. Values of several classes are boxed into an array; `is` tests
+# the exact class; append and == see the class a box holds. Nothing else
+# reaches into a box: match takes the value out, and a changed value is put
+# back. A copy of an array of boxes shares them until one changes. A method
+# takes an Object parameter. == on records, arrays, Strings and Objects.
 
 import "console" console
 
@@ -13,7 +12,6 @@ let Point3 Point field z Int
 let Ints Array of Int
 let Things Array of Object
 
-Point define move [ p dx Int dy Int | p.x + dx; p.y + dy ]
 Things define keep [ list item Object | list push item ]
 
 let p Point
@@ -26,23 +24,23 @@ things push 5 push "five" push p push nil push ints
 things keep q
 things keep 2.5
 
+# Each box: its value taken out, changed and put back. Point3 is a class of
+# its own, so the Point case doesn't take it.
 let copy things
-things.0 + 1
-things.1 append "!"
-things.2.x + 10
-things.2 move 1 2
-things.4 push 8
-things.4.0 + 100
+let all Range until things.length
+for k all [
+    match things.k
+        Int [ n | n + 1; things put k n ]
+        String [ text | text append "!"; things put k text ]
+        Point [ r | r.x + 11; r.y + 2; things put k r ]
+        Ints [ list | list push 8; list.0 + 100; things put k list ]
+        else [ ]
+]
 
 let isPoint Bool is things.2 Point
 let isPoint3 Bool is things.5 Point
 let isNil Bool is things.3 Nil
 let isInt Bool is things.0 Int
-
-let back Point
-back := things.2
-let n 0
-n := things.0
 
 let line String
 line append things
@@ -52,7 +50,6 @@ line append copy
 send console line
 line := ""
 line append isPoint append " " append isPoint3 append " " append isNil append " " append isInt
-line append " " append back.x append " " append back.y append " " append n
 send console line
 
 let points 0
@@ -100,19 +97,3 @@ eq == things.3 nil
 line append " " append eq
 send console line
 
-let k 1
-let px things.2.x
-let len things.1.length
-let second things.4.k
-let read String
-read append px append " " append len append " " append second
-let loops 0
-loop [
-    let big Bool > things.4.k 7
-    loops + 1
-    if big [ stop ]
-]
-read append " " append loops
-send console read
-
-back := things.0

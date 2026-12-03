@@ -79,15 +79,18 @@ send console line
 let equal Bool == ps.1 p
 if equal [ send console "ps.1 == p" ]
 
-# ---- records in dynamic places ----
+# ---- records in boxes ----
 
 let Things Array of Object
 let things Things
 things push p push 5
-things.0.x + 1                    # checked at runtime
-let isPoint false
+match things.0                    # a box is opened with match
+    Point [ boxed |
+        boxed.x + 1
+        things put 0 boxed        # a changed value goes back in
+    ]
+    else [ ]
 let isPoint Bool is things.0 Point
-if isPoint [ isPoint := true ]
 let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
 send console line
@@ -96,9 +99,10 @@ send console line
 let Tally Record
     field count Int
     field sum Int
-let tally Address run Tally [ t |
+let Adder Address of Int
+let tally Adder run Tally [ t |
     loop [
-        receive amount
+        receive amount            # an Int
         t.count + 1
         t.sum + amount
         let line String

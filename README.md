@@ -91,7 +91,7 @@ let Entry Pair of String Int        # set takes a String and an Int
 
 Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class, and a class with an unbound parameter. `Address`'s prototype is nowhere; `run` binds an address to a new actor.
 
-The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked and compiled once for each class it is used on, so each version knows the classes it works with, and a call whose receiver's class is known calls its version directly. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, whose class is known only at run time. An Object goes where a specific class is expected only once unboxed. `match` runs a case per class, each taking the value as its class:
+The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked and compiled once for each class it is used on, so each version knows the classes it works with, and a call whose receiver's class is known calls its version directly. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, whose class is known only at run time. An Object is opaque: it can be stored, sent, appended and compared, and nothing else. `match` is the only way to the value inside, with a case per class, each taking a copy of the value as its class:
 
 ```
 receive message
@@ -101,9 +101,20 @@ match message
     else [ ]                 # an Object can be anything: its match needs an else
 ```
 
-An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `p := v` also unboxes, checking the class at run time, and `isPoint is v Point` tests a value's exact class.
+An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `isPoint is v Point` tests a value's exact class.
 
-A message sent to an Object is dispatched on its class at run time. If that class doesn't take the message, the program stops: `String does not understand '+'`.
+A message to an Object, a path through one (`message.x`) or an Object where a class is wanted is a compile error, so every message is checked before the program runs. To change a value in a box, take it out, change it, and put it back:
+
+```
+match things.0
+    Point [ p |
+        p.x + 1
+        things put 0 p
+    ]
+    else [ ]
+```
+
+The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
 
 Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `loop` and `for` are C loops, and a method is one C function per class it is used on.
 
@@ -182,7 +193,7 @@ size parse value                  # the Int (or Float) value spells; unchanged i
 space isSpace text.0              # a space, a tab, a carriage return or a newline
 ```
 
-These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is unboxed before it is passed (`let text String` then `text := line`). `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
+These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is taken out with `match` before it is passed. `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
 A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A path can't change a Byte in place: write `text put 0 72`, not `text.0 := 72`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
 

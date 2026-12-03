@@ -2,19 +2,36 @@
 #
 #     contents readFile "notes.txt"          the file's bytes; unchanged if it can't be read
 #     written writeFile "notes.txt" text     true if the file was written, replacing it
+#
+# Relative paths start from the working directory.
 
 String define readFile [ contents path String |
-    send files path
-    receive reply
-    let read Bool is reply String
-    if read [ contents := reply ]
+    `
+        char *p = nr_c_path($path);
+        FILE *f = fopen(p, "rb");
+        free(p);
+        if (f) {
+            NrString *text = NULL;
+            char buf[65536];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&text, buf, (long)n);
+            if (!ferror(f)) NrString_assign(&$contents, text);
+            NrString_release(text);
+            fclose(f);
+        }
+    `
 ]
 
 Bool define writeFile [ written path String text String |
-    let request FileWrite
-    request.path := path
-    request.text := text
-    send files request
-    receive reply
-    written := reply
+    `
+        char *p = nr_c_path($path);
+        FILE *f = fopen(p, "wb");
+        free(p);
+        $written = 0;
+        if (f) {
+            long n = NrString_len($text);
+            int ok = n == 0 || fwrite($text->data, 1, (size_t)n, f) == (size_t)n;
+            $written = fclose(f) == 0 && ok;
+        }
+    `
 ]

@@ -2297,11 +2297,10 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0, the
- * network 1 and files 2. */
+ * addresses of it reach nothing. -1 is nowhere; the console is 0 and the
+ * network 1. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
-static NrBox *nr_files_answer(NrBox *request);          /* generated: see files below */
 /* Generated, since they know the program's classes: boxing a String or an
  * Address, an Int or an Address out of a box (1 if it holds one), a Listen's
  * port and listener (0 if it is no Listen). */
@@ -2311,7 +2310,7 @@ static int nr_net_int(NrBox *b, int64_t *v);
 static int nr_net_is_address(NrBox *b, int64_t *v);
 static int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener);
 
-typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_FILES, NR_SOCKET } NrKind;
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
 /* What a connection does with what it reads: keep it until asked, send every
  * line to its owner as it arrives, or answer one request at a time. */
 enum { NR_HOLD, NR_PUSH, NR_PULL };
@@ -2348,7 +2347,6 @@ typedef struct {
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
 #define NR_CONSOLE_ADDR 0LL
 #define NR_NETWORK_ADDR 1LL
-#define NR_FILES_ADDR 2LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2493,11 +2491,6 @@ NR_FN void nr_send(int64_t *self_addr, int64_t to, NrBox *body) {
         } else {
             nr_socket_write(to, body);
         }
-    } else if (b->kind == NR_FILES) {  /* answered at once, to the sending frame */
-        int64_t me = nr_frame_address(self_addr);
-        NrBox *reply = nr_files_answer(body);
-        nr_enqueue(me, reply, NR_FILES_ADDR);
-        nr_Object_release(reply);
     } else {
         nr_enqueue(to, body, nr_frame_address(self_addr));
     }
@@ -2780,8 +2773,8 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    NrKind kinds[] = {NR_CONSOLE, NR_NETWORK, NR_FILES};
-    for (int k = 0; k < 3; k++) {
+    NrKind kinds[] = {NR_CONSOLE, NR_NETWORK};
+    for (int k = 0; k < 2; k++) {
         int64_t addr = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
         NR_MAILBOX(addr)->kind = kinds[k];
     }
@@ -2792,43 +2785,13 @@ NR_FN void nr_finish(void) {
     while (nr_step()) {}
 }
 
-/* ---- files ----
- * Send files a path to read that file: the answer is a String with its bytes,
- * or nil if it can't be read. Send it a FileWrite to write its text to its
- * path, replacing the file: the answer is true if it was written. Relative
- * paths start from the working directory. nr_files_answer, generated, takes
- * the request apart; these do the work. */
-
-static char *nr_c_path(const NrString *path) {
+/* A String as a C string, for C text in libraries: malloc'd, the caller frees it. */
+NR_FN char *nr_c_path(const NrString *path) {
     long n = NrString_len(path);
     char *p = nr_alloc((size_t)n + 1);
     if (n) memcpy(p, path->data, (size_t)n);
     p[n] = 0;
     return p;
-}
-
-/* The file's bytes into *text; 0 if it can't be read. */
-NR_FN int nr_file_read(const NrString *path, NrString **text) {
-    char *p = nr_c_path(path);
-    FILE *f = fopen(p, "rb");
-    free(p);
-    if (!f) return 0;
-    char buf[65536];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(text, buf, (long)n);
-    int failed = ferror(f);
-    fclose(f);
-    return !failed;
-}
-
-NR_FN uint8_t nr_file_write(const NrString *path, const NrString *text) {
-    char *p = nr_c_path(path);
-    FILE *f = fopen(p, "wb");
-    free(p);
-    if (!f) return 0;
-    long n = NrString_len(text);
-    int ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
-    return (fclose(f) == 0) && ok;
 }
 
 /* An Address as append writes it. */
@@ -2854,11 +2817,7 @@ NR_FN void nr_console_print_text(const char *text, long n) {
 
 
 NR_ARRAY_OF(nr_A_Strings, NrString *, NrString_retain, NrString_release)
-typedef struct { NrString * f_path; NrString * f_text; } nr_R_FileWrite;
-NR_FN inline void nr_R_FileWrite_retain(nr_R_FileWrite v) { NrString_retain(v.f_path); NrString_retain(v.f_text); }
-NR_FN inline void nr_R_FileWrite_release(nr_R_FileWrite v) { NrString_release(v.f_path); NrString_release(v.f_text); }
-NR_FN inline void nr_R_FileWrite_assign(nr_R_FileWrite *p, nr_R_FileWrite v) { nr_R_FileWrite_retain(v); nr_R_FileWrite_release(*p); *p = v; }
-enum { NR_CLS_Nil, NR_CLS_String, NR_CLS_FileWrite, NR_CLS_Bool };
+enum { NR_CLS_Nil };
 
 
 NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_needle, int64_t v_start);
@@ -2877,19 +2836,12 @@ NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_main(void);
-NR_FN NrBox *nr_files_answer(NrBox *request);
 NR_FN NrBox *nr_net_text(NrString *b);
 NR_FN NrBox *nr_net_address(int64_t b);
 NR_FN int nr_net_int(NrBox *b, int64_t *v);
 NR_FN int nr_net_is_address(NrBox *b, int64_t *v);
 NR_FN int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener);
 static void nr_append_Object(NrString **s, NrBox *b);
-NR_FN NrBox *nr_box_String(NrString * v);
-NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt);
-NR_FN NrBox *nr_box_FileWrite(nr_R_FileWrite v);
-NR_FN nr_R_FileWrite nr_unbox_FileWrite(NrBox *b, const char *fmt);
-NR_FN NrBox *nr_box_Bool(uint8_t v);
-NR_FN uint8_t nr_unbox_Bool(NrBox *b, const char *fmt);
 static const char *nr_class_name(int cls);
 NR_FN void nr_Object_release(NrBox *b);
 NR_FN void nr_Object_unique(NrBox **p);
@@ -3350,69 +3302,42 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
 }
 
 NR_FN void nr_m_String_readFile(NrString * *self, NrString * v_path) {
-    int64_t my_addr = -1;
-    NrBox * v_reply = NULL; (void)v_reply;
-    uint8_t v_read = 0; (void)v_read;
-    /* line 7 */
-    NrBox *t1 = nr_box_String(v_path);
-    nr_send(&my_addr, NR_FILES_ADDR, t1);
-    nr_Object_release(t1);
-    /* line 8 */
-    { NrBox *t2 = nr_receive(&my_addr);
-        nr_Object_assign(&v_reply, t2);
-        nr_Object_release(t2); }
+    NrString_retain(v_path);
     /* line 9 */
-    v_read = 0;
-    NrBox * t3 = v_reply;
-    v_read = nr_class_of(t3) == NR_CLS_String;
-    /* line 10 */
-    if ((v_read)) {
-        /* line 10 */
-        NrBox * t4 = v_reply;
-        nr_Object_retain(t4);
-        NrString * t5 = nr_unbox_String(t4, ":=: this is String, cannot hold %s");
-        NrString_assign(self, t5);
-        nr_Object_release(t4);
+    {
+        char *p = nr_c_path(v_path);
+        FILE *f = fopen(p, "rb");
+        free(p);
+        if (f) {
+            NrString *text = NULL;
+            char buf[65536];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&text, buf, (long)n);
+            if (!ferror(f)) NrString_assign(&(*self), text);
+            NrString_release(text);
+            fclose(f);
+        }
     }
-    nr_frame_exit(my_addr);
-    nr_Object_release(v_reply);
+    NrString_release(v_path);
 }
 
 NR_FN void nr_m_Bool_writeFile(uint8_t *self, NrString * v_path, NrString * v_text) {
-    int64_t my_addr = -1;
-    nr_R_FileWrite v_request = ((nr_R_FileWrite){NULL, NULL}); (void)v_request;
-    NrBox * v_reply = NULL; (void)v_reply;
-    /* line 14 */
-    nr_R_FileWrite_assign(&v_request, ((nr_R_FileWrite){NULL, NULL}));
-    /* line 15 */
-    NrString * t1 = v_path;
-    { NrString * *t2 = &(&v_request)->f_path;
-        NrString_retain(t1);
-        NrString_assign(t2, t1);
-        NrString_release(t1);
+    NrString_retain(v_path);
+    NrString_retain(v_text);
+    /* line 26 */
+    {
+        char *p = nr_c_path(v_path);
+        FILE *f = fopen(p, "wb");
+        free(p);
+        (*self) = 0;
+        if (f) {
+            long n = NrString_len(v_text);
+            int ok = n == 0 || fwrite(v_text->data, 1, (size_t)n, f) == (size_t)n;
+            (*self) = fclose(f) == 0 && ok;
+        }
     }
-    /* line 16 */
-    NrString * t3 = v_text;
-    { NrString * *t4 = &(&v_request)->f_text;
-        NrString_retain(t3);
-        NrString_assign(t4, t3);
-        NrString_release(t3);
-    }
-    /* line 17 */
-    NrBox *t5 = nr_box_FileWrite(v_request);
-    nr_send(&my_addr, NR_FILES_ADDR, t5);
-    nr_Object_release(t5);
-    /* line 18 */
-    { NrBox *t6 = nr_receive(&my_addr);
-        nr_Object_assign(&v_reply, t6);
-        nr_Object_release(t6); }
-    /* line 19 */
-    NrBox * t7 = v_reply;
-    uint8_t t8 = nr_unbox_Bool(t7, ":=: this is Bool, cannot hold %s");
-    (*self) = t8;
-    nr_frame_exit(my_addr);
-    nr_R_FileWrite_release(v_request);
-    nr_Object_release(v_reply);
+    NrString_release(v_path);
+    NrString_release(v_text);
 }
 
 NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
@@ -3587,22 +3512,6 @@ static void nr_main(void) {
     NrString_release(v_missing);
 }
 
-NR_FN NrBox *nr_files_answer(NrBox *request) {
-    switch (nr_class_of(request)) {
-    case NR_CLS_String: {
-        NrString *t = NULL;
-        if (!nr_file_read(*(NrString **)NR_PAYLOAD(request), &t)) { NrString_release(t); return NULL; }
-        NrBox *b = nr_box_String(t);
-        NrString_release(t);
-        return b; }
-    case NR_CLS_FileWrite: {
-        nr_R_FileWrite *w = NR_PAYLOAD(request);
-        return nr_box_Bool(nr_file_write(w->f_path, w->f_text)); }
-    }
-    nr_fail("files: expected a path to read, or a FileWrite, got %s", nr_class_name(nr_class_of(request)));
-    return NULL;
-}
-
 NR_FN NrBox *nr_net_text(NrString *b) {
     (void)b; return NULL;
 }
@@ -3626,57 +3535,12 @@ NR_FN int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener) {
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
-    case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
-        break; }
-    case NR_CLS_FileWrite: {
-        nr_fail("not supported yet: append of FileWrite");
-        break; }
-    case NR_CLS_Bool: {
-        nr_str_append_bool(s, (*(uint8_t *)NR_PAYLOAD(b)));
-        break; }
     }
-}
-
-NR_FN NrBox *nr_box_String(NrString * v) {
-    NrBox *b = nr_box_new(NR_CLS_String, sizeof(NrString *));
-    (*(NrString * *)NR_PAYLOAD(b)) = v; NrString_retain(v);
-    return b;
-}
-
-NR_FN NrString * nr_unbox_String(NrBox *b, const char *fmt) {
-    if (nr_class_of(b) != NR_CLS_String) nr_fail(fmt, nr_class_name(nr_class_of(b)));
-    return (*(NrString * *)NR_PAYLOAD(b));
-}
-
-NR_FN NrBox *nr_box_FileWrite(nr_R_FileWrite v) {
-    NrBox *b = nr_box_new(NR_CLS_FileWrite, sizeof(nr_R_FileWrite));
-    (*(nr_R_FileWrite *)NR_PAYLOAD(b)) = v; nr_R_FileWrite_retain(v);
-    return b;
-}
-
-NR_FN nr_R_FileWrite nr_unbox_FileWrite(NrBox *b, const char *fmt) {
-    if (nr_class_of(b) != NR_CLS_FileWrite) nr_fail(fmt, nr_class_name(nr_class_of(b)));
-    return (*(nr_R_FileWrite *)NR_PAYLOAD(b));
-}
-
-NR_FN NrBox *nr_box_Bool(uint8_t v) {
-    NrBox *b = nr_box_new(NR_CLS_Bool, sizeof(uint8_t));
-    (*(uint8_t *)NR_PAYLOAD(b)) = v;
-    return b;
-}
-
-NR_FN uint8_t nr_unbox_Bool(NrBox *b, const char *fmt) {
-    if (nr_class_of(b) != NR_CLS_Bool) nr_fail(fmt, nr_class_name(nr_class_of(b)));
-    return (*(uint8_t *)NR_PAYLOAD(b));
 }
 
 static const char *nr_class_name(int cls) {
     switch (cls) {
     case NR_CLS_Nil: return "Nil";
-    case NR_CLS_String: return "String";
-    case NR_CLS_FileWrite: return "FileWrite";
-    case NR_CLS_Bool: return "Bool";
     }
     return "Object";
 }
@@ -3684,8 +3548,6 @@ static const char *nr_class_name(int cls) {
 NR_FN void nr_Object_release(NrBox *b) {
     if (!b || --b->rc) return;
     switch (b->cls) {
-    case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
-    case NR_CLS_FileWrite: nr_R_FileWrite_release((*(nr_R_FileWrite *)NR_PAYLOAD(b))); break;
     }
     free(b);
 }
@@ -3695,9 +3557,6 @@ NR_FN void nr_Object_unique(NrBox **p) {
     if (!b || b->rc == 1) return;
     size_t size = 0;
     switch (b->cls) {
-    case NR_CLS_String: size = sizeof(NrString *); break;
-    case NR_CLS_FileWrite: size = sizeof(nr_R_FileWrite); break;
-    case NR_CLS_Bool: size = sizeof(uint8_t); break;
     }
     NrBox *c = nr_alloc(sizeof(NrBox) + size);
     memcpy(c, b, sizeof(NrBox) + size);
@@ -3705,8 +3564,6 @@ NR_FN void nr_Object_unique(NrBox **p) {
     b->rc--;
     *p = b = c;
     switch (b->cls) {
-    case NR_CLS_String: NrString_retain((*(NrString * *)NR_PAYLOAD(b))); break;
-    case NR_CLS_FileWrite: nr_R_FileWrite_retain((*(nr_R_FileWrite *)NR_PAYLOAD(b))); break;
     }
 }
 

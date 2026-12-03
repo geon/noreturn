@@ -191,8 +191,20 @@ Each stage ends with every example and test passing and the benchmarks run.
   result a byte at a time. The user chose not to add a bulk copy for now.
 - Not supported yet, as compile errors ("not supported yet: ..."): whatever
   no example or test reached; `noreturn_emit.py`'s `not_yet` calls list them.
-- Next: nothing staged. Candidates: the open questions above, the Float
-  printing, and what the `not_yet` errors leave out.
+- C text (C between backticks, a statement of its own, `$name` for a
+  variable) is allowed in the prelude and `std/` only. Files moved onto it: `std/files`
+  calls fopen directly, and the `files` address, `FileWrite`, the
+  `NR_FILES` mailbox kind and the generated `nr_files_answer` are gone. With
+  one reserved slot fewer, a new actor's address is one lower (the
+  `mailboxes` expected output changed for that). Every name C text
+  mentions counts as changed, so a parameter it names is retained.
+- Next, if C text reads well: the network the same way. The core would keep
+  one primitive, a frame waiting until a file descriptor is readable, and
+  the socket code, `Listen`, `NR_SOCKET` and the generated `nr_net_`
+  functions would move to `std/`. Then the numeric and format primitives
+  (`sqrt` and the like, `readFloat`, `appendFloat`, `appendDecimal`) as
+  prelude methods. Comparisons can't move: they set a Bool from two
+  arguments of any class, and methods dispatch on the receiver alone.
 
 ## Stage 4
 

@@ -14,9 +14,19 @@ A method is checked once per receiver class (as the Self compiler did),
 with its parameter classes taken from the first call. A later call with
 other argument classes is an error.
 """
+import re
+
 from noreturnc import BUILTIN_CLASSES, LITERALS, OPS, CompileError
 
 OBJECT = "Object"
+
+
+C_NAME_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def c_names(text):
+    """The variables C text names, as $name."""
+    return C_NAME_RE.findall(text)
 
 
 class Scope:
@@ -49,8 +59,7 @@ class Classes:
         # record class -> [(field name, class)], inherited fields first. Range is built in.
         self.fields = {"Record": [],
                        "Range": [("from", "Int"), ("until", "Int"), ("step", "Int")],
-                       "Listen": [("port", "Int"), ("listener", "Address")],
-                       "FileWrite": [("path", "String"), ("text", "String")]}
+                       "Listen": [("port", "Int"), ("listener", "Address")]}
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
         self.params = {}    # class -> the parameters it declares, in order
@@ -251,7 +260,7 @@ class Checker:
         self.scopes = []
         for _ in modules:
             scope = Scope()
-            scope.vars.update(console="Address", network="Address", files="Address")
+            scope.vars.update(console="Address", network="Address")
             self.scopes.append(scope)
         self.main = self.scopes[-1]
         # A method or format block sees the top level of the module that defines it.
@@ -542,6 +551,10 @@ class Checker:
             name = a[0].val
             if name not in scope.vars:
                 scope.vars[name] = OBJECT  # messages are dynamic
+        elif m.name == "c":
+            for name in c_names(a[0].val):
+                if scope.lookup(name) is None:
+                    raise CompileError(m.line, f"C text: ${name} is no variable here")
 
     def check_msg(self, t, m, scope):
         name, line = m.name, m.line

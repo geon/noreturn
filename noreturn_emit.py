@@ -33,7 +33,7 @@ class. The classes that meet Object are known only once the whole program is
 generated, so the cases, and the boxes' own functions, are made last.
 """
 from noreturnc import BUILTINS, OPS, CompileError, c_string, let_targets
-from noreturn_types import Scope
+from noreturn_types import C_NAME_RE, Scope, c_names
 
 # The classes the runtime writes itself while they keep the prelude's format.
 DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
@@ -84,6 +84,8 @@ def changed_names(stmts, acc):
         for m in s.msgs:
             if s.target == ("frame",) and m.name in ("for", "receive"):
                 acc.add(m.args[0].val)
+            if s.target == ("frame",) and m.name == "c":  # C text: it may change any variable it names
+                acc.update(c_names(m.args[0].val))
             for a in m.args:
                 if a.kind == "block" and a.val[0] is None:
                     changed_names(a.val[1], acc)
@@ -109,7 +111,6 @@ class Emitter:
         self.formats_made = False  # after this, a format is generated as soon as it is needed
         self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
         self.sites = []    # [Site]
-        self.uses_files = False  # nr_files_answer reads and writes, rather than failing
         self.uses_network = False  # the nr_net_ functions box and read, rather than finding nothing
         self.equals = set()  # classes whose nr_eq_<class> is generated
         self.compares_objects = False  # == on Objects: nr_eq_Object is generated last
@@ -127,7 +128,7 @@ class Emitter:
     def ctype(self, cls, line):
         if cls in C_TYPES:
             return C_TYPES[cls]
-        if cls in ("FileWrite", "Listen") and cls not in self.made:  # built-in records, declared when used
+        if cls == "Listen" and cls not in self.made:  # a built-in record, declared when used
             self.declare(cls, line)
         if cls in self.made:
             return f"nr_A_{cls} *" if self.classes.is_array(cls) else f"nr_R_{cls}"
@@ -453,26 +454,6 @@ class Emitter:
         """Fill in the dispatch cases, until no new class meets Object, then the
         functions of the boxes themselves."""
         self.site("append")  # the console writes any message
-        answer = ["    switch (nr_class_of(request)) {"]
-        if self.uses_files:
-            text, write = self.class_id("String"), self.class_id("FileWrite")
-            self.class_id("Bool")  # the answer to a write
-            self.ctype("FileWrite", 0)
-            answer += [f"    case {text}: {{",
-                       "        NrString *t = NULL;",
-                       "        if (!nr_file_read(*(NrString **)NR_PAYLOAD(request), &t)) { NrString_release(t); return NULL; }",
-                       "        NrBox *b = nr_box_String(t);",
-                       "        NrString_release(t);",
-                       "        return b; }",
-                       f"    case {write}: {{",
-                       "        nr_R_FileWrite *w = NR_PAYLOAD(request);",
-                       "        return nr_box_Bool(nr_file_write(w->f_path, w->f_text)); }"]
-        answer += ["    }",
-                   "    nr_fail(\"files: expected a path to read, or a FileWrite, got %s\", "
-                   "nr_class_name(nr_class_of(request)));",
-                   "    return NULL;"]
-        proto = "NR_FN NrBox *nr_files_answer(NrBox *request)"
-        self.functions.append((proto, [proto + " {"] + answer + ["}"]))
         self.gen_network()
         progress = True
         while progress:
@@ -613,7 +594,7 @@ class Frame:
     def vtype(self, name, line):
         t = self.scope.vars.get(name)
         if t is None:
-            if name in ("console", "network", "files"):
+            if name in ("console", "network"):
                 return "Address"
             t = self.scope.lookup(name)
             if t is None:
@@ -628,9 +609,6 @@ class Frame:
         t = self.vtype(name, line)
         if name == "console" and t == "Address":
             return "NR_CONSOLE_ADDR", t
-        if name == "files" and t == "Address":
-            self.em.uses_files = True
-            return "NR_FILES_ADDR", t
         if name == "network" and t == "Address":
             self.em.uses_network = True
             return "NR_NETWORK_ADDR", t
@@ -1291,8 +1269,25 @@ class Frame:
                 heap = self.em.managed(t)
                 self.emit(f"{heap}_assign(&{target}, {v});" if heap else f"{target} = {v};", depth + 1)
             self.emit(f"nr_Object_release({got}); }}", depth + 1)
+        elif m.name == "c":
+            self.gen_c(m, depth)
         else:
             raise not_yet(m.line, m.name)
+
+    def gen_c(self, m, depth):
+        """C text in place, in a block of its own, each $name its variable's C lvalue."""
+        lines = m.args[0].val.split("\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        margin = min((len(l) - len(l.lstrip(" ")) for l in lines if l.strip()), default=0)
+        def sub(match):
+            return self.var(match.group(1), m.line)[0]
+        self.emit("{", depth)
+        for line in lines:
+            self.emit(C_NAME_RE.sub(sub, line[margin:]).rstrip(), depth + 1)
+        self.emit("}", depth)
 
     def gen_for(self, m, depth):
         name, source, body = m.args

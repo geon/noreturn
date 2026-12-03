@@ -2297,11 +2297,10 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  *
  * An address is a mailbox slot and the slot's generation: gen << 32 | slot.
  * A freed mailbox's slot is reused with the next generation, so older
- * addresses of it reach nothing. -1 is nowhere; the console is 0, the
- * network 1 and files 2. */
+ * addresses of it reach nothing. -1 is nowhere; the console is 0 and the
+ * network 1. */
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
-static NrBox *nr_files_answer(NrBox *request);          /* generated: see files below */
 /* Generated, since they know the program's classes: boxing a String or an
  * Address, an Int or an Address out of a box (1 if it holds one), a Listen's
  * port and listener (0 if it is no Listen). */
@@ -2311,7 +2310,7 @@ static int nr_net_int(NrBox *b, int64_t *v);
 static int nr_net_is_address(NrBox *b, int64_t *v);
 static int nr_net_listen_request(NrBox *b, int64_t *port, int64_t *listener);
 
-typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_FILES, NR_SOCKET } NrKind;
+typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE, NR_NETWORK, NR_SOCKET } NrKind;
 /* What a connection does with what it reads: keep it until asked, send every
  * line to its owner as it arrives, or answer one request at a time. */
 enum { NR_HOLD, NR_PUSH, NR_PULL };
@@ -2348,7 +2347,6 @@ typedef struct {
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
 #define NR_CONSOLE_ADDR 0LL
 #define NR_NETWORK_ADDR 1LL
-#define NR_FILES_ADDR 2LL
 
 static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
@@ -2493,11 +2491,6 @@ NR_FN void nr_send(int64_t *self_addr, int64_t to, NrBox *body) {
         } else {
             nr_socket_write(to, body);
         }
-    } else if (b->kind == NR_FILES) {  /* answered at once, to the sending frame */
-        int64_t me = nr_frame_address(self_addr);
-        NrBox *reply = nr_files_answer(body);
-        nr_enqueue(me, reply, NR_FILES_ADDR);
-        nr_Object_release(reply);
     } else {
         nr_enqueue(to, body, nr_frame_address(self_addr));
     }
@@ -2780,8 +2773,8 @@ static void nr_start(void) {
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
-    NrKind kinds[] = {NR_CONSOLE, NR_NETWORK, NR_FILES};
-    for (int k = 0; k < 3; k++) {
+    NrKind kinds[] = {NR_CONSOLE, NR_NETWORK};
+    for (int k = 0; k < 2; k++) {
         int64_t addr = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
         NR_MAILBOX(addr)->kind = kinds[k];
     }
@@ -2792,43 +2785,13 @@ NR_FN void nr_finish(void) {
     while (nr_step()) {}
 }
 
-/* ---- files ----
- * Send files a path to read that file: the answer is a String with its bytes,
- * or nil if it can't be read. Send it a FileWrite to write its text to its
- * path, replacing the file: the answer is true if it was written. Relative
- * paths start from the working directory. nr_files_answer, generated, takes
- * the request apart; these do the work. */
-
-static char *nr_c_path(const NrString *path) {
+/* A String as a C string, for C text in libraries: malloc'd, the caller frees it. */
+NR_FN char *nr_c_path(const NrString *path) {
     long n = NrString_len(path);
     char *p = nr_alloc((size_t)n + 1);
     if (n) memcpy(p, path->data, (size_t)n);
     p[n] = 0;
     return p;
-}
-
-/* The file's bytes into *text; 0 if it can't be read. */
-NR_FN int nr_file_read(const NrString *path, NrString **text) {
-    char *p = nr_c_path(path);
-    FILE *f = fopen(p, "rb");
-    free(p);
-    if (!f) return 0;
-    char buf[65536];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(text, buf, (long)n);
-    int failed = ferror(f);
-    fclose(f);
-    return !failed;
-}
-
-NR_FN uint8_t nr_file_write(const NrString *path, const NrString *text) {
-    char *p = nr_c_path(path);
-    FILE *f = fopen(p, "wb");
-    free(p);
-    if (!f) return 0;
-    long n = NrString_len(text);
-    int ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
-    return (fclose(f) == 0) && ok;
 }
 
 /* An Address as append writes it. */
@@ -2873,7 +2836,6 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Permuter_permute(nr_R_Permuter *self, int64_t v_n);
 static void nr_module0(void);
 static void nr_main(void);
-NR_FN NrBox *nr_files_answer(NrBox *request);
 NR_FN NrBox *nr_net_text(NrString *b);
 NR_FN NrBox *nr_net_address(int64_t b);
 NR_FN int nr_net_int(NrBox *b, int64_t *v);
@@ -3400,13 +3362,6 @@ static void nr_main(void) {
     nr_finish();
     nr_R_Permuter_release(v_p);
     NrString_release(v_line);
-}
-
-NR_FN NrBox *nr_files_answer(NrBox *request) {
-    switch (nr_class_of(request)) {
-    }
-    nr_fail("files: expected a path to read, or a FileWrite, got %s", nr_class_name(nr_class_of(request)));
-    return NULL;
 }
 
 NR_FN NrBox *nr_net_text(NrString *b) {

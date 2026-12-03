@@ -282,12 +282,12 @@ line append "total: " append total
 send console line
 ```
 
-`files` is the address of the file system. Send it a path to read that file: the answer is a String with its bytes, or `nil` if it can't be read. Send it a `FileWrite`, a built-in record with a `path` and a `text`, to write the file, replacing it: the answer is `true` if it was written. Relative paths start from the working directory. The `files` library wraps this:
+Files are read and written by the `files` library, whose methods are written in C (see C text, below). Relative paths start from the working directory:
 
 ```
 import "files"
 contents readFile "notes.txt"          # the file's bytes; unchanged if it can't be read
-written writeFile "notes.txt" text     # true if the file was written
+written writeFile "notes.txt" text     # true if the file was written, replacing it
 ```
 
 See `examples/files.noreturn`.
@@ -302,6 +302,23 @@ send network listen
 ```
 
 The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
+
+## C text
+
+The prelude and the libraries in `std/` may write C in place: C text between backticks is a statement. Each `$name` stands for that variable. This is how `std/files.noreturn` reads a file:
+
+```
+String define readFile [ contents path String |
+    `
+        char *p = nr_c_path($path);
+        FILE *f = fopen(p, "rb");
+        ...
+        if (!ferror(f)) NrString_assign(&$contents, text);
+    `
+]
+```
+
+C text works with the C types the compiler gives each class (`int64_t` for an Int, `NrString *` for a String) and the runtime's functions, so it must keep their rules: a String is replaced with `NrString_assign`, never changed in place while it may be shared. The checker can't see into it. A program's own files can't use it.
 
 ## Modules
 

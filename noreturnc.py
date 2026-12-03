@@ -18,7 +18,7 @@ See README.md and docs/spec.md for the language. In short:
     printer actor state [ state message sender | ... ]   now a new actor's address
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this frame
-    console network files                      the addresses of the terminal, network and files
+    console network                            the addresses of the terminal and the network
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,
                                                methods in the prelude
     import "./lib/geometry" Point as Vec       ./ and ../: relative to this file
@@ -85,14 +85,14 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
 BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Range",
-                   "Listen", "FileWrite", "Block"]
+                   "Listen", "Block"]
 LITERALS = ("true", "false", "nil")
 # Comparisons: messages to an answer.
 OPS = ("<", ">", "<=", ">=", "==", "!=")
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
 # The addresses every top level starts with.
-WELL_KNOWN = ("console", "network", "files")
+WELL_KNOWN = ("console", "network")
 RESERVED = {"let", "frame", "define", "length", "import", "as", *WELL_KNOWN, *FRAME_MESSAGES} | set(LITERALS)
 
 
@@ -128,8 +128,11 @@ NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|\d+)
 def lex(src, file=None):
     toks = []
     lines = src.split("\n")
-    for ln, line in enumerate(lines, 1):
-        ln = Loc(ln, file)
+    li = 0
+    while li < len(lines):
+        line = lines[li]
+        li += 1
+        ln = Loc(li, file)
         i, n = 0, len(line)
         indent = None
         while i < n:
@@ -170,6 +173,20 @@ def lex(src, file=None):
                     raise CompileError(ln, "unterminated string")
                 kind, val = "str", "".join(buf)
                 i = j + 1
+            elif c == "`":
+                # C text, a statement of its own: raw, and it may run over several
+                # lines. Tokens may follow the closing ` on its line.
+                parts, j = [], i + 1
+                while line.find("`", j) < 0:
+                    parts.append(line[j:])
+                    if li >= len(lines):
+                        raise CompileError(ln, "unterminated C text: no closing `")
+                    line, j = lines[li], 0
+                    li += 1
+                end = line.find("`", j)
+                parts.append(line[j:end])
+                kind, val = "ctext", "\n".join(parts)
+                i, n = end + 1, len(line)
             elif c.isdigit() or (c == "-" and i + 1 < n and line[i + 1].isdigit()):
                 m = re.match(r"-?\d+(\.\d+)?([eE][-+]?\d+)?", line[i:])
                 text = m.group()
@@ -293,9 +310,10 @@ def rename_classes(stmts, names):
 
 
 class Parser:
-    def __init__(self, toks, arity=None, imported_classes=(), params=()):
+    def __init__(self, toks, arity=None, imported_classes=(), params=(), trusted=False):
         self.toks = toks
         self.pos = 0
+        self.trusted = trusted  # the prelude or std/: C text allowed
         self.arity = dict(arity or BUILTINS)  # every method's arity so far, all modules
         self.depth = 0  # how many blocks deep the parser is
         # Classes: the built-in ones, the imported ones, and every capitalized let at the top level.
@@ -387,6 +405,8 @@ class Parser:
         start = self.next()
         base = start.indent
         let = None
+        if start.kind == "ctext":
+            return self.parse_c(start, base)
         if start.kind == "path":
             target = ("path",) + start.val
             if "length" in start.val[1]:
@@ -501,6 +521,14 @@ class Parser:
         if self.continues(self.peek(), base):
             raise CompileError(start.line, f"{name}: one statement at a time; start the next on a new line or after ;")
         return Stmt(("frame",), None, [Msg(name, args, start.line)], start.line)
+
+    def parse_c(self, text, base):
+        """`C text`: C, written in place. $name stands for a variable."""
+        if not self.trusted:
+            raise CompileError(text.line, "C text is only allowed in the prelude and std/")
+        if self.continues(self.peek(), base):
+            raise CompileError(text.line, "C text: one statement at a time; start the next on a new line or after ;")
+        return Stmt(("frame",), None, [Msg("c", [Arg("ctext", text.val, text.line)], text.line)], text.line)
 
     def parse_arg(self, base, msg_name):
         t = self.peek()
@@ -636,11 +664,12 @@ class Compiler:
         deps = []
         for ipath, pairs, iline in scan_imports(toks):
             deps.append((self.load(self.find(ipath, os.path.dirname(real), iline), chain + [real], iline), pairs, iline))
-        module = self.add_module(toks, deps, chain, main=not chain)
+        trusted = os.path.dirname(real) == os.path.realpath(STD_DIR)
+        module = self.add_module(toks, deps, chain, main=not chain, trusted=trusted)
         self.by_path[real] = module
         return module
 
-    def add_module(self, toks, deps, chain, main):
+    def add_module(self, toks, deps, chain, main, trusted=False):
         index = len(self.modules)
         names, imported = {}, []  # class name here -> program-wide name
         for dep, pairs, iline in deps:
@@ -652,7 +681,7 @@ class Compiler:
                     imported.append(alias)
                 elif name not in dep.values:
                     raise CompileError(iline, f"{dep.label} has no top-level value {name}")
-        parser = Parser(toks, self.arity, imported, self.param_names)
+        parser = Parser(toks, self.arity, imported, self.param_names, trusted)
         stmts = parser.parse_program()
         self.arity = parser.arity  # method arities are program-wide
         self.param_names = parser.params
@@ -685,7 +714,7 @@ class Compiler:
         self.classes = list(BUILTIN_CLASSES)
         self.arity = dict(BUILTINS)
         self.param_names = set()
-        self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False)
+        self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False, trusted=True)
         self.load(path or "main.noreturn", [], None, src)
         import noreturn_types
         import noreturn_emit

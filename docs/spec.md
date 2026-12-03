@@ -156,7 +156,7 @@ An actor is a value with a block that runs once per message sent to it:
 `address actor state [ state message sender | ... ]`. The message is an Object,
 and the sender is the Address of the frame that sent it. Every actor runs as a
 coroutine with its own stack, so its block, and anything it calls, may
-`receive` and wait. Built-in addresses: `console`, `network`, `files`.
+`receive` and wait. Built-in addresses: `console`, `network`.
 
 Actors run on one thread. Spreading them over a pool of threads would keep these
 semantics, since messages are copies, but adds nothing to the language.
@@ -166,6 +166,9 @@ semantics, since messages are copies, but adds nothing to the language.
 A file is a module. `import "path" Name other as alias` brings in its top-level
 classes and values. Methods and formats belong to classes, so they come along
 with the class. A module runs once, before the files that import it.
+
+The prelude and the standard library may write C in place: C text between
+backticks is a statement, where `$name` stands for a variable. Programs can't.
 
 ## Strings
 

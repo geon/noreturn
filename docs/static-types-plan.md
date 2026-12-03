@@ -226,8 +226,11 @@ Each stage ends with every example and test passing and the benchmarks run.
   Bool from two arguments of any class, and methods dispatch on the
   receiver alone. Arithmetic could (`Int define +`), but nothing would
   shrink much: the checker's rule for it is a few lines.
-- Possible next: a form that runs a block once in an actor of its own and
-  ends (chat's and HTTP's sessions start with a dummy `send session 0`).
+- `spawn value [ v | ... ]` runs a block once in an actor of its own, on a
+  copy of value, and the actor ends with it: an actor whose handler runs on
+  one start message (`nr_spawn`) and calls `nr_actor_end` as it returns.
+  Chat's and HTTP's sessions use it instead of an actor and a dummy
+  `send session 0`. `tests/ending.noreturn` covers it.
 
 ## Stage 4
 

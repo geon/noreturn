@@ -70,9 +70,10 @@ BUILTINS = {
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
 #   for n numbers [ ... ]   send address message   receive reply
+#   spawn value [ v | ... ]: the block runs once, in an actor of its own, on a copy of value
 #   endActor: in an actor's handler, the actor ends, at once
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
-                  "send": 2, "receive": 1, "endActor": 0}
+                  "send": 2, "receive": 1, "spawn": 2, "endActor": 0}
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
@@ -505,13 +506,15 @@ class Parser:
         return Stmt(target, let, msgs, start.line)
 
     def parse_control(self, start, base):
-        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive, endActor."""
+        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive, spawn, endActor."""
         name = start.val
         args = [self.parse_arg(base, name) for _ in range(FRAME_MESSAGES[name])]
         if name in ("for", "receive") and args[0].kind != "name":
             raise CompileError(start.line, f"expected: {name} name ...")
         if name in ("for", "receive"):
             self.local_name(Tok("name", args[0].val, start.line, 0, False, 0))
+        if name == "spawn" and (args[1].kind != "block" or args[1].val[0] is None):
+            raise CompileError(start.line, "spawn: expected a value, then a block [ v | ... ]")
         for k in BODIES.get(name, ()):
             if args[k].kind != "block" or args[k].val[0] is not None:
                 raise CompileError(start.line, f"{name}: expected a body [ ... ]")

@@ -272,17 +272,19 @@ receive reply               # suspends this frame until a message arrives
 
 Every actor runs as a coroutine with its own stack, so a handler may `receive` too. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and a busy actor gets one message per turn. See `examples/tasks.noreturn`.
 
-An actor lives until its handler runs `endActor`, which ends it at once: the handler returns, and the messages queued for it are dropped. A session that serves one client ends that way when the client leaves:
+An actor lives until its handler runs `endActor`, which ends it at once: the handler returns, and the messages queued for it are dropped. `endActor` goes in the handler's own body (inside its `if`, `loop` and `for` bodies too), not in a method or a block with parameters, and nothing may follow it there.
+
+`spawn` runs a block once, in an actor of its own, on a copy of a value, and the actor ends when the block does. Nothing else has its address: it works by sending and receiving through its own frame, so it suits a session that serves one client from start to finish:
 
 ```
-session actor client [ client start sender |
+spawn client [ client |
+    send client 0             # ask the connection for a line
+    receive line              # this session waits; others go on
     ...
-    send room bye
-    endActor
 ]
 ```
 
-`endActor` goes in the handler's own body (inside its `if`, `loop` and `for` bodies too), not in a method or a block with parameters, and nothing may follow it there.
+A spawned block may leave early with `endActor`.
 
 When a frame or an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
 

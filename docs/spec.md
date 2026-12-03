@@ -110,6 +110,7 @@ Control flow is statements, not messages:
     for n numbers [ ... ]            n is set to each element in turn
     send address message
     receive reply                    waits for a message to this frame
+    spawn value [ v | ... ]          runs the block once, in an actor of its own
     endActor                         in an actor's handler: the actor ends, at once
 
 A condition is a Bool variable, set by comparisons beforehand:
@@ -165,6 +166,10 @@ handler returns, the messages still queued for it are dropped, and its
 address reaches nothing from then on. Not in a method or a block with
 parameters; nothing may follow it in its body. An actor that never runs it
 lives as long as the program.
+
+`spawn value [ v | ... ]` runs the block once in a new actor, with a copy of
+value as its receiver; the actor ends when the block returns, or at an
+`endActor` in it. Its address is never given out.
 
 Actors run on one thread. Spreading them over a pool of threads would keep these
 semantics, since messages are copies, but adds nothing to the language.

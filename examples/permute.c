@@ -2524,6 +2524,14 @@ NR_FN void nr_actor(int64_t *self, void *env, NrHandler run, NrDrop drop) {
     b->waiter = t;
 }
 
+/* spawn value [ v | ... ]: an actor whose handler runs once, on the one
+ * message given here, and then ends. Nothing else has its address. */
+NR_FN void nr_spawn(void *env, NrHandler run, NrDrop drop) {
+    int64_t addr;
+    nr_actor(&addr, env, run, drop);
+    nr_enqueue(addr, NULL, -1);
+}
+
 /* ---- waiting on file descriptors ----
  * nr_watch(fd, addr): when fd can be read (or is closed), the actor at addr
  * gets one message, nil, from nowhere (-1); it calls nr_watch again for the

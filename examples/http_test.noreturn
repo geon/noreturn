@@ -43,8 +43,7 @@ server actor 0 [ s connection sender |
     if connected [
         let client Address
         client := connection
-        let session Address
-        session actor client [ client start sender |
+        spawn client [ client |
             let request Request
             request readFrom client
             let response Response
@@ -55,9 +54,7 @@ server actor 0 [ s connection sender |
                     response.body append "bad request\n"
                 ]
             response sendTo client
-            endActor
         ]
-        send session 0
     ]
 ]
 

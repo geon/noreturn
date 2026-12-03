@@ -525,8 +525,9 @@ class Frame:
     """One C function: a module's top level, or one version of a method."""
 
     def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False,
-                 handler=False):
+                 handler=False, once=False):
         self.em = em
+        self.once = once  # spawn's block: the actor ends when it returns
         self.handler = handler  # an actor's handler: endActor leaves it
         self.holding = []  # releases of what the enclosing for loops hold, innermost last
         self.ends = False  # endActor is in it: the cleanup at its end gets a label
@@ -818,14 +819,14 @@ class Frame:
         """A block with parameters written as an argument: its C function, and
         copies of the values it uses, taken now. Returns (function, [C argument],
         [C lines releasing the copies], [(copy, class)])."""
-        if a.val[0] is None or m.name not in BLOCK_MESSAGES + ("actor",):
+        if a.val[0] is None or m.name not in BLOCK_MESSAGES + ("actor", "spawn"):
             raise not_yet(a.line, f"a block as an argument of {m.name}")
         scope = self.em.checker.scope_for(a, self.scope)
         if scope is None:
             raise not_yet(a.line, "a block checked for more than one set of classes here")
         params, stmts = a.val
         child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True,
-                      handler=m.name == "actor")
+                      handler=m.name in ("actor", "spawn"), once=m.name == "spawn")
         child.generate()
         cargs, release, copies = [], [], []
         for name, t in child.captures.items():
@@ -1001,13 +1002,14 @@ class Frame:
     def gen_actor(self, p, args, line, depth):
         """address actor state [ state message sender | ... ]: an environment on
         the heap holding a copy of the state and of the values the handler
-        uses, and a function the actor's task calls it with, once per message."""
+        uses, and a function the actor's task calls it with, once per message.
+        With p None, spawn: the block runs once, without message or sender."""
         (state, st), ((fn, _, _, copies), _) = args
         env, run = self.em.new_name("nr_env"), self.em.new_name("nr_run")
         members = [f"{self.em.ctype(st, line)} state;"] + [f"{self.em.ctype(t, line)} {c};" for c, t in copies]
         self.em.types.append(f"typedef struct {{ {' '.join(members)} }} {env};")
-        given = ["&e->state", "message", "sender"] + [f"&e->{c}" if self.classes.is_record(t) else f"e->{c}"
-                                                       for c, t in copies]
+        given = ["&e->state"] + (["message", "sender"] if p else []) \
+            + [f"&e->{c}" if self.classes.is_record(t) else f"e->{c}" for c, t in copies]
         proto = f"static void {run}(void *env, NrBox *message, int64_t sender)"
         self.em.functions.append((proto, [proto + " {", f"    {env} *e = env;", f"    {fn}({', '.join(given)});", "}"]))
         drop = self.em.new_name("nr_drop")
@@ -1024,7 +1026,7 @@ class Frame:
             member = "state" if c is state else c
             held = self.em.managed(t)
             self.emit(f"{e}->{member} = {c};" + (f" {held}_retain({c});" if held else ""), depth + 1)
-        self.emit(f"nr_actor({p}, {e}, {run}, {drop}); }}", depth)
+        self.emit(f"nr_actor({p}, {e}, {run}, {drop}); }}" if p else f"nr_spawn({e}, {run}, {drop}); }}", depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -1232,6 +1234,11 @@ class Frame:
             self.emit(f"nr_Object_release({got}); }}", depth + 1)
         elif m.name == "c":
             self.gen_c(m, depth)
+        elif m.name == "spawn":
+            args = self.args(m, depth)
+            self.gen_actor(None, args, m.line, depth)
+            for r in args[1][0][2]:  # the block's copies, now held by the actor
+                self.emit(r, depth)
         elif m.name == "endActor":
             if not self.handler:  # the checker allows it only here
                 raise CompileError(m.line, "endActor: only in an actor's handler")
@@ -1335,6 +1342,8 @@ class Frame:
         if not self.block:
             self.em.captures[self.fn] = list(self.captures.items())
         out.extend(self.lines)
+        if self.once:
+            out.append("    nr_actor_end();")
         if self.ends:
             out.append("nr_end: ;")
         if self.module is not None:

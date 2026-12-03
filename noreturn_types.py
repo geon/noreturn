@@ -479,7 +479,9 @@ class Checker:
         _, arg, creator = fn
         params, stmts = arg.val
         if len(params) != len(param_types):
-            raise CompileError(line, f"{what}: the block needs {len(param_types)} parameters, it has {len(params)}")
+            def count(n):
+                return f"{n} parameter{'' if n == 1 else 's'}"
+            raise CompileError(line, f"{what}: the block needs {count(len(param_types))}, it has {len(params)}")
         # Where a message gives the block its classes, a declared class must say the same.
         for p, declared, given in zip(params, arg.param_classes or [], param_types):
             if declared and declared != name_of(given):
@@ -550,6 +552,9 @@ class Checker:
             if old is None or old == OBJECT:
                 scope.vars[name] = elem
             self.check_body(a[2], scope, loop=True)
+        elif m.name == "spawn":
+            st = self.type_of(a[0], scope)
+            self.check_function(self.type_of(a[1], scope), [st], m.line, "spawn", handler=True)
         elif m.name == "endActor":
             if not self.handler:
                 raise CompileError(m.line, "endActor: only in an actor's handler, not in a method or a block it calls")

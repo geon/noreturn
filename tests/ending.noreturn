@@ -1,7 +1,10 @@
-# ending.noreturn: endActor. An actor leaves its handler at once from inside a
-# for over an array; the message queued behind it is dropped; its address
-# reaches nothing; its slot is reused by the next actor, a generation later;
-# and a thousand actors that each end leave the slots as they were.
+# ending.noreturn: actors that end. endActor leaves a handler at once from
+# inside a for over an array; the message queued behind it is dropped; its
+# address reaches nothing; its slot is reused by the next actor, a generation
+# later; and a thousand actors that each end leave the slots as they were.
+# spawn runs a block once in an actor of its own, on a copy of a value: it may
+# use values from outside, receive, and leave early with endActor; a thousand
+# spawns leave the slots as they were too.
 
 let Ints Array of Int
 let numbers Ints
@@ -49,4 +52,45 @@ let last Address
 last actor 0 [ s message sender | endActor ]
 line := "after 1000 actors that ended: "
 line append last
+send console line
+
+let total 10
+let me Address
+let asker Address
+asker actor 0 [ s message sender | send sender me ]
+spawn numbers [ items |
+    items push 4                # its own copy
+    let sum total               # a value from outside, copied when spawned
+    for n items [ sum + n ]
+    send console sum
+    send asker 0
+    receive who                 # a spawned block may wait
+    let gone Bool == who me
+    if gone [ endActor ]
+    send console "not reached either"
+]
+line := "numbers outside: "
+line append numbers
+send console line
+
+# Each spawn reports to the main frame, which waits for it, so each has ended
+# before the next is made. mirror tells a frame its own address.
+let mirror Address
+mirror actor 0 [ s message sender | send sender sender ]
+send mirror 0
+receive mine
+let main Address
+main := mine
+let spawned 0
+loop [
+    let more Bool < spawned 1000
+    unless more [ stop ]
+    spawn spawned [ k | send main k ]
+    receive done
+    spawned + 1
+]
+let after Address
+after actor 0 [ s message sender | endActor ]
+line := "after 1000 spawns: "
+line append after
 send console line

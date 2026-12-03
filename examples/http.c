@@ -2524,6 +2524,14 @@ NR_FN void nr_actor(int64_t *self, void *env, NrHandler run, NrDrop drop) {
     b->waiter = t;
 }
 
+/* spawn value [ v | ... ]: an actor whose handler runs once, on the one
+ * message given here, and then ends. Nothing else has its address. */
+NR_FN void nr_spawn(void *env, NrHandler run, NrDrop drop) {
+    int64_t addr;
+    nr_actor(&addr, env, run, drop);
+    nr_enqueue(addr, NULL, -1);
+}
+
 /* ---- waiting on file descriptors ----
  * nr_watch(fd, addr): when fd can be read (or is closed), the actor at addr
  * gets one message, nil, from nowhere (-1); it calls nr_watch again for the
@@ -2772,7 +2780,7 @@ static void nr_module3(void);
 NR_FN void nr_block22(nr_R_Room *self, NrBox * v_message, int64_t v_sender);
 static void nr_run24(void *env, NrBox *message, int64_t sender);
 static void nr_drop25(void *env);
-NR_FN void nr_block27(int64_t *self, NrBox * v_start, int64_t v_sender);
+NR_FN void nr_block27(int64_t *self);
 static void nr_run29(void *env, NrBox *message, int64_t sender);
 static void nr_drop30(void *env);
 NR_FN void nr_block26(int64_t *self, NrBox * v_connection, int64_t v_sender);
@@ -4806,47 +4814,44 @@ static void nr_drop25(void *env) {
     free(e);
 }
 
-NR_FN void nr_block27(int64_t *self, NrBox * v_start, int64_t v_sender) {
+NR_FN void nr_block27(int64_t *self) {
     nr_R_Request_m1 v_request = ((nr_R_Request_m1){NULL, NULL, NULL, NULL, NULL, 0}); (void)v_request;
     nr_R_Response_m1 v_response = ((nr_R_Response_m1){0, NULL, NULL, NULL}); (void)v_response;
-    /* line 105 */
+    /* line 104 */
     nr_R_Request_m1_assign(&v_request, ((nr_R_Request_m1){NULL, NULL, NULL, NULL, NULL, 0}));
-    /* line 106 */
+    /* line 105 */
     int64_t t1 = (*self);
     nr_m_Request_m1_readFrom(&v_request, t1);
-    /* line 107 */
+    /* line 106 */
     nr_R_Response_m1_assign(&v_response, ((nr_R_Response_m1){0, NULL, NULL, NULL}));
-    /* line 108 */
+    /* line 107 */
     if (v_request.f_complete) {
-        /* line 109 */
+        /* line 108 */
         nr_R_Request_m1 t2 = v_request;
         nr_R_Request_m1_retain(t2);
         nr_m_Response_m1_route(&v_response, &t2);
         nr_R_Request_m1_release(t2);
     } else {
-        /* line 111 */
+        /* line 110 */
         { int64_t *t3 = &(&v_response)->f_status;
             (*t3) = 400LL;
         }
-        /* line 112 */
+        /* line 111 */
         { NrString * *t4 = &(&v_response)->f_body;
             nr_str_append(t4, "bad request\n", 12);
         }
     }
-    /* line 114 */
+    /* line 113 */
     int64_t t5 = (*self);
     nr_m_Response_m1_sendTo(&v_response, t5);
-    /* line 115 */
     nr_actor_end();
-    goto nr_end;
-nr_end: ;
     nr_R_Request_m1_release(v_request);
     nr_R_Response_m1_release(v_response);
 }
 
 static void nr_run29(void *env, NrBox *message, int64_t sender) {
     nr_env28 *e = env;
-    nr_block27(&e->state, message, sender);
+    nr_block27(&e->state);
 }
 
 static void nr_drop30(void *env) {
@@ -4855,10 +4860,8 @@ static void nr_drop30(void *env) {
 }
 
 NR_FN void nr_block26(int64_t *self, NrBox * v_connection, int64_t v_sender) {
-    int64_t my_addr = -1;
     uint8_t v_connected = 0; (void)v_connected;
     int64_t v_client = -1; (void)v_client;
-    int64_t v_session = -1; (void)v_session;
     /* line 99 */
     v_connected = 0;
     NrBox * t1 = v_connection;
@@ -4872,18 +4875,11 @@ NR_FN void nr_block26(int64_t *self, NrBox * v_connection, int64_t v_sender) {
         int64_t t3 = nr_unbox_Address(t2, ":=: this is Address, cannot hold %s");
         v_client = t3;
         /* line 103 */
-        v_session = -1;
-        /* line 104 */
         int64_t t4 = v_client;
         { nr_env28 *t5 = nr_alloc(sizeof *t5);
             t5->state = t4;
-        nr_actor(&v_session, t5, nr_run29, nr_drop30); }
-        /* line 117 */
-        NrBox *t6 = nr_box_Int(0LL);
-        nr_send(&my_addr, v_session, t6);
-        nr_Object_release(t6);
+        nr_spawn(t5, nr_run29, nr_drop30); }
     }
-    nr_frame_exit(my_addr);
 }
 
 static void nr_run32(void *env, NrBox *message, int64_t sender) {
@@ -4916,22 +4912,22 @@ static void nr_main(void) {
     { nr_env31 *t2 = nr_alloc(sizeof *t2);
         t2->state = 0LL;
     nr_actor(&v_server, t2, nr_run32, nr_drop33); }
-    /* line 121 */
+    /* line 118 */
     v_listen = ((nr_R_Listen_m3){0, -1});
-    /* line 122 */
+    /* line 119 */
     { int64_t *t3 = &(&v_listen)->f_port;
         (*t3) = 8081LL;
     }
-    /* line 123 */
+    /* line 120 */
     int64_t t4 = v_server;
     { int64_t *t5 = &(&v_listen)->f_listener;
         (*t5) = t4;
     }
-    /* line 124 */
+    /* line 121 */
     NrBox *t6 = nr_box_Listen_m3(v_listen);
     nr_send(&my_addr, v_network, t6);
     nr_Object_release(t6);
-    /* line 125 */
+    /* line 122 */
     nr_console_print_text("chat on http://localhost:8081", 29);
     nr_finish();
     nr_frame_exit(my_addr);

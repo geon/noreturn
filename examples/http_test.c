@@ -2289,17 +2289,19 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
 typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
-/* An actor's handler: its compiled block, called with the environment that
- * holds the actor's state and the values the block uses. */
-typedef void (*NrHandler)(void *env, NrBox *message, int64_t sender);
+/* An actor's block, compiled, called with the environment that holds the
+ * copy of its value and the values the block uses. */
+typedef void (*NrBody)(void *env);
 /* Releases what an actor's environment holds, and frees it. */
 typedef void (*NrDrop)(void *env);
 
 typedef struct NrTask {
     mco_coro *co;
     int64_t addr;
+    void *env;
+    NrBody body;
+    NrDrop drop;
     int queued;
-    int ended;            /* its handler ran endActor */
     struct NrTask *next;  /* run queue */
 } NrTask;
 
@@ -2309,9 +2311,6 @@ typedef struct {
     NrKind kind;
     int64_t gen;     /* bumped when the mailbox is freed */
     NrTask *waiter;  /* the task blocked until this mailbox gets a message */
-    void *env;
-    NrHandler run;
-    NrDrop drop;
 } NrMailbox;
 
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
@@ -2468,68 +2467,41 @@ static void nr_stack_free(void *ptr, size_t size, void *data) {
     munmap((char *)ptr - page, size + page);
 }
 
-/* An actor's task: run the handler once per message, forever. */
+/* An actor's task: its block, once. When it returns, nr_step frees the actor. */
 static void nr_actor_main(mco_coro *co) {
     NrTask *t = mco_get_user_data(co);
-    for (;;) {
-        NrMsg *m = nr_dequeue(t->addr);
-        if (!m) { nr_block_on(t->addr); continue; }
-        NrMailbox *b = NR_MAILBOX(t->addr);
-        b->run(b->env, m->body, m->sender);  /* b may move while it runs: not used after */
-        nr_drop(m);
-        if (t->ended) return;  /* the coroutine ends; nr_step frees the rest */
-        /* One message per turn, so a busy actor can't starve the others. */
-        if (NR_MAILBOX(t->addr)->head) {
-            nr_runq_push(t);
-            if (mco_yield(co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
-        }
-    }
+    t->body(t->env);
 }
 
-/* endActor: the running actor ends when its handler returns, which the
- * generated code does at once. */
-NR_FN void nr_actor_end(void) {
-    nr_current->ended = 1;
-}
-
-/* An actor that ended: its environment, its mailbox with any messages still
- * queued, and its coroutine. Its address reaches nothing from now on. */
+/* An actor whose block returned: its environment, its mailbox with any
+ * messages still queued, and its coroutine. Its address reaches nothing from
+ * now on. */
 static void nr_actor_free(NrTask *t) {
-    NrMailbox *b = NR_MAILBOX(t->addr);
-    b->drop(b->env);
-    b->env = NULL;
+    t->drop(t->env);
     nr_kill(t->addr);
     mco_destroy(t->co);
     free(t);
 }
 
-/* address actor state [ state message sender | ... ]: the receiver becomes a
- * new address, bound to a new actor, which starts on its first message. env
- * holds the state and the values the handler uses, and is the actor's. */
-NR_FN void nr_actor(int64_t *self, void *env, NrHandler run, NrDrop drop) {
+/* address run value [ v | ... ]: the receiver becomes the address of a new
+ * actor, which runs body once, starting at the next turn. env holds the copy
+ * of value and the values the block uses, and is the actor's. The block's
+ * receive reads this address's mailbox. */
+NR_FN void nr_run(int64_t *self, void *env, NrBody body, NrDrop drop) {
     *self = nr_new_address();
-    NrMailbox *b = NR_MAILBOX(*self);
-    b->kind = NR_ACTOR;
-    b->env = env;
-    b->run = run;
-    b->drop = drop;
+    NR_MAILBOX(*self)->kind = NR_ACTOR;
     NrTask *t = nr_alloc(sizeof *t);
     memset(t, 0, sizeof *t);
     t->addr = *self;
+    t->env = env;
+    t->body = body;
+    t->drop = drop;
     mco_desc desc = mco_desc_init(nr_actor_main, NR_ACTOR_STACK);
     desc.alloc_cb = nr_stack_alloc;
     desc.dealloc_cb = nr_stack_free;
     desc.user_data = t;
-    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("actor: cannot create its task");
-    b->waiter = t;
-}
-
-/* spawn value [ v | ... ]: an actor whose handler runs once, on the one
- * message given here, and then ends. Nothing else has its address. */
-NR_FN void nr_spawn(void *env, NrHandler run, NrDrop drop) {
-    int64_t addr;
-    nr_actor(&addr, env, run, drop);
-    nr_enqueue(addr, NULL, -1);
+    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("run: cannot create its task");
+    nr_runq_push(t);
 }
 
 /* ---- waiting on file descriptors ----
@@ -2601,17 +2573,25 @@ static int nr_step(void) {
     return 1;
 }
 
-/* receive name: wait until a message for this frame arrives. Returns it, owned. */
-NR_FN NrBox *nr_receive(int64_t *self_addr) {
+/* receive message sender: wait until a message for this frame arrives.
+ * Returns it, owned, and its sender. An actor that takes a message lets the
+ * others have a turn first, so one that is never short of messages can't
+ * starve them. */
+NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
     int64_t me = nr_frame_address(self_addr);
     NrMsg *m;
     if (nr_current) {
         while (!(m = nr_dequeue(me))) nr_block_on(me);
+        if (nr_runq_head) {
+            nr_runq_push(nr_current);
+            if (mco_yield(nr_current->co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+        }
     } else {  /* the main program: run the scheduler here until the message comes */
         while (!(m = nr_dequeue(me)))
             if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
     }
     NrBox *body = m->body;
+    *sender = m->sender;
     free(m);
     return body;
 }
@@ -2751,25 +2731,25 @@ NR_FN void nr_m_Response_m1_sendTo(nr_R_Response_m1 *self, int64_t v_connection)
 NR_FN void nr_m_Connection_m2_deliver(nr_R_Connection_m2 *self);
 NR_FN void nr_m_Connection_m2_write(nr_R_Connection_m2 *self, NrString * v_text);
 NR_FN void nr_m_Connection_m2_close(nr_R_Connection_m2 *self);
-NR_FN void nr_block6(nr_R_Connection_m2 *self, NrBox * v_message, int64_t v_sender);
-static void nr_run8(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block6(nr_R_Connection_m2 *self);
+static void nr_run8(void *env);
 static void nr_drop9(void *env);
 NR_FN void nr_m_Address_connect(int64_t *self, int64_t v_fd, int64_t v_owner);
 NR_FN void nr_m_Response_m1_route(nr_R_Response_m1 *self, const nr_R_Request_m1 *pv_request);
 static void nr_module0(void);
 static void nr_module1(void);
-NR_FN void nr_block11(nr_R_Acceptor_m2 *self, NrBox * v_ready, int64_t v_from);
-static void nr_run13(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block11(nr_R_Acceptor_m2 *self);
+static void nr_run13(void *env);
 static void nr_drop14(void *env);
-NR_FN void nr_block10(int64_t *self, NrBox * v_message, int64_t v_sender);
-static void nr_run16(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block10(int64_t *self);
+static void nr_run16(void *env);
 static void nr_drop17(void *env);
 static void nr_module2(void);
 NR_FN void nr_block19(int64_t *self);
-static void nr_run21(void *env, NrBox *message, int64_t sender);
+static void nr_run21(void *env);
 static void nr_drop22(void *env);
-NR_FN void nr_block18(int64_t *self, NrBox * v_connection, int64_t v_sender);
-static void nr_run24(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block18(int64_t *self);
+static void nr_run24(void *env);
 static void nr_drop25(void *env);
 static void nr_main(void);
 NR_FN void nr_f_Listen_m2(NrString * *self, const nr_R_Listen_m2 *pv_r);
@@ -3370,63 +3350,64 @@ NR_FN void nr_m_Request_m1_readFrom(nr_R_Request_m1 *self, int64_t v_connection)
     nr_send(&my_addr, v_connection, t1);
     nr_Object_release(t1);
     /* line 31 */
-    { NrBox *t2 = nr_receive(&my_addr);
+    { int64_t t3; NrBox *t2 = nr_receive(&my_addr, &t3);
+        (void)t3;
         nr_Object_assign(&v_first, t2);
         nr_Object_release(t2); }
     /* line 32 */
     v_gotLine = 0;
-    NrBox * t3 = v_first;
-    v_gotLine = nr_class_of(t3) == NR_CLS_String;
+    NrBox * t4 = v_first;
+    v_gotLine = nr_class_of(t4) == NR_CLS_String;
     /* line 33 */
     if ((v_gotLine)) {
         /* line 34 */
         NrString_assign(&v_text, NULL);
         /* line 35 */
-        NrBox * t4 = v_first;
-        nr_Object_retain(t4);
-        NrString * t5 = nr_unbox_String(t4, ":=: this is String, cannot hold %s");
-        NrString_assign(&v_text, t5);
-        nr_Object_release(t4);
+        NrBox * t5 = v_first;
+        nr_Object_retain(t5);
+        NrString * t6 = nr_unbox_String(t5, ":=: this is String, cannot hold %s");
+        NrString_assign(&v_text, t6);
+        nr_Object_release(t5);
         /* line 36 */
         nr_A_Strings_m1_assign(&v_parts, NULL);
         /* line 37 */
-        NrString * t6 = v_text;
-        NrString * t7 = NR_LIT(" ", 1);
-        NrString_retain(t6);
+        NrString * t7 = v_text;
+        NrString * t8 = NR_LIT(" ", 1);
         NrString_retain(t7);
-        nr_m_Strings_m1_split(&v_parts, t6, t7);
-        NrString_release(t6);
+        NrString_retain(t8);
+        nr_m_Strings_m1_split(&v_parts, t7, t8);
         NrString_release(t7);
+        NrString_release(t8);
         /* line 38 */
         v_wellFormed = 0;
-        int64_t t8 = nr_A_Strings_m1_len(v_parts);
-        v_wellFormed = t8 == 3LL;
+        int64_t t9 = nr_A_Strings_m1_len(v_parts);
+        v_wellFormed = t9 == 3LL;
         /* line 39 */
         if ((v_wellFormed)) {
             /* line 40 */
-            NrString * t9 = nr_A_Strings_m1_at(v_parts, 0LL);
-            { NrString * *t10 = &(self)->f_method;
-                NrString_retain(t9);
-                NrString_assign(t10, t9);
-                NrString_release(t9);
+            NrString * t10 = nr_A_Strings_m1_at(v_parts, 0LL);
+            { NrString * *t11 = &(self)->f_method;
+                NrString_retain(t10);
+                NrString_assign(t11, t10);
+                NrString_release(t10);
             }
             /* line 41 */
-            NrString * t11 = nr_A_Strings_m1_at(v_parts, 1LL);
-            { NrString * *t12 = &(self)->f_path;
-                NrString_retain(t11);
-                NrString_assign(t12, t11);
-                NrString_release(t11);
+            NrString * t12 = nr_A_Strings_m1_at(v_parts, 1LL);
+            { NrString * *t13 = &(self)->f_path;
+                NrString_retain(t12);
+                NrString_assign(t13, t12);
+                NrString_release(t12);
             }
             /* line 42 */
-            NrString * t13 = nr_A_Strings_m1_at(v_parts, 2LL);
-            { NrString * *t14 = &(self)->f_version;
-                NrString_retain(t13);
-                NrString_assign(t14, t13);
-                NrString_release(t13);
+            NrString * t14 = nr_A_Strings_m1_at(v_parts, 2LL);
+            { NrString * *t15 = &(self)->f_version;
+                NrString_retain(t14);
+                NrString_assign(t15, t14);
+                NrString_release(t14);
             }
             /* line 43 */
-            { uint8_t *t15 = &(self)->f_complete;
-                (*t15) = 1;
+            { uint8_t *t16 = &(self)->f_complete;
+                (*t16) = 1;
             }
         }
     }
@@ -3440,26 +3421,27 @@ NR_FN void nr_m_Request_m1_readFrom(nr_R_Request_m1 *self, int64_t v_connection)
             break;
         }
         /* line 51 */
-        NrBox *t16 = nr_box_Int(0LL);
-        nr_send(&my_addr, v_connection, t16);
-        nr_Object_release(t16);
+        NrBox *t17 = nr_box_Int(0LL);
+        nr_send(&my_addr, v_connection, t17);
+        nr_Object_release(t17);
         /* line 52 */
-        { NrBox *t17 = nr_receive(&my_addr);
-            nr_Object_assign(&v_line, t17);
-            nr_Object_release(t17); }
+        { int64_t t19; NrBox *t18 = nr_receive(&my_addr, &t19);
+            (void)t19;
+            nr_Object_assign(&v_line, t18);
+            nr_Object_release(t18); }
         /* line 53 */
         v_gotLine = 0;
-        NrBox * t18 = v_line;
-        v_gotLine = nr_class_of(t18) == NR_CLS_String;
+        NrBox * t20 = v_line;
+        v_gotLine = nr_class_of(t20) == NR_CLS_String;
         /* line 54 */
         if (v_gotLine) {
             /* line 55 */
             v_blank = 0;
-            NrBox *t19 = nr_read2(v_line);
-            NrBox * t20 = t19;
-            int64_t t21 = nr_unbox_Int(t20, "'==': cannot compare %s with Int");
-            v_blank = (t21 == 0LL);
-            nr_Object_release(t19);
+            NrBox *t21 = nr_read2(v_line);
+            NrBox * t22 = t21;
+            int64_t t23 = nr_unbox_Int(t22, "'==': cannot compare %s with Int");
+            v_blank = (t23 == 0LL);
+            nr_Object_release(t21);
             /* line 56 */
             if (v_blank) {
                 /* line 56 */
@@ -3468,59 +3450,59 @@ NR_FN void nr_m_Request_m1_readFrom(nr_R_Request_m1 *self, int64_t v_connection)
                 /* line 57 */
                 NrString_assign(&v_text, NULL);
                 /* line 58 */
-                NrBox * t22 = v_line;
-                nr_Object_retain(t22);
-                NrString * t23 = nr_unbox_String(t22, ":=: this is String, cannot hold %s");
-                NrString_assign(&v_text, t23);
-                nr_Object_release(t22);
+                NrBox * t24 = v_line;
+                nr_Object_retain(t24);
+                NrString * t25 = nr_unbox_String(t24, ":=: this is String, cannot hold %s");
+                NrString_assign(&v_text, t25);
+                nr_Object_release(t24);
                 /* line 59 */
                 v_colon = -1LL;
                 /* line 60 */
-                NrString * t24 = v_text;
-                NrString * t25 = NR_LIT(":", 1);
-                nr_m_Int_indexOf(&v_colon, t24, t25);
+                NrString * t26 = v_text;
+                NrString * t27 = NR_LIT(":", 1);
+                nr_m_Int_indexOf(&v_colon, t26, t27);
                 /* line 61 */
                 v_hasColon = 0;
-                int64_t t26 = v_colon;
-                v_hasColon = t26 > 0LL;
+                int64_t t28 = v_colon;
+                v_hasColon = t28 > 0LL;
                 /* line 62 */
                 if ((v_hasColon)) {
                     /* line 63 */
                     nr_R_Header_m1_assign(&v_header, ((nr_R_Header_m1){NULL, NULL}));
                     /* line 64 */
-                    NrString * t27 = v_text;
-                    int64_t t28 = v_colon;
-                    { NrString * *t29 = &(&v_header)->f_name;
-                        NrString_retain(t27);
-                        nr_m_String_slice(t29, t27, 0LL, t28);
-                        NrString_release(t27);
+                    NrString * t29 = v_text;
+                    int64_t t30 = v_colon;
+                    { NrString * *t31 = &(&v_header)->f_name;
+                        NrString_retain(t29);
+                        nr_m_String_slice(t31, t29, 0LL, t30);
+                        NrString_release(t29);
                     }
                     /* line 65 */
-                    { NrString * *t30 = &(&v_header)->f_name;
-                        nr_m_String_toLowerCase(t30);
+                    { NrString * *t32 = &(&v_header)->f_name;
+                        nr_m_String_toLowerCase(t32);
                     }
                     /* line 66 */
                     v_start = v_colon;
                     v_start += 1LL;
                     /* line 67 */
-                    NrString * t31 = v_text;
-                    int64_t t32 = v_start;
-                    int64_t t33 = NrString_len(v_text);
-                    { NrString * *t34 = &(&v_header)->f_value;
-                        NrString_retain(t31);
-                        nr_m_String_slice(t34, t31, t32, t33);
-                        NrString_release(t31);
+                    NrString * t33 = v_text;
+                    int64_t t34 = v_start;
+                    int64_t t35 = NrString_len(v_text);
+                    { NrString * *t36 = &(&v_header)->f_value;
+                        NrString_retain(t33);
+                        nr_m_String_slice(t36, t33, t34, t35);
+                        NrString_release(t33);
                     }
                     /* line 68 */
-                    { NrString * *t35 = &(&v_header)->f_value;
-                        nr_m_String_trim(t35);
+                    { NrString * *t37 = &(&v_header)->f_value;
+                        nr_m_String_trim(t37);
                     }
                     /* line 69 */
-                    nr_R_Header_m1 t36 = v_header;
-                    { nr_A_Headers_m1 * *t37 = &(self)->f_headers;
-                        nr_R_Header_m1_retain(t36);
-                        nr_A_Headers_m1_push(t37, t36);
-                        nr_R_Header_m1_release(t36);
+                    nr_R_Header_m1 t38 = v_header;
+                    { nr_A_Headers_m1 * *t39 = &(self)->f_headers;
+                        nr_R_Header_m1_retain(t38);
+                        nr_A_Headers_m1_push(t39, t38);
+                        nr_R_Header_m1_release(t38);
                     }
                 }
             }
@@ -3528,8 +3510,8 @@ NR_FN void nr_m_Request_m1_readFrom(nr_R_Request_m1 *self, int64_t v_connection)
             /* line 73 */
             v_reading = 0;
             /* line 74 */
-            { uint8_t *t38 = &(self)->f_complete;
-                (*t38) = 0;
+            { uint8_t *t40 = &(self)->f_complete;
+                (*t40) = 0;
             }
         }
     }
@@ -3538,54 +3520,55 @@ NR_FN void nr_m_Request_m1_readFrom(nr_R_Request_m1 *self, int64_t v_connection)
     /* line 80 */
     nr_R_Header_m1_assign(&v_found, ((nr_R_Header_m1){NULL, NULL}));
     /* line 81 */
-    nr_A_Headers_m1 * t39 = (*self).f_headers;
-    nr_A_Headers_m1_retain(t39);
-    { nr_A_Headers_m1 * t40 = t39; nr_A_Headers_m1_retain(t40);
-        for (long t42 = 0; t42 < nr_A_Headers_m1_len(t40); t42++) {
-            nr_R_Header_m1 t43 = t40->data[t42];
-            uint8_t t45 = 0; nr_block3(&t45, &t43);
-            if (t45) { nr_R_Header_m1_assign(&v_found, t43); break; }
+    nr_A_Headers_m1 * t41 = (*self).f_headers;
+    nr_A_Headers_m1_retain(t41);
+    { nr_A_Headers_m1 * t42 = t41; nr_A_Headers_m1_retain(t42);
+        for (long t44 = 0; t44 < nr_A_Headers_m1_len(t42); t44++) {
+            nr_R_Header_m1 t45 = t42->data[t44];
+            uint8_t t47 = 0; nr_block3(&t47, &t45);
+            if (t47) { nr_R_Header_m1_assign(&v_found, t45); break; }
         }
-        nr_A_Headers_m1_release(t40);
+        nr_A_Headers_m1_release(t42);
     }
-    nr_A_Headers_m1_release(t39);
+    nr_A_Headers_m1_release(t41);
     /* line 82 */
-    NrString * t46 = v_found.f_value;
-    nr_m_Int_parse(&v_size, t46);
+    NrString * t48 = v_found.f_value;
+    nr_m_Int_parse(&v_size, t48);
     /* line 83 */
     v_hasBody = 0;
-    int64_t t47 = v_size;
-    v_hasBody = t47 > 0LL;
+    int64_t t49 = v_size;
+    v_hasBody = t49 > 0LL;
     /* line 84 */
     if ((v_hasBody)) {
         /* line 85 */
         if (((*self).f_complete)) {
             /* line 86 */
-            NrBox *t48 = nr_box_Int(v_size);
-            nr_send(&my_addr, v_connection, t48);
-            nr_Object_release(t48);
+            NrBox *t50 = nr_box_Int(v_size);
+            nr_send(&my_addr, v_connection, t50);
+            nr_Object_release(t50);
             /* line 87 */
-            { NrBox *t49 = nr_receive(&my_addr);
-                nr_Object_assign(&v_body, t49);
-                nr_Object_release(t49); }
+            { int64_t t52; NrBox *t51 = nr_receive(&my_addr, &t52);
+                (void)t52;
+                nr_Object_assign(&v_body, t51);
+                nr_Object_release(t51); }
             /* line 88 */
             v_gotBody = 0;
-            NrBox * t50 = v_body;
-            v_gotBody = nr_class_of(t50) == NR_CLS_String;
+            NrBox * t53 = v_body;
+            v_gotBody = nr_class_of(t53) == NR_CLS_String;
             /* line 89 */
             if (v_gotBody) {
                 /* line 90 */
-                NrBox * t51 = v_body;
-                { NrString * *t52 = &(self)->f_body;
-                    nr_Object_retain(t51);
-                    NrString * t53 = nr_unbox_String(t51, ":=: this is String, cannot hold %s");
-                    NrString_assign(t52, t53);
-                    nr_Object_release(t51);
+                NrBox * t54 = v_body;
+                { NrString * *t55 = &(self)->f_body;
+                    nr_Object_retain(t54);
+                    NrString * t56 = nr_unbox_String(t54, ":=: this is String, cannot hold %s");
+                    NrString_assign(t55, t56);
+                    nr_Object_release(t54);
                 }
             } else {
                 /* line 91 */
-                { uint8_t *t54 = &(self)->f_complete;
-                    (*t54) = 0;
+                { uint8_t *t57 = &(self)->f_complete;
+                    (*t57) = 0;
                 }
             }
         }
@@ -3951,9 +3934,11 @@ NR_FN void nr_m_Connection_m2_close(nr_R_Connection_m2 *self) {
     }
 }
 
-NR_FN void nr_block6(nr_R_Connection_m2 *self, NrBox * v_message, int64_t v_sender) {
-    int64_t my_addr = -1;
+NR_FN void nr_block6(nr_R_Connection_m2 *self) {
+    int64_t my_addr = nr_actor_address();
     int64_t v_me = -1; (void)v_me;
+    NrBox * v_message = NULL; (void)v_message;
+    int64_t v_sender = -1; (void)v_sender;
     int64_t v_nowhere = -1; (void)v_nowhere;
     uint8_t v_readable = 0; (void)v_readable;
     uint8_t v_polled = 0; (void)v_polled;
@@ -3974,174 +3959,179 @@ NR_FN void nr_block6(nr_R_Connection_m2 *self, NrBox * v_message, int64_t v_send
         v_me = nr_actor_address();
     }
     /* line 111 */
-    v_nowhere = -1;
-    /* line 112 */
-    v_readable = 0;
-    NrBox * t1 = v_message;
-    v_readable = nr_class_of(t1) == NR_CLS_Nil;
-    /* line 113 */
-    v_polled = 0;
-    int64_t t2 = v_sender;
-    int64_t t3 = v_nowhere;
-    v_polled = t2 == t3;
-    /* line 114 */
-    uint8_t t4 = v_polled;
-    v_readable = v_readable && t4;
-    /* line 115 */
-    if (v_readable) {
+    for (;;) {
+        /* line 112 */
+        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+            v_sender = t2;
+            nr_Object_assign(&v_message, t1);
+            nr_Object_release(t1); }
+        /* line 113 */
+        v_nowhere = -1;
+        /* line 114 */
+        v_readable = 0;
+        NrBox * t3 = v_message;
+        v_readable = nr_class_of(t3) == NR_CLS_Nil;
+        /* line 115 */
+        v_polled = 0;
+        int64_t t4 = v_sender;
+        int64_t t5 = v_nowhere;
+        v_polled = t4 == t5;
         /* line 116 */
-        v_fd = (*self).f_fd;
+        uint8_t t6 = v_polled;
+        v_readable = v_readable && t6;
         /* line 117 */
-        NrString_assign(&v_buffer, (*self).f_buffer);
-        /* line 118 */
-        v_gone = 0;
-        /* line 119 */
-        {
-            char tmp[4096];
-            ssize_t n = read((int)v_fd, tmp, sizeof tmp);
-            if (n <= 0) v_gone = 1;
-            else nr_str_append(&v_buffer, tmp, (long)n);
-        }
-        /* line 125 */
-        NrString * t5 = v_buffer;
-        { NrString * *t6 = &(self)->f_buffer;
-            NrString_retain(t5);
-            NrString_assign(t6, t5);
-            NrString_release(t5);
-        }
-        /* line 126 */
-        if (v_gone) {
-            /* line 127 */
-            nr_send(&my_addr, (*self).f_owner, NULL);
-            /* line 128 */
-            nr_m_Connection_m2_close(self);
-            /* line 129 */
-            nr_actor_end();
-            goto nr_end;
-        } else {
-            /* line 131 */
+        if (v_readable) {
+            /* line 118 */
+            v_fd = (*self).f_fd;
+            /* line 119 */
+            NrString_assign(&v_buffer, (*self).f_buffer);
+            /* line 120 */
+            v_gone = 0;
+            /* line 121 */
             {
-                nr_watch((int)v_fd, v_me);
+                char tmp[4096];
+                ssize_t n = read((int)v_fd, tmp, sizeof tmp);
+                if (n <= 0) v_gone = 1;
+                else nr_str_append(&v_buffer, tmp, (long)n);
             }
-            /* line 132 */
-            nr_m_Connection_m2_deliver(self);
-        }
-    } else {
-        /* line 135 */
-        v_attach = 0;
-        /* line 136 */
-        v_isAddress = 0;
-        NrBox * t8 = v_message;
-        v_isAddress = nr_class_of(t8) == NR_CLS_Address;
-        /* line 137 */
-        if ((v_isAddress)) {
-            /* line 138 */
-            v_to = -1;
-            /* line 139 */
-            NrBox * t9 = v_message;
-            int64_t t10 = nr_unbox_Address(t9, ":=: this is Address, cannot hold %s");
-            v_to = t10;
-            /* line 140 */
-            int64_t t11 = v_to;
-            int64_t t12 = v_me;
-            v_attach = t11 == t12;
-        }
-        /* line 142 */
-        v_ask = 0;
-        NrBox * t13 = v_message;
-        v_ask = nr_class_of(t13) == NR_CLS_Int;
-        /* line 143 */
-        v_closing = 0;
-        NrBox * t14 = v_message;
-        v_closing = nr_class_of(t14) == NR_CLS_Nil;
-        /* line 144 */
-        if (v_attach) {
-            /* line 145 */
-            int64_t t15 = v_sender;
-            { int64_t *t16 = &(self)->f_owner;
-                (*t16) = t15;
+            /* line 127 */
+            NrString * t7 = v_buffer;
+            { NrString * *t8 = &(self)->f_buffer;
+                NrString_retain(t7);
+                NrString_assign(t8, t7);
+                NrString_release(t7);
             }
-            /* line 146 */
-            { int64_t *t17 = &(self)->f_mode;
-                (*t17) = 1LL;
-            }
-            /* line 147 */
-            { uint8_t *t18 = &(self)->f_pending;
-                (*t18) = 0;
-            }
-            /* line 148 */
-            { int64_t *t19 = &(self)->f_want;
-                (*t19) = 0LL;
-            }
-            /* line 149 */
-            nr_m_Connection_m2_deliver(self);
-        } else {
-            /* line 151 */
-            if (v_ask) {
-                /* line 152 */
-                v_n = 0LL;
-                /* line 153 */
-                NrBox * t20 = v_message;
-                int64_t t21 = nr_unbox_Int(t20, ":=: this is Int, cannot hold %s");
-                v_n = t21;
-                /* line 154 */
+            /* line 128 */
+            if (v_gone) {
+                /* line 129 */
+                nr_send(&my_addr, (*self).f_owner, NULL);
+                /* line 130 */
+                nr_m_Connection_m2_close(self);
+                /* line 131 */
+                break;
+            } else {
+                /* line 133 */
                 {
-                    if (v_n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)v_n);
+                    nr_watch((int)v_fd, v_me);
                 }
-                /* line 155 */
-                int64_t t22 = v_sender;
-                { int64_t *t23 = &(self)->f_owner;
-                    (*t23) = t22;
+                /* line 134 */
+                nr_m_Connection_m2_deliver(self);
+            }
+        } else {
+            /* line 137 */
+            v_attach = 0;
+            /* line 138 */
+            v_isAddress = 0;
+            NrBox * t10 = v_message;
+            v_isAddress = nr_class_of(t10) == NR_CLS_Address;
+            /* line 139 */
+            if ((v_isAddress)) {
+                /* line 140 */
+                v_to = -1;
+                /* line 141 */
+                NrBox * t11 = v_message;
+                int64_t t12 = nr_unbox_Address(t11, ":=: this is Address, cannot hold %s");
+                v_to = t12;
+                /* line 142 */
+                int64_t t13 = v_to;
+                int64_t t14 = v_me;
+                v_attach = t13 == t14;
+            }
+            /* line 144 */
+            v_ask = 0;
+            NrBox * t15 = v_message;
+            v_ask = nr_class_of(t15) == NR_CLS_Int;
+            /* line 145 */
+            v_closing = 0;
+            NrBox * t16 = v_message;
+            v_closing = nr_class_of(t16) == NR_CLS_Nil;
+            /* line 146 */
+            if (v_attach) {
+                /* line 147 */
+                int64_t t17 = v_sender;
+                { int64_t *t18 = &(self)->f_owner;
+                    (*t18) = t17;
                 }
-                /* line 156 */
-                { int64_t *t24 = &(self)->f_mode;
-                    (*t24) = 2LL;
+                /* line 148 */
+                { int64_t *t19 = &(self)->f_mode;
+                    (*t19) = 1LL;
                 }
-                /* line 157 */
-                { uint8_t *t25 = &(self)->f_pending;
-                    (*t25) = 1;
+                /* line 149 */
+                { uint8_t *t20 = &(self)->f_pending;
+                    (*t20) = 0;
                 }
-                /* line 158 */
-                int64_t t26 = v_n;
-                { int64_t *t27 = &(self)->f_want;
-                    (*t27) = t26;
+                /* line 150 */
+                { int64_t *t21 = &(self)->f_want;
+                    (*t21) = 0LL;
                 }
-                /* line 159 */
+                /* line 151 */
                 nr_m_Connection_m2_deliver(self);
             } else {
-                /* line 161 */
-                if (v_closing) {
-                    /* line 162 */
-                    nr_m_Connection_m2_close(self);
-                    /* line 163 */
-                    nr_actor_end();
-                    goto nr_end;
+                /* line 153 */
+                if (v_ask) {
+                    /* line 154 */
+                    v_n = 0LL;
+                    /* line 155 */
+                    NrBox * t22 = v_message;
+                    int64_t t23 = nr_unbox_Int(t22, ":=: this is Int, cannot hold %s");
+                    v_n = t23;
+                    /* line 156 */
+                    {
+                        if (v_n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)v_n);
+                    }
+                    /* line 157 */
+                    int64_t t24 = v_sender;
+                    { int64_t *t25 = &(self)->f_owner;
+                        (*t25) = t24;
+                    }
+                    /* line 158 */
+                    { int64_t *t26 = &(self)->f_mode;
+                        (*t26) = 2LL;
+                    }
+                    /* line 159 */
+                    { uint8_t *t27 = &(self)->f_pending;
+                        (*t27) = 1;
+                    }
+                    /* line 160 */
+                    int64_t t28 = v_n;
+                    { int64_t *t29 = &(self)->f_want;
+                        (*t29) = t28;
+                    }
+                    /* line 161 */
+                    nr_m_Connection_m2_deliver(self);
                 } else {
-                    /* line 165 */
-                    NrString_assign(&v_text, NULL);
-                    /* line 166 */
-                    NrBox * t28 = v_message;
-                    nr_Object_retain(t28);
-                    nr_append_Object(&v_text, t28);
-                    nr_Object_release(t28);
-                    /* line 167 */
-                    NrString * t29 = v_text;
-                    NrString_retain(t29);
-                    nr_m_Connection_m2_write(self, t29);
-                    NrString_release(t29);
+                    /* line 163 */
+                    if (v_closing) {
+                        /* line 164 */
+                        nr_m_Connection_m2_close(self);
+                        /* line 165 */
+                        break;
+                    } else {
+                        /* line 167 */
+                        NrString_assign(&v_text, NULL);
+                        /* line 168 */
+                        NrBox * t30 = v_message;
+                        nr_Object_retain(t30);
+                        nr_append_Object(&v_text, t30);
+                        nr_Object_release(t30);
+                        /* line 169 */
+                        NrString * t31 = v_text;
+                        NrString_retain(t31);
+                        nr_m_Connection_m2_write(self, t31);
+                        NrString_release(t31);
+                    }
                 }
             }
         }
     }
-nr_end: ;
-    nr_frame_exit(my_addr);
+    nr_Object_release(v_message);
     NrString_release(v_buffer);
     NrString_release(v_text);
 }
 
-static void nr_run8(void *env, NrBox *message, int64_t sender) {
+static void nr_run8(void *env) {
     nr_env7 *e = env;
-    nr_block6(&e->state, message, sender);
+    nr_block6(&e->state);
 }
 
 static void nr_drop9(void *env) {
@@ -4168,8 +4158,8 @@ NR_FN void nr_m_Address_connect(int64_t *self, int64_t v_fd, int64_t v_owner) {
     nr_R_Connection_m2 t5 = v_state;
     { nr_env7 *t6 = nr_alloc(sizeof *t6);
         t6->state = t5; nr_R_Connection_m2_retain(t5);
-    nr_actor(self, t6, nr_run8, nr_drop9); }
-    /* line 173 */
+    nr_run(self, t6, nr_run8, nr_drop9); }
+    /* line 176 */
     {
         nr_watch((int)v_fd, (*self));
     }
@@ -4327,44 +4317,53 @@ static void nr_module1(void) {
     nr_A_Reasons_m1_release(v_reasons);
 }
 
-NR_FN void nr_block11(nr_R_Acceptor_m2 *self, NrBox * v_ready, int64_t v_from) {
-    int64_t my_addr = -1;
+NR_FN void nr_block11(nr_R_Acceptor_m2 *self) {
+    int64_t my_addr = nr_actor_address();
     int64_t v_fd = 0; (void)v_fd;
+    NrBox * v_ready = NULL; (void)v_ready;
     int64_t v_client = 0; (void)v_client;
     uint8_t v_accepted = 0; (void)v_accepted;
     int64_t v_conn = -1; (void)v_conn;
-    /* line 210 */
+    /* line 213 */
     v_fd = (*self).f_fd;
-    /* line 211 */
-    v_client = -1LL;
-    /* line 212 */
-    {
-        v_client = accept((int)v_fd, NULL, NULL);
-        nr_watch((int)v_fd, nr_actor_address());
+    /* line 214 */
+    for (;;) {
+        /* line 215 */
+        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+            (void)t2;
+            nr_Object_assign(&v_ready, t1);
+            nr_Object_release(t1); }
+        /* line 216 */
+        v_client = -1LL;
+        /* line 217 */
+        {
+            v_client = accept((int)v_fd, NULL, NULL);
+            nr_watch((int)v_fd, nr_actor_address());
+        }
+        /* line 221 */
+        v_accepted = 0;
+        int64_t t3 = v_client;
+        v_accepted = t3 >= 0LL;
+        /* line 222 */
+        if ((v_accepted)) {
+            /* line 223 */
+            v_conn = -1;
+            /* line 224 */
+            int64_t t4 = v_client;
+            int64_t t5 = (*self).f_listener;
+            nr_m_Address_connect(&v_conn, t4, t5);
+            /* line 225 */
+            NrBox *t6 = nr_box_Address(v_conn);
+            nr_send(&my_addr, (*self).f_listener, t6);
+            nr_Object_release(t6);
+        }
     }
-    /* line 216 */
-    v_accepted = 0;
-    int64_t t1 = v_client;
-    v_accepted = t1 >= 0LL;
-    /* line 217 */
-    if ((v_accepted)) {
-        /* line 218 */
-        v_conn = -1;
-        /* line 219 */
-        int64_t t2 = v_client;
-        int64_t t3 = (*self).f_listener;
-        nr_m_Address_connect(&v_conn, t2, t3);
-        /* line 220 */
-        NrBox *t4 = nr_box_Address(v_conn);
-        nr_send(&my_addr, (*self).f_listener, t4);
-        nr_Object_release(t4);
-    }
-    nr_frame_exit(my_addr);
+    nr_Object_release(v_ready);
 }
 
-static void nr_run13(void *env, NrBox *message, int64_t sender) {
+static void nr_run13(void *env) {
     nr_env12 *e = env;
-    nr_block11(&e->state, message, sender);
+    nr_block11(&e->state);
 }
 
 static void nr_drop14(void *env) {
@@ -4372,8 +4371,10 @@ static void nr_drop14(void *env) {
     free(e);
 }
 
-NR_FN void nr_block10(int64_t *self, NrBox * v_message, int64_t v_sender) {
-    nr_Object_retain(v_message);
+NR_FN void nr_block10(int64_t *self) {
+    int64_t my_addr = nr_actor_address();
+    NrBox * v_message = NULL; (void)v_message;
+    int64_t v_sender = -1; (void)v_sender;
     uint8_t v_isListen = 0; (void)v_isListen;
     nr_R_Listen_m2 v_request = ((nr_R_Listen_m2){0, -1}); (void)v_request;
     int64_t v_port = 0; (void)v_port;
@@ -4382,84 +4383,91 @@ NR_FN void nr_block10(int64_t *self, NrBox * v_message, int64_t v_sender) {
     int64_t v_fd = 0; (void)v_fd;
     nr_R_Acceptor_m2 v_state = ((nr_R_Acceptor_m2){0, -1}); (void)v_state;
     int64_t v_acceptor = -1; (void)v_acceptor;
-    /* line 181 */
-    v_isListen = 0;
-    NrBox * t1 = v_message;
-    v_isListen = nr_class_of(t1) == NR_CLS_Listen_m2;
-    /* line 182 */
-    if (!(v_isListen)) {
-        /* line 183 */
-        {
-            nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of(v_message)));
+    /* line 183 */
+    for (;;) {
+        /* line 184 */
+        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+            v_sender = t2;
+            nr_Object_assign(&v_message, t1);
+            nr_Object_release(t1); }
+        /* line 185 */
+        v_isListen = 0;
+        NrBox * t3 = v_message;
+        v_isListen = nr_class_of(t3) == NR_CLS_Listen_m2;
+        /* line 186 */
+        if (!(v_isListen)) {
+            /* line 187 */
+            {
+                nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of(v_message)));
+            }
         }
-    }
-    /* line 185 */
-    v_request = ((nr_R_Listen_m2){0, -1});
-    /* line 186 */
-    NrBox * t2 = v_message;
-    nr_R_Listen_m2 t3 = nr_unbox_Listen_m2(t2, ":=: this is Listen, cannot hold %s");
-    v_request = t3;
-    /* line 187 */
-    v_port = v_request.f_port;
-    /* line 188 */
-    v_nowhere = -1;
-    /* line 189 */
-    v_lost = 0;
-    int64_t t4 = v_request.f_listener;
-    int64_t t5 = v_nowhere;
-    v_lost = t4 == t5;
-    /* line 190 */
-    if ((v_lost)) {
+        /* line 189 */
+        v_request = ((nr_R_Listen_m2){0, -1});
         /* line 190 */
-        {
-            nr_fail("network: the Listen's listener is nowhere");
+        NrBox * t4 = v_message;
+        nr_R_Listen_m2 t5 = nr_unbox_Listen_m2(t4, ":=: this is Listen, cannot hold %s");
+        v_request = t5;
+        /* line 191 */
+        v_port = v_request.f_port;
+        /* line 192 */
+        v_nowhere = -1;
+        /* line 193 */
+        v_lost = 0;
+        int64_t t6 = v_request.f_listener;
+        int64_t t7 = v_nowhere;
+        v_lost = t6 == t7;
+        /* line 194 */
+        if ((v_lost)) {
+            /* line 194 */
+            {
+                nr_fail("network: the Listen's listener is nowhere");
+            }
         }
-    }
-    /* line 191 */
-    v_fd = -1LL;
-    /* line 192 */
-    {
-        if (v_port < 1 || v_port > 65535) nr_fail("network: port %lld is not a port", (long long)v_port);
-        int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
-        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        struct sockaddr_in sa;
-        memset(&sa, 0, sizeof sa);
-        sa.sin_family = AF_INET;
-        sa.sin_port = htons((uint16_t)v_port);
-        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
-            nr_fail("network: cannot listen on port %d", (int)v_port);
-        v_fd = s;
-    }
-    /* line 205 */
-    v_state = ((nr_R_Acceptor_m2){0, -1});
-    /* line 206 */
-    int64_t t6 = v_fd;
-    { int64_t *t7 = &(&v_state)->f_fd;
-        (*t7) = t6;
-    }
-    /* line 207 */
-    int64_t t8 = v_request.f_listener;
-    { int64_t *t9 = &(&v_state)->f_listener;
-        (*t9) = t8;
-    }
-    /* line 208 */
-    v_acceptor = -1;
-    /* line 209 */
-    nr_R_Acceptor_m2 t10 = v_state;
-    { nr_env12 *t11 = nr_alloc(sizeof *t11);
-        t11->state = t10;
-    nr_actor(&v_acceptor, t11, nr_run13, nr_drop14); }
-    /* line 223 */
-    {
-        nr_watch((int)v_fd, v_acceptor);
+        /* line 195 */
+        v_fd = -1LL;
+        /* line 196 */
+        {
+            if (v_port < 1 || v_port > 65535) nr_fail("network: port %lld is not a port", (long long)v_port);
+            int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+            setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+            struct sockaddr_in sa;
+            memset(&sa, 0, sizeof sa);
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons((uint16_t)v_port);
+            sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
+                nr_fail("network: cannot listen on port %d", (int)v_port);
+            v_fd = s;
+        }
+        /* line 209 */
+        v_state = ((nr_R_Acceptor_m2){0, -1});
+        /* line 210 */
+        int64_t t8 = v_fd;
+        { int64_t *t9 = &(&v_state)->f_fd;
+            (*t9) = t8;
+        }
+        /* line 211 */
+        int64_t t10 = v_request.f_listener;
+        { int64_t *t11 = &(&v_state)->f_listener;
+            (*t11) = t10;
+        }
+        /* line 212 */
+        v_acceptor = -1;
+        nr_R_Acceptor_m2 t12 = v_state;
+        { nr_env12 *t13 = nr_alloc(sizeof *t13);
+            t13->state = t12;
+        nr_run(&v_acceptor, t13, nr_run13, nr_drop14); }
+        /* line 229 */
+        {
+            nr_watch((int)v_fd, v_acceptor);
+        }
     }
     nr_Object_release(v_message);
 }
 
-static void nr_run16(void *env, NrBox *message, int64_t sender) {
+static void nr_run16(void *env) {
     nr_env15 *e = env;
-    nr_block10(&e->state, message, sender);
+    nr_block10(&e->state);
 }
 
 static void nr_drop17(void *env) {
@@ -4469,51 +4477,49 @@ static void nr_drop17(void *env) {
 
 static void nr_module2(void) {
     int64_t v_network = -1; (void)v_network;
-    /* line 179 */
+    /* line 182 */
     v_network = -1;
-    /* line 180 */
     { nr_env15 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
-    nr_actor(&v_network, t1, nr_run16, nr_drop17); }
+    nr_run(&v_network, t1, nr_run16, nr_drop17); }
     nr_x2_network = v_network;
 }
 
 NR_FN void nr_block19(int64_t *self) {
     nr_R_Request_m1 v_request = ((nr_R_Request_m1){NULL, NULL, NULL, NULL, NULL, 0}); (void)v_request;
     nr_R_Response_m1 v_response = ((nr_R_Response_m1){0, NULL, NULL, NULL}); (void)v_response;
-    /* line 47 */
-    nr_R_Request_m1_assign(&v_request, ((nr_R_Request_m1){NULL, NULL, NULL, NULL, NULL, 0}));
     /* line 48 */
+    nr_R_Request_m1_assign(&v_request, ((nr_R_Request_m1){NULL, NULL, NULL, NULL, NULL, 0}));
+    /* line 49 */
     int64_t t1 = (*self);
     nr_m_Request_m1_readFrom(&v_request, t1);
-    /* line 49 */
-    nr_R_Response_m1_assign(&v_response, ((nr_R_Response_m1){0, NULL, NULL, NULL}));
     /* line 50 */
+    nr_R_Response_m1_assign(&v_response, ((nr_R_Response_m1){0, NULL, NULL, NULL}));
+    /* line 51 */
     if (v_request.f_complete) {
-        /* line 51 */
+        /* line 52 */
         nr_R_Request_m1 t2 = v_request;
         nr_R_Request_m1_retain(t2);
         nr_m_Response_m1_route(&v_response, &t2);
         nr_R_Request_m1_release(t2);
     } else {
-        /* line 53 */
+        /* line 54 */
         { int64_t *t3 = &(&v_response)->f_status;
             (*t3) = 400LL;
         }
-        /* line 54 */
+        /* line 55 */
         { NrString * *t4 = &(&v_response)->f_body;
             nr_str_append(t4, "bad request\n", 12);
         }
     }
-    /* line 56 */
+    /* line 57 */
     int64_t t5 = (*self);
     nr_m_Response_m1_sendTo(&v_response, t5);
-    nr_actor_end();
     nr_R_Request_m1_release(v_request);
     nr_R_Response_m1_release(v_response);
 }
 
-static void nr_run21(void *env, NrBox *message, int64_t sender) {
+static void nr_run21(void *env) {
     nr_env20 *e = env;
     nr_block19(&e->state);
 }
@@ -4523,32 +4529,45 @@ static void nr_drop22(void *env) {
     free(e);
 }
 
-NR_FN void nr_block18(int64_t *self, NrBox * v_connection, int64_t v_sender) {
+NR_FN void nr_block18(int64_t *self) {
+    int64_t my_addr = nr_actor_address();
+    NrBox * v_connection = NULL; (void)v_connection;
     uint8_t v_connected = 0; (void)v_connected;
     int64_t v_client = -1; (void)v_client;
-    /* line 42 */
-    v_connected = 0;
-    NrBox * t1 = v_connection;
-    v_connected = nr_class_of(t1) == NR_CLS_Address;
-    /* line 43 */
-    if ((v_connected)) {
+    int64_t v_session = -1; (void)v_session;
+    /* line 41 */
+    for (;;) {
+        /* line 42 */
+        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+            (void)t2;
+            nr_Object_assign(&v_connection, t1);
+            nr_Object_release(t1); }
+        /* line 43 */
+        v_connected = 0;
+        NrBox * t3 = v_connection;
+        v_connected = nr_class_of(t3) == NR_CLS_Address;
         /* line 44 */
-        v_client = -1;
-        /* line 45 */
-        NrBox * t2 = v_connection;
-        int64_t t3 = nr_unbox_Address(t2, ":=: this is Address, cannot hold %s");
-        v_client = t3;
-        /* line 46 */
-        int64_t t4 = v_client;
-        { nr_env20 *t5 = nr_alloc(sizeof *t5);
-            t5->state = t4;
-        nr_spawn(t5, nr_run21, nr_drop22); }
+        if ((v_connected)) {
+            /* line 45 */
+            v_client = -1;
+            /* line 46 */
+            NrBox * t4 = v_connection;
+            int64_t t5 = nr_unbox_Address(t4, ":=: this is Address, cannot hold %s");
+            v_client = t5;
+            /* line 47 */
+            v_session = -1;
+            int64_t t6 = v_client;
+            { nr_env20 *t7 = nr_alloc(sizeof *t7);
+                t7->state = t6;
+            nr_run(&v_session, t7, nr_run21, nr_drop22); }
+        }
     }
+    nr_Object_release(v_connection);
 }
 
-static void nr_run24(void *env, NrBox *message, int64_t sender) {
+static void nr_run24(void *env) {
     nr_env23 *e = env;
-    nr_block18(&e->state, message, sender);
+    nr_block18(&e->state);
 }
 
 static void nr_drop25(void *env) {
@@ -4564,26 +4583,25 @@ static void nr_main(void) {
     v_network = nr_x2_network;
     /* line 40 */
     v_server = -1;
-    /* line 41 */
     { nr_env23 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
-    nr_actor(&v_server, t1, nr_run24, nr_drop25); }
-    /* line 61 */
+    nr_run(&v_server, t1, nr_run24, nr_drop25); }
+    /* line 63 */
     v_listen = ((nr_R_Listen_m2){0, -1});
-    /* line 62 */
+    /* line 64 */
     { int64_t *t2 = &(&v_listen)->f_port;
         (*t2) = 8082LL;
     }
-    /* line 63 */
+    /* line 65 */
     int64_t t3 = v_server;
     { int64_t *t4 = &(&v_listen)->f_listener;
         (*t4) = t3;
     }
-    /* line 64 */
+    /* line 66 */
     NrBox *t5 = nr_box_Listen_m2(v_listen);
     nr_send(&my_addr, v_network, t5);
     nr_Object_release(t5);
-    /* line 65 */
+    /* line 67 */
     nr_console_print_text("http test server on port 8082", 29);
     nr_finish();
     nr_frame_exit(my_addr);

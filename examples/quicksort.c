@@ -2289,17 +2289,19 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
 typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
-/* An actor's handler: its compiled block, called with the environment that
- * holds the actor's state and the values the block uses. */
-typedef void (*NrHandler)(void *env, NrBox *message, int64_t sender);
+/* An actor's block, compiled, called with the environment that holds the
+ * copy of its value and the values the block uses. */
+typedef void (*NrBody)(void *env);
 /* Releases what an actor's environment holds, and frees it. */
 typedef void (*NrDrop)(void *env);
 
 typedef struct NrTask {
     mco_coro *co;
     int64_t addr;
+    void *env;
+    NrBody body;
+    NrDrop drop;
     int queued;
-    int ended;            /* its handler ran endActor */
     struct NrTask *next;  /* run queue */
 } NrTask;
 
@@ -2309,9 +2311,6 @@ typedef struct {
     NrKind kind;
     int64_t gen;     /* bumped when the mailbox is freed */
     NrTask *waiter;  /* the task blocked until this mailbox gets a message */
-    void *env;
-    NrHandler run;
-    NrDrop drop;
 } NrMailbox;
 
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
@@ -2468,68 +2467,41 @@ static void nr_stack_free(void *ptr, size_t size, void *data) {
     munmap((char *)ptr - page, size + page);
 }
 
-/* An actor's task: run the handler once per message, forever. */
+/* An actor's task: its block, once. When it returns, nr_step frees the actor. */
 static void nr_actor_main(mco_coro *co) {
     NrTask *t = mco_get_user_data(co);
-    for (;;) {
-        NrMsg *m = nr_dequeue(t->addr);
-        if (!m) { nr_block_on(t->addr); continue; }
-        NrMailbox *b = NR_MAILBOX(t->addr);
-        b->run(b->env, m->body, m->sender);  /* b may move while it runs: not used after */
-        nr_drop(m);
-        if (t->ended) return;  /* the coroutine ends; nr_step frees the rest */
-        /* One message per turn, so a busy actor can't starve the others. */
-        if (NR_MAILBOX(t->addr)->head) {
-            nr_runq_push(t);
-            if (mco_yield(co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
-        }
-    }
+    t->body(t->env);
 }
 
-/* endActor: the running actor ends when its handler returns, which the
- * generated code does at once. */
-NR_FN void nr_actor_end(void) {
-    nr_current->ended = 1;
-}
-
-/* An actor that ended: its environment, its mailbox with any messages still
- * queued, and its coroutine. Its address reaches nothing from now on. */
+/* An actor whose block returned: its environment, its mailbox with any
+ * messages still queued, and its coroutine. Its address reaches nothing from
+ * now on. */
 static void nr_actor_free(NrTask *t) {
-    NrMailbox *b = NR_MAILBOX(t->addr);
-    b->drop(b->env);
-    b->env = NULL;
+    t->drop(t->env);
     nr_kill(t->addr);
     mco_destroy(t->co);
     free(t);
 }
 
-/* address actor state [ state message sender | ... ]: the receiver becomes a
- * new address, bound to a new actor, which starts on its first message. env
- * holds the state and the values the handler uses, and is the actor's. */
-NR_FN void nr_actor(int64_t *self, void *env, NrHandler run, NrDrop drop) {
+/* address run value [ v | ... ]: the receiver becomes the address of a new
+ * actor, which runs body once, starting at the next turn. env holds the copy
+ * of value and the values the block uses, and is the actor's. The block's
+ * receive reads this address's mailbox. */
+NR_FN void nr_run(int64_t *self, void *env, NrBody body, NrDrop drop) {
     *self = nr_new_address();
-    NrMailbox *b = NR_MAILBOX(*self);
-    b->kind = NR_ACTOR;
-    b->env = env;
-    b->run = run;
-    b->drop = drop;
+    NR_MAILBOX(*self)->kind = NR_ACTOR;
     NrTask *t = nr_alloc(sizeof *t);
     memset(t, 0, sizeof *t);
     t->addr = *self;
+    t->env = env;
+    t->body = body;
+    t->drop = drop;
     mco_desc desc = mco_desc_init(nr_actor_main, NR_ACTOR_STACK);
     desc.alloc_cb = nr_stack_alloc;
     desc.dealloc_cb = nr_stack_free;
     desc.user_data = t;
-    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("actor: cannot create its task");
-    b->waiter = t;
-}
-
-/* spawn value [ v | ... ]: an actor whose handler runs once, on the one
- * message given here, and then ends. Nothing else has its address. */
-NR_FN void nr_spawn(void *env, NrHandler run, NrDrop drop) {
-    int64_t addr;
-    nr_actor(&addr, env, run, drop);
-    nr_enqueue(addr, NULL, -1);
+    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("run: cannot create its task");
+    nr_runq_push(t);
 }
 
 /* ---- waiting on file descriptors ----
@@ -2601,17 +2573,25 @@ static int nr_step(void) {
     return 1;
 }
 
-/* receive name: wait until a message for this frame arrives. Returns it, owned. */
-NR_FN NrBox *nr_receive(int64_t *self_addr) {
+/* receive message sender: wait until a message for this frame arrives.
+ * Returns it, owned, and its sender. An actor that takes a message lets the
+ * others have a turn first, so one that is never short of messages can't
+ * starve them. */
+NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
     int64_t me = nr_frame_address(self_addr);
     NrMsg *m;
     if (nr_current) {
         while (!(m = nr_dequeue(me))) nr_block_on(me);
+        if (nr_runq_head) {
+            nr_runq_push(nr_current);
+            if (mco_yield(nr_current->co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+        }
     } else {  /* the main program: run the scheduler here until the message comes */
         while (!(m = nr_dequeue(me)))
             if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
     }
     NrBox *body = m->body;
+    *sender = m->sender;
     free(m);
     return body;
 }

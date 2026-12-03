@@ -3,10 +3,12 @@
 
 import "./geometry" Point
 
-let tally Address
-tally actor 0 [ total p sender |
-    total + p.x + p.y
-    let line String
-    line append "tally got " append p append ", total " append total
-    send console line
+let tally Address run 0 [ total |
+    loop [
+        receive p
+        total + p.x + p.y
+        let line String
+        line append "tally got " append p append ", total " append total
+        send console line
+    ]
 ]

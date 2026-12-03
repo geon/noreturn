@@ -110,8 +110,7 @@ Control flow is statements, not messages:
     for n numbers [ ... ]            n is set to each element in turn
     send address message
     receive reply                    waits for a message to this frame
-    spawn value [ v | ... ]          runs the block once, in an actor of its own
-    endActor                         in an actor's handler: the actor ends, at once
+    receive reply sender             and binds the Address of the frame that sent it
 
 A condition is a Bool variable, set by comparisons beforehand:
 
@@ -154,22 +153,15 @@ Object is the one place where a class is known only at run time.
 
 ## Actors
 
-An actor is a value with a block that runs once per message sent to it:
-`address actor state [ state message sender | ... ]`. The message is an Object,
-and the sender is the Address of the frame that sent it. Every actor runs as a
-coroutine with its own stack, so its block, and anything it calls, may
-`receive` and wait. The one built-in address is `console`; the network is a
-library of actors.
-
-`endActor`, written in a handler's own body, ends the actor at once: the
-handler returns, the messages still queued for it are dropped, and its
-address reaches nothing from then on. Not in a method or a block with
-parameters; nothing may follow it in its body. An actor that never runs it
-lives as long as the program.
-
-`spawn value [ v | ... ]` runs the block once in a new actor, with a copy of
-value as its receiver; the actor ends when the block returns, or at an
-`endActor` in it. Its address is never given out.
+`address run value [ v | ... ]` makes address a new actor: a coroutine with
+its own stack, which runs the block once, on a copy of value, starting at the
+next turn. The block's frame has the actor's address, so its `receive` reads
+the actor's mailbox; an actor that serves many messages loops around
+`receive`. Messages are Objects. The actor ends when the block returns: the
+messages still queued for it are dropped, and its address reaches nothing
+from then on. A frame that takes a message lets the others have a turn
+first. The one built-in address is `console`; the network is a library of
+actors.
 
 Actors run on one thread. Spreading them over a pool of threads would keep these
 semantics, since messages are copies, but adds nothing to the language.

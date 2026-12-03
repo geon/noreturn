@@ -94,13 +94,15 @@ send console line
 let Tally Record
     field count Int
     field sum Int
-let tally Address
-tally actor Tally [ t amount sender |
-    t.count + 1
-    t.sum + amount
-    let line String
-    line append "tally " append t
-    send console line
+let tally Address run Tally [ t |
+    loop [
+        receive amount
+        t.count + 1
+        t.sum + amount
+        let line String
+        line append "tally " append t
+        send console line
+    ]
 ]
 send tally 5
 send tally 7

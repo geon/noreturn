@@ -2289,17 +2289,19 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
 typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
-/* An actor's handler: its compiled block, called with the environment that
- * holds the actor's state and the values the block uses. */
-typedef void (*NrHandler)(void *env, NrBox *message, int64_t sender);
+/* An actor's block, compiled, called with the environment that holds the
+ * copy of its value and the values the block uses. */
+typedef void (*NrBody)(void *env);
 /* Releases what an actor's environment holds, and frees it. */
 typedef void (*NrDrop)(void *env);
 
 typedef struct NrTask {
     mco_coro *co;
     int64_t addr;
+    void *env;
+    NrBody body;
+    NrDrop drop;
     int queued;
-    int ended;            /* its handler ran endActor */
     struct NrTask *next;  /* run queue */
 } NrTask;
 
@@ -2309,9 +2311,6 @@ typedef struct {
     NrKind kind;
     int64_t gen;     /* bumped when the mailbox is freed */
     NrTask *waiter;  /* the task blocked until this mailbox gets a message */
-    void *env;
-    NrHandler run;
-    NrDrop drop;
 } NrMailbox;
 
 #define NR_SLOT(addr) ((addr) & 0xffffffffLL)
@@ -2468,68 +2467,41 @@ static void nr_stack_free(void *ptr, size_t size, void *data) {
     munmap((char *)ptr - page, size + page);
 }
 
-/* An actor's task: run the handler once per message, forever. */
+/* An actor's task: its block, once. When it returns, nr_step frees the actor. */
 static void nr_actor_main(mco_coro *co) {
     NrTask *t = mco_get_user_data(co);
-    for (;;) {
-        NrMsg *m = nr_dequeue(t->addr);
-        if (!m) { nr_block_on(t->addr); continue; }
-        NrMailbox *b = NR_MAILBOX(t->addr);
-        b->run(b->env, m->body, m->sender);  /* b may move while it runs: not used after */
-        nr_drop(m);
-        if (t->ended) return;  /* the coroutine ends; nr_step frees the rest */
-        /* One message per turn, so a busy actor can't starve the others. */
-        if (NR_MAILBOX(t->addr)->head) {
-            nr_runq_push(t);
-            if (mco_yield(co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
-        }
-    }
+    t->body(t->env);
 }
 
-/* endActor: the running actor ends when its handler returns, which the
- * generated code does at once. */
-NR_FN void nr_actor_end(void) {
-    nr_current->ended = 1;
-}
-
-/* An actor that ended: its environment, its mailbox with any messages still
- * queued, and its coroutine. Its address reaches nothing from now on. */
+/* An actor whose block returned: its environment, its mailbox with any
+ * messages still queued, and its coroutine. Its address reaches nothing from
+ * now on. */
 static void nr_actor_free(NrTask *t) {
-    NrMailbox *b = NR_MAILBOX(t->addr);
-    b->drop(b->env);
-    b->env = NULL;
+    t->drop(t->env);
     nr_kill(t->addr);
     mco_destroy(t->co);
     free(t);
 }
 
-/* address actor state [ state message sender | ... ]: the receiver becomes a
- * new address, bound to a new actor, which starts on its first message. env
- * holds the state and the values the handler uses, and is the actor's. */
-NR_FN void nr_actor(int64_t *self, void *env, NrHandler run, NrDrop drop) {
+/* address run value [ v | ... ]: the receiver becomes the address of a new
+ * actor, which runs body once, starting at the next turn. env holds the copy
+ * of value and the values the block uses, and is the actor's. The block's
+ * receive reads this address's mailbox. */
+NR_FN void nr_run(int64_t *self, void *env, NrBody body, NrDrop drop) {
     *self = nr_new_address();
-    NrMailbox *b = NR_MAILBOX(*self);
-    b->kind = NR_ACTOR;
-    b->env = env;
-    b->run = run;
-    b->drop = drop;
+    NR_MAILBOX(*self)->kind = NR_ACTOR;
     NrTask *t = nr_alloc(sizeof *t);
     memset(t, 0, sizeof *t);
     t->addr = *self;
+    t->env = env;
+    t->body = body;
+    t->drop = drop;
     mco_desc desc = mco_desc_init(nr_actor_main, NR_ACTOR_STACK);
     desc.alloc_cb = nr_stack_alloc;
     desc.dealloc_cb = nr_stack_free;
     desc.user_data = t;
-    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("actor: cannot create its task");
-    b->waiter = t;
-}
-
-/* spawn value [ v | ... ]: an actor whose handler runs once, on the one
- * message given here, and then ends. Nothing else has its address. */
-NR_FN void nr_spawn(void *env, NrHandler run, NrDrop drop) {
-    int64_t addr;
-    nr_actor(&addr, env, run, drop);
-    nr_enqueue(addr, NULL, -1);
+    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("run: cannot create its task");
+    nr_runq_push(t);
 }
 
 /* ---- waiting on file descriptors ----
@@ -2601,17 +2573,25 @@ static int nr_step(void) {
     return 1;
 }
 
-/* receive name: wait until a message for this frame arrives. Returns it, owned. */
-NR_FN NrBox *nr_receive(int64_t *self_addr) {
+/* receive message sender: wait until a message for this frame arrives.
+ * Returns it, owned, and its sender. An actor that takes a message lets the
+ * others have a turn first, so one that is never short of messages can't
+ * starve them. */
+NR_FN NrBox *nr_receive(int64_t *self_addr, int64_t *sender) {
     int64_t me = nr_frame_address(self_addr);
     NrMsg *m;
     if (nr_current) {
         while (!(m = nr_dequeue(me))) nr_block_on(me);
+        if (nr_runq_head) {
+            nr_runq_push(nr_current);
+            if (mco_yield(nr_current->co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
+        }
     } else {  /* the main program: run the scheduler here until the message comes */
         while (!(m = nr_dequeue(me)))
             if (!nr_step()) nr_fail("receive: deadlock, no message can ever arrive");
     }
     NrBox *body = m->body;
+    *sender = m->sender;
     free(m);
     return body;
 }
@@ -2715,14 +2695,14 @@ NR_FN void nr_m_Int_register(int64_t *self);
 NR_FN void nr_m_Int_ask(int64_t *self);
 NR_FN void nr_m_Int_tick(int64_t *self);
 static void nr_module0(void);
-NR_FN void nr_block2(int64_t *self, NrBox * v_msg, int64_t v_sender);
-static void nr_run4(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block2(int64_t *self);
+static void nr_run4(void *env);
 static void nr_drop5(void *env);
-NR_FN void nr_block6(int64_t *self, NrBox * v_amount, int64_t v_sender);
-static void nr_run8(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block6(int64_t *self);
+static void nr_run8(void *env);
 static void nr_drop9(void *env);
-NR_FN void nr_block10(int64_t *self, NrBox * v_msg, int64_t v_sender);
-static void nr_run12(void *env, NrBox *message, int64_t sender);
+NR_FN void nr_block10(int64_t *self);
+static void nr_run12(void *env);
 static void nr_drop13(void *env);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
@@ -3217,7 +3197,7 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
 
 NR_FN void nr_m_Int_register(int64_t *self) {
     int64_t my_addr = -1;
-    /* line 17 */
+    /* line 19 */
     NrBox *t1 = nr_box_Int(0LL);
     nr_send(&my_addr, nr_c_nr_m_Int_register_keeper, t1);
     nr_Object_release(t1);
@@ -3227,25 +3207,26 @@ NR_FN void nr_m_Int_register(int64_t *self) {
 NR_FN void nr_m_Int_ask(int64_t *self) {
     int64_t my_addr = -1;
     NrBox * v_reply = NULL; (void)v_reply;
-    /* line 20 */
+    /* line 22 */
     NrBox *t1 = nr_box_Int(1LL);
     nr_send(&my_addr, nr_c_nr_m_Int_ask_keeper, t1);
     nr_Object_release(t1);
-    /* line 21 */
-    { NrBox *t2 = nr_receive(&my_addr);
+    /* line 23 */
+    { int64_t t3; NrBox *t2 = nr_receive(&my_addr, &t3);
+        (void)t3;
         nr_Object_assign(&v_reply, t2);
         nr_Object_release(t2); }
-    /* line 22 */
-    { NrString *t3 = NULL;
-        nr_append_Object(&t3, v_reply);
-        nr_console_print(t3); NrString_release(t3); }
+    /* line 24 */
+    { NrString *t4 = NULL;
+        nr_append_Object(&t4, v_reply);
+        nr_console_print(t4); NrString_release(t4); }
     nr_frame_exit(my_addr);
     nr_Object_release(v_reply);
 }
 
 NR_FN void nr_m_Int_tick(int64_t *self) {
     int64_t my_addr = -1;
-    /* line 32 */
+    /* line 38 */
     NrBox *t1 = nr_box_Int(1LL);
     nr_send(&my_addr, nr_c_nr_m_Int_tick_counter, t1);
     nr_Object_release(t1);
@@ -3255,35 +3236,45 @@ NR_FN void nr_m_Int_tick(int64_t *self) {
 static void nr_module0(void) {
 }
 
-NR_FN void nr_block2(int64_t *self, NrBox * v_msg, int64_t v_sender) {
-    int64_t my_addr = -1;
+NR_FN void nr_block2(int64_t *self) {
+    int64_t my_addr = nr_actor_address();
+    NrBox * v_msg = NULL; (void)v_msg;
+    int64_t v_sender = -1; (void)v_sender;
     uint8_t v_registering = 0; (void)v_registering;
-    /* line 8 */
-    v_registering = 0;
-    NrBox * t1 = v_msg;
-    int64_t t2 = nr_unbox_Int(t1, "'==': cannot compare %s with Int");
-    v_registering = (t2 == 0LL);
-    /* line 9 */
-    if (v_registering) {
+    /* line 7 */
+    for (;;) {
+        /* line 8 */
+        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+            v_sender = t2;
+            nr_Object_assign(&v_msg, t1);
+            nr_Object_release(t1); }
+        /* line 9 */
+        v_registering = 0;
+        NrBox * t3 = v_msg;
+        int64_t t4 = nr_unbox_Int(t3, "'==': cannot compare %s with Int");
+        v_registering = (t4 == 0LL);
         /* line 10 */
-        int64_t t3 = v_sender;
-        (*self) = t3;
-    } else {
-        /* line 12 */
-        NrBox *t4 = nr_box_String(NR_LIT("stale: sent to a finished frame", 31));
-        nr_send(&my_addr, (*self), t4);
-        nr_Object_release(t4);
-        /* line 13 */
-        NrBox *t5 = nr_box_String(NR_LIT("fresh", 5));
-        nr_send(&my_addr, v_sender, t5);
-        nr_Object_release(t5);
+        if (v_registering) {
+            /* line 11 */
+            int64_t t5 = v_sender;
+            (*self) = t5;
+        } else {
+            /* line 13 */
+            NrBox *t6 = nr_box_String(NR_LIT("stale: sent to a finished frame", 31));
+            nr_send(&my_addr, (*self), t6);
+            nr_Object_release(t6);
+            /* line 14 */
+            NrBox *t7 = nr_box_String(NR_LIT("fresh", 5));
+            nr_send(&my_addr, v_sender, t7);
+            nr_Object_release(t7);
+        }
     }
-    nr_frame_exit(my_addr);
+    nr_Object_release(v_msg);
 }
 
-static void nr_run4(void *env, NrBox *message, int64_t sender) {
+static void nr_run4(void *env) {
     nr_env3 *e = env;
-    nr_block2(&e->state, message, sender);
+    nr_block2(&e->state);
 }
 
 static void nr_drop5(void *env) {
@@ -3291,16 +3282,27 @@ static void nr_drop5(void *env) {
     free(e);
 }
 
-NR_FN void nr_block6(int64_t *self, NrBox * v_amount, int64_t v_sender) {
-    /* line 31 */
-    NrBox * t1 = v_amount;
-    int64_t t2 = nr_unbox_Int(t1, "+: argument must be Int, got %s");
-    (*self) += t2;
+NR_FN void nr_block6(int64_t *self) {
+    int64_t my_addr = nr_actor_address();
+    NrBox * v_amount = NULL; (void)v_amount;
+    /* line 33 */
+    for (;;) {
+        /* line 34 */
+        { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+            (void)t2;
+            nr_Object_assign(&v_amount, t1);
+            nr_Object_release(t1); }
+        /* line 35 */
+        NrBox * t3 = v_amount;
+        int64_t t4 = nr_unbox_Int(t3, "+: argument must be Int, got %s");
+        (*self) += t4;
+    }
+    nr_Object_release(v_amount);
 }
 
-static void nr_run8(void *env, NrBox *message, int64_t sender) {
+static void nr_run8(void *env) {
     nr_env7 *e = env;
-    nr_block6(&e->state, message, sender);
+    nr_block6(&e->state);
 }
 
 static void nr_drop9(void *env) {
@@ -3308,12 +3310,20 @@ static void nr_drop9(void *env) {
     free(e);
 }
 
-NR_FN void nr_block10(int64_t *self, NrBox * v_msg, int64_t v_sender) {
+NR_FN void nr_block10(int64_t *self) {
+    int64_t my_addr = nr_actor_address();
+    NrBox * v_msg = NULL; (void)v_msg;
+    /* line 41 */
+    { int64_t t2; NrBox *t1 = nr_receive(&my_addr, &t2);
+        (void)t2;
+        nr_Object_assign(&v_msg, t1);
+        nr_Object_release(t1); }
+    nr_Object_release(v_msg);
 }
 
-static void nr_run12(void *env, NrBox *message, int64_t sender) {
+static void nr_run12(void *env) {
     nr_env11 *e = env;
-    nr_block10(&e->state, message, sender);
+    nr_block10(&e->state);
 }
 
 static void nr_drop13(void *env) {
@@ -3331,49 +3341,46 @@ static void nr_main(void) {
     NrString * v_line = NULL; (void)v_line;
     /* line 6 */
     v_keeper = -1;
-    /* line 7 */
     int64_t t1 = NR_CONSOLE_ADDR;
     { nr_env3 *t2 = nr_alloc(sizeof *t2);
         t2->state = t1;
-    nr_actor(&v_keeper, t2, nr_run4, nr_drop5); }
+    nr_run(&v_keeper, t2, nr_run4, nr_drop5); }
     nr_c_nr_m_Int_register_keeper = v_keeper;
     nr_c_nr_m_Int_ask_keeper = v_keeper;
-    /* line 25 */
-    v_n = 0LL;
-    /* line 26 */
-    nr_m_Int_register(&v_n);
     /* line 27 */
+    v_n = 0LL;
+    /* line 28 */
+    nr_m_Int_register(&v_n);
+    /* line 29 */
     nr_m_Int_ask(&v_n);
-    /* line 30 */
+    /* line 32 */
     v_counter = -1;
-    /* line 31 */
     { nr_env7 *t3 = nr_alloc(sizeof *t3);
         t3->state = 0LL;
-    nr_actor(&v_counter, t3, nr_run8, nr_drop9); }
+    nr_run(&v_counter, t3, nr_run8, nr_drop9); }
     nr_c_nr_m_Int_tick_counter = v_counter;
-    /* line 33 */
+    /* line 39 */
     v_frames = ((NrRange){0, 0, 1});
     v_frames.until = 100000LL;
-    /* line 34 */
+    /* line 40 */
     { NrRange t4 = v_frames; long t5 = nr_range_len(t4); int64_t t6 = t4.from;
         for (long kt4 = 0; kt4 < t5; kt4++, t6 += t4.step) {
             v_k = t6;
-            /* line 34 */
+            /* line 40 */
             nr_m_Int_tick(&v_k);
         } }
-    /* line 35 */
+    /* line 41 */
     v_probe = -1;
-    /* line 36 */
     { nr_env11 *t7 = nr_alloc(sizeof *t7);
         t7->state = 0LL;
-    nr_actor(&v_probe, t7, nr_run12, nr_drop13); }
-    /* line 37 */
+    nr_run(&v_probe, t7, nr_run12, nr_drop13); }
+    /* line 42 */
     NrString_assign(&v_line, NULL);
-    /* line 38 */
+    /* line 43 */
     nr_str_append(&v_line, "after 100000 frames, a new actor is ", 36);
     int64_t t8 = v_probe;
     nr_str_append_address(&v_line, t8);
-    /* line 39 */
+    /* line 44 */
     nr_console_print(v_line);
     nr_finish();
     NrString_release(v_line);

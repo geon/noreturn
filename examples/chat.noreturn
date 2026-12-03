@@ -3,9 +3,9 @@
 # Run it, then connect from a few terminals with:  nc localhost 8080
 # Each client picks a name; every line a client types is sent to everyone.
 #
-# Every client gets a session of its own: spawn runs the whole conversation
-# as straight-line code in an actor of its own, waiting for that client's
-# lines, and the actor ends with it.
+# Every client gets a session of its own: an actor that runs the whole
+# conversation as straight-line code, waiting for that client's lines, and
+# ends with it.
 
 import "network" Listen network
 
@@ -16,57 +16,61 @@ let Leave Record field connection Address
 #   an Address    joins that connection
 #   a String      is sent to everyone
 #   a Leave       its connection leaves
-let room Address
-room actor AddressArray [ members message sender |
-    let joining Bool is message Address
-    ifElse joining [
-        let joiner Address
-        joiner := message
-        members push joiner
-    ] [
-        let said Bool is message String
-        ifElse said [
-            members each [ member | send member message ]
+let room Address run AddressArray [ members |
+    loop [
+        receive message
+        let joining Bool is message Address
+        ifElse joining [
+            let joiner Address
+            joiner := message
+            members push joiner
         ] [
-            let gone Leave
-            gone := message
-            members filter [ answer member | answer != member gone.connection ]
+            let said Bool is message String
+            ifElse said [
+                members each [ member | send member message ]
+            ] [
+                let gone Leave
+                gone := message
+                members filter [ answer member | answer != member gone.connection ]
+            ]
         ]
     ]
 ]
 
 # The lobby listens: for each new connection it starts a session.
-let lobby Address
-lobby actor 0 [ s conn sender |
-    let connected Bool is conn Address
-    if connected [
-        spawn conn [ client |
-            send client client        # attach: client's lines now come to this frame
-            send client "your name?\n"
-            receive name
-            let named Bool is name String
-            if named [
-                send room client
-                let hello String
-                hello append "welcome to the room, " append name append "\n"
-                send client hello
+let lobby Address run 0 [ s |
+    loop [
+        receive conn
+        let connected Bool is conn Address
+        if connected [
+            let session Address run conn [ client |
+                send client client        # attach: client's lines now come to this session
+                send client "your name?\n"
+                receive name
+                let named Bool is name String
+                if named [
+                    send room client
+                    let hello String
+                    hello append "welcome to the room, " append name append "\n"
+                    send client hello
 
-                receive line              # nil when the client disconnects
-                loop [
-                    let open Bool is line String
-                    unless open [ stop ]
-                    let said String
-                    said append name append ": " append line append "\n"
-                    send room said
-                    receive line
+                    receive line              # nil when the client disconnects
+                    loop [
+                        let open Bool is line String
+                        unless open [ stop ]
+                        let said String
+                        said append name append ": " append line append "\n"
+                        send room said
+                        receive line
+                    ]
+
+                    let left Leave
+                    left.connection := client
+                    send room left
+                    let bye String
+                    bye append name append " left\n"
+                    send room bye
                 ]
-
-                let left Leave
-                left.connection := client
-                send room left
-                let bye String
-                bye append name append " left\n"
-                send room bye
             ]
         ]
     ]

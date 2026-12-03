@@ -1,36 +1,44 @@
-# ending.noreturn: actors that end. endActor leaves a handler at once from
-# inside a for over an array; the message queued behind it is dropped; its
-# address reaches nothing; its slot is reused by the next actor, a generation
-# later; and a thousand actors that each end leave the slots as they were.
-# spawn runs a block once in an actor of its own, on a copy of a value: it may
-# use values from outside, receive, and leave early with endActor; a thousand
-# spawns leave the slots as they were too.
+# ending.noreturn: actors made with run, and how they end. The block works on
+# its own copy of the value and may use values from outside. receive binds
+# the sender too. An actor ends when its block returns, here after a stop out
+# of a loop from inside a for over an array: the message queued behind is
+# dropped, its address reaches nothing, and the next actor reuses its slot a
+# generation later. A thousand actors made and ended one after another leave
+# the slots as they were.
 
 let Ints Array of Int
 let numbers Ints
 numbers push 1 push 2 push 3
+let base 10
 
-let echo Address
-echo actor numbers [ items message sender |
-    for n items [
-        let big Bool > n 1
-        if big [
-            send sender n
-            endActor
+let echo Address run numbers [ items |
+    items push 4                    # its own copy
+    loop [
+        receive message sender
+        let sum base                # a value from outside, copied when run started
+        let found false
+        for n items [
+            sum + n
+            found == n 4
+            if found [ stop ]       # leaves the for only
         ]
+        send sender sum
+        let done Bool is message String
+        if done [ stop ]            # leaves the loop: the block returns and the actor ends
     ]
-    send console "not reached"
+    send console "the block goes on after its loop, then ends"
 ]
-send echo "go"
+send echo 0
+receive first
+send echo "last"
 send echo "dropped: queued when the actor ended"
-receive reply
+receive second
 let line String
-line append "first reply: " append reply
+line append "replies: " append first append " " append second append ", numbers outside: " append numbers
 send console line
 send echo "reaches nothing"
 
-let next Address
-next actor 0 [ s message sender | endActor ]
+let next Address run 0 [ s | receive message ]
 line := "a new actor reuses the slot: "
 line append next
 send console line
@@ -39,58 +47,15 @@ let rounds 0
 loop [
     let more Bool < rounds 1000
     unless more [ stop ]
-    let worker Address
-    worker actor rounds [ k message sender |
+    let worker Address run rounds [ k |
+        receive message sender
         send sender k
-        endActor
     ]
     send worker 0
     receive answer
     rounds + 1
 ]
-let last Address
-last actor 0 [ s message sender | endActor ]
+let last Address run 0 [ s | receive message ]
 line := "after 1000 actors that ended: "
 line append last
-send console line
-
-let total 10
-let me Address
-let asker Address
-asker actor 0 [ s message sender | send sender me ]
-spawn numbers [ items |
-    items push 4                # its own copy
-    let sum total               # a value from outside, copied when spawned
-    for n items [ sum + n ]
-    send console sum
-    send asker 0
-    receive who                 # a spawned block may wait
-    let gone Bool == who me
-    if gone [ endActor ]
-    send console "not reached either"
-]
-line := "numbers outside: "
-line append numbers
-send console line
-
-# Each spawn reports to the main frame, which waits for it, so each has ended
-# before the next is made. mirror tells a frame its own address.
-let mirror Address
-mirror actor 0 [ s message sender | send sender sender ]
-send mirror 0
-receive mine
-let main Address
-main := mine
-let spawned 0
-loop [
-    let more Bool < spawned 1000
-    unless more [ stop ]
-    spawn spawned [ k | send main k ]
-    receive done
-    spawned + 1
-]
-let after Address
-after actor 0 [ s message sender | endActor ]
-line := "after 1000 spawns: "
-line append after
 send console line

@@ -207,30 +207,25 @@ Each stage ends with every example and test passing and the benchmarks run.
   and `Listen` are no longer built in, so chat and http import them, and
   the only reserved address is the console (the `mailboxes` output changed
   again: one fewer reserved slot). The tests, ASan, UBSan and leaks agree.
-- Actors end with `endActor`, a statement in the handler's own body that
-  leaves at once: a `goto` to the handler's cleanup, after releasing what
-  each enclosing `for` holds (`Frame.holding`). The checker rejects it in
-  methods and blocks with parameters, and any statement after it. The
-  runtime marks the task; its coroutine returns, and `nr_step` frees the
-  environment (a generated `nr_dropN` per handler), the mailbox with its
-  queue, and the coroutine. Connections end when they close, and chat's and
-  HTTP's sessions when they are done: an HTTP server's memory now stays
+- Actors are made with `address run value [ v | ... ]`: a coroutine that
+  runs the block once, on a copy of value, starting at once, and ends when
+  the block returns (`nr_actor_free` frees its environment, a generated
+  `nr_dropN`, its mailbox with its queue, and its coroutine). The block's
+  frame has the actor's address, so `receive` reads the actor's mailbox, and
+  `receive message sender` binds the sender. An actor that takes a message
+  yields first if others are ready. This replaced `actor` (a handler called
+  per message), `spawn` and `endActor`: an actor that serves many messages
+  loops, and ends by leaving its loop. Chat's and HTTP's sessions end with
+  their clients, connections when they close; an HTTP server's memory stays
   flat over thousands of requests. `tests/ending.noreturn` covers it.
-- The numeric and format primitives moved too: `sqrt`, `floor`, `ceil`,
-  `round`, `truncate`, `fromInt`, `fromFloat`, `appendDecimal`,
-  `appendFloat`, `appendString` and `appendAddress` are prelude methods in C
-  text, and `readFloat` is gone into Float's `parse`. `appendFields` stays
-  built in: it is generated per record class. Misuse now reads as any
-  method's ("Int does not understand 'sqrt'", "fromInt: n is Int, got
-  Float"). The benchmarks didn't move. Comparisons can't move: they set a
-  Bool from two arguments of any class, and methods dispatch on the
-  receiver alone. Arithmetic could (`Int define +`), but nothing would
-  shrink much: the checker's rule for it is a few lines.
-- `spawn value [ v | ... ]` runs a block once in an actor of its own, on a
-  copy of value, and the actor ends with it: an actor whose handler runs on
-  one start message (`nr_spawn`) and calls `nr_actor_end` as it returns.
-  Chat's and HTTP's sessions use it instead of an actor and a dummy
-  `send session 0`. `tests/ending.noreturn` covers it.
+- The cost: requests and replies to an actor's own requests share its
+  mailbox. Waiting for a reply belongs in a method, whose frame has an
+  address of its own. `tasks` prints its go-ahead a turn later than before,
+  since the relay now yields after taking a message.
+- Next, under discussion: a switch on an Object's class that binds the value
+  unboxed per case (replacing `is`-then-`:=` ladders like chat's room), and
+  maybe selective receive with the same cases. The user asked whether the
+  switch should take a Record.
 
 ## Stage 4
 

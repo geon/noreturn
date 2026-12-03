@@ -17,7 +17,7 @@
 # attaches or asks.
 #
 # The runtime's part is nr_watch: an actor watching a socket gets nil from
-# nowhere when it can be read.
+# nowhere when it can be read. A connection's actor ends when it closes.
 
 let Listen Record field port Int field listener Address
 
@@ -99,72 +99,75 @@ Connection define close [ conn |
 ]
 
 # `conn connect fd owner`: conn becomes a new connection on socket fd, whose
-# owner gets nil if the client leaves before anyone attaches or asks. The
+# owner gets nil if the client leaves before anyone attaches or asks. Its
 # actor ends when the connection closes, so later messages reach nothing.
 Address define connect [ conn fd Int owner Address |
     let state Connection
     state.fd := fd
     state.owner := owner
-    conn actor state [ c message sender |
+    conn run state [ c |
         let me Address
         ` $me = nr_actor_address(); `
-        let nowhere Address
-        let readable Bool is message Nil
-        let polled Bool == sender nowhere
-        readable && polled
-        ifElse readable [
-            let fd c.fd
-            let buffer c.buffer
-            let gone false
-            `
-                char tmp[4096];
-                ssize_t n = read((int)$fd, tmp, sizeof tmp);
-                if (n <= 0) $gone = 1;
-                else nr_str_append(&$buffer, tmp, (long)n);
-            `
-            c.buffer := buffer
-            ifElse gone [
-                send c.owner nil
-                c close
-                endActor
+        loop [
+            receive message sender
+            let nowhere Address
+            let readable Bool is message Nil
+            let polled Bool == sender nowhere
+            readable && polled
+            ifElse readable [
+                let fd c.fd
+                let buffer c.buffer
+                let gone false
+                `
+                    char tmp[4096];
+                    ssize_t n = read((int)$fd, tmp, sizeof tmp);
+                    if (n <= 0) $gone = 1;
+                    else nr_str_append(&$buffer, tmp, (long)n);
+                `
+                c.buffer := buffer
+                ifElse gone [
+                    send c.owner nil
+                    c close
+                    stop
+                ] [
+                    ` nr_watch((int)$fd, $me); `
+                    c deliver
+                ]
             ] [
-                ` nr_watch((int)$fd, $me); `
-                c deliver
-            ]
-        ] [
-            let attach false
-            let isAddress Bool is message Address
-            if isAddress [
-                let to Address
-                to := message
-                attach == to me
-            ]
-            let ask Bool is message Int
-            let closing Bool is message Nil
-            ifElse attach [
-                c.owner := sender
-                c.mode := 1
-                c.pending := false
-                c.want := 0
-                c deliver
-            ] [
-                ifElse ask [
-                    let n 0
-                    n := message
-                    ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
+                let attach false
+                let isAddress Bool is message Address
+                if isAddress [
+                    let to Address
+                    to := message
+                    attach == to me
+                ]
+                let ask Bool is message Int
+                let closing Bool is message Nil
+                ifElse attach [
                     c.owner := sender
-                    c.mode := 2
-                    c.pending := true
-                    c.want := n
+                    c.mode := 1
+                    c.pending := false
+                    c.want := 0
                     c deliver
                 ] [
-                    ifElse closing [
-                        c close
-                        endActor
+                    ifElse ask [
+                        let n 0
+                        n := message
+                        ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
+                        c.owner := sender
+                        c.mode := 2
+                        c.pending := true
+                        c.want := n
+                        c deliver
                     ] [
-                        let text String
-                        text append message
-                        c write text
+                        ifElse closing [
+                            c close
+                            stop
+                        ] [
+                            let text String
+                            text append message
+                            c write text
+                        ]
                     ]
                 ]
             ]
@@ -176,49 +179,53 @@ Address define connect [ conn fd Int owner Address |
 let Acceptor Record field fd Int field listener Address
 
 # The network: send it a Listen to listen on 127.0.0.1 at its port.
-let network Address
-network actor 0 [ n message sender |
-    let isListen Bool is message Listen
-    unless isListen [
-        ` nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of($message))); `
-    ]
-    let request Listen
-    request := message
-    let port request.port
-    let nowhere Address
-    let lost Bool == request.listener nowhere
-    if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
-    let fd -1
-    `
-        if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
-        int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
-        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        struct sockaddr_in sa;
-        memset(&sa, 0, sizeof sa);
-        sa.sin_family = AF_INET;
-        sa.sin_port = htons((uint16_t)$port);
-        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
-            nr_fail("network: cannot listen on port %d", (int)$port);
-        $fd = s;
-    `
-    let state Acceptor
-    state.fd := fd
-    state.listener := request.listener
-    let acceptor Address
-    acceptor actor state [ a ready from |
-        let fd a.fd
-        let client -1
-        `
-            $client = accept((int)$fd, NULL, NULL);
-            nr_watch((int)$fd, nr_actor_address());
-        `
-        let accepted Bool >= client 0
-        if accepted [
-            let conn Address
-            conn connect client a.listener
-            send a.listener conn
+let network Address run 0 [ n |
+    loop [
+        receive message sender
+        let isListen Bool is message Listen
+        unless isListen [
+            ` nr_fail("network: expected a Listen, got %s", nr_class_name(nr_class_of($message))); `
         ]
+        let request Listen
+        request := message
+        let port request.port
+        let nowhere Address
+        let lost Bool == request.listener nowhere
+        if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
+        let fd -1
+        `
+            if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
+            int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+            setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+            struct sockaddr_in sa;
+            memset(&sa, 0, sizeof sa);
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons((uint16_t)$port);
+            sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
+                nr_fail("network: cannot listen on port %d", (int)$port);
+            $fd = s;
+        `
+        let state Acceptor
+        state.fd := fd
+        state.listener := request.listener
+        let acceptor Address run state [ a |
+            let fd a.fd
+            loop [
+                receive ready
+                let client -1
+                `
+                    $client = accept((int)$fd, NULL, NULL);
+                    nr_watch((int)$fd, nr_actor_address());
+                `
+                let accepted Bool >= client 0
+                if accepted [
+                    let conn Address
+                    conn connect client a.listener
+                    send a.listener conn
+                ]
+            ]
+        ]
+        ` nr_watch((int)$fd, $acceptor); `
     ]
-    ` nr_watch((int)$fd, $acceptor); `
 ]

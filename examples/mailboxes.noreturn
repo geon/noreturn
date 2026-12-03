@@ -3,15 +3,17 @@
 
 # keeper remembers who sent it 0. On any other message it answers twice: to
 # the frame it remembered, and to the sender.
-let keeper Address
-keeper actor console [ saved msg sender |
-    let registering Bool == msg 0
-    ifElse registering
-        [ saved := sender ]
-        [
-            send saved "stale: sent to a finished frame"
-            send sender "fresh"
-        ]
+let keeper Address run console [ saved |
+    loop [
+        receive msg sender
+        let registering Bool == msg 0
+        ifElse registering
+            [ saved := sender ]
+            [
+                send saved "stale: sent to a finished frame"
+                send sender "fresh"
+            ]
+    ]
 ]
 
 Int define register [ n | send keeper 0 ]    # this frame ends right after
@@ -27,13 +29,16 @@ n register
 n ask                           # must print "fresh" only
 
 # 100000 frames that each get a mailbox: their slots are reused, so the table stays small.
-let counter Address
-counter actor 0 [ total amount sender | total + amount ]
+let counter Address run 0 [ total |
+    loop [
+        receive amount
+        total + amount
+    ]
+]
 Int define tick [ n | send counter 1 ]
 let frames Range until 100000
 for k frames [ k tick ]
-let probe Address
-probe actor 0 [ s msg sender | ]
+let probe Address run 0 [ s | receive msg ]
 let line String
 line append "after 100000 frames, a new actor is " append probe
 send console line

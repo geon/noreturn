@@ -80,7 +80,7 @@ def changed_names(stmts, acc):
             acc.add(s.target[1])
         for m in s.msgs:
             if s.target == ("frame",) and m.name in ("for", "receive"):
-                acc.add(m.args[0].val)
+                acc.update(a.val for a in m.args[:2 if m.name == "receive" else 1])
             if s.target == ("frame",) and m.name == "c":  # C text: it may change any variable it names
                 acc.update(c_names(m.args[0].val))
             for a in m.args:
@@ -525,12 +525,9 @@ class Frame:
     """One C function: a module's top level, or one version of a method."""
 
     def __init__(self, em, fn, scope, receiver, params, body, top=False, cls=None, module=None, block=False,
-                 handler=False, once=False):
+                 runs=False):
         self.em = em
-        self.once = once  # spawn's block: the actor ends when it returns
-        self.handler = handler  # an actor's handler: endActor leaves it
-        self.holding = []  # releases of what the enclosing for loops hold, innermost last
-        self.ends = False  # endActor is in it: the cleanup at its end gets a label
+        self.runs = runs  # run's block: its address is the actor's, freed when the actor ends
         self.classes = em.classes
         self.fn = fn
         self.scope = scope
@@ -819,14 +816,14 @@ class Frame:
         """A block with parameters written as an argument: its C function, and
         copies of the values it uses, taken now. Returns (function, [C argument],
         [C lines releasing the copies], [(copy, class)])."""
-        if a.val[0] is None or m.name not in BLOCK_MESSAGES + ("actor", "spawn"):
+        if a.val[0] is None or m.name not in BLOCK_MESSAGES + ("run",):
             raise not_yet(a.line, f"a block as an argument of {m.name}")
         scope = self.em.checker.scope_for(a, self.scope)
         if scope is None:
             raise not_yet(a.line, "a block checked for more than one set of classes here")
         params, stmts = a.val
         child = Frame(self.em, self.em.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True,
-                      handler=m.name in ("actor", "spawn"), once=m.name == "spawn")
+                      runs=m.name == "run")
         child.generate()
         cargs, release, copies = [], [], []
         for name, t in child.captures.items():
@@ -944,8 +941,8 @@ class Frame:
             self.emit(f"{x} = !{x};", depth)
         elif name in ("&&", "||"):
             self.emit(f"{x} = {x} {name} {a[0]};", depth)
-        elif name == "actor" and t == "Address":
-            self.gen_actor(p, args, line, depth)
+        elif name == "run" and t == "Address":
+            self.gen_run(p, args, line, depth)
         elif name in RANGE_FIELDS and t == "Range":
             self.emit(f"{x}.{RANGE_FIELDS[name]} = {a[0]};", depth)
         elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
@@ -999,18 +996,16 @@ class Frame:
                 fmt = f"{name}: argument must be {self.em.display(w)}, got %s"
                 a[k], ts[k] = self.convert(a[k], "Object", w, fmt, depth, release), w
 
-    def gen_actor(self, p, args, line, depth):
-        """address actor state [ state message sender | ... ]: an environment on
-        the heap holding a copy of the state and of the values the handler
-        uses, and a function the actor's task calls it with, once per message.
-        With p None, spawn: the block runs once, without message or sender."""
+    def gen_run(self, p, args, line, depth):
+        """address run value [ v | ... ]: an environment on the heap holding a
+        copy of value and of the values the block uses, a function the actor's
+        task calls the block with, and one that frees the environment."""
         (state, st), ((fn, _, _, copies), _) = args
         env, run = self.em.new_name("nr_env"), self.em.new_name("nr_run")
         members = [f"{self.em.ctype(st, line)} state;"] + [f"{self.em.ctype(t, line)} {c};" for c, t in copies]
         self.em.types.append(f"typedef struct {{ {' '.join(members)} }} {env};")
-        given = ["&e->state"] + (["message", "sender"] if p else []) \
-            + [f"&e->{c}" if self.classes.is_record(t) else f"e->{c}" for c, t in copies]
-        proto = f"static void {run}(void *env, NrBox *message, int64_t sender)"
+        given = ["&e->state"] + [f"&e->{c}" if self.classes.is_record(t) else f"e->{c}" for c, t in copies]
+        proto = f"static void {run}(void *env)"
         self.em.functions.append((proto, [proto + " {", f"    {env} *e = env;", f"    {fn}({', '.join(given)});", "}"]))
         drop = self.em.new_name("nr_drop")
         proto = f"static void {drop}(void *env)"
@@ -1026,7 +1021,7 @@ class Frame:
             member = "state" if c is state else c
             held = self.em.managed(t)
             self.emit(f"{e}->{member} = {c};" + (f" {held}_retain({c});" if held else ""), depth + 1)
-        self.emit(f"nr_actor({p}, {e}, {run}, {drop}); }}" if p else f"nr_spawn({e}, {run}, {drop}); }}", depth)
+        self.emit(f"nr_run({p}, {e}, {run}, {drop}); }}", depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -1221,8 +1216,12 @@ class Frame:
         elif m.name == "receive":
             self.uses_mailbox = True
             target, t = self.var(a[0].val, m.line)
-            got = self.temp()
-            self.emit(f"{{ NrBox *{got} = nr_receive(&my_addr);", depth)
+            got, frm = self.temp(), self.temp()
+            self.emit(f"{{ int64_t {frm}; NrBox *{got} = nr_receive(&my_addr, &{frm});", depth)
+            if len(a) > 1:
+                self.emit(f"{self.var(a[1].val, m.line)[0]} = {frm};", depth + 1)
+            else:
+                self.emit(f"(void){frm};", depth + 1)
             if t == "Object":
                 self.emit(f"nr_Object_assign(&{target}, {got});", depth + 1)
             else:
@@ -1234,19 +1233,6 @@ class Frame:
             self.emit(f"nr_Object_release({got}); }}", depth + 1)
         elif m.name == "c":
             self.gen_c(m, depth)
-        elif m.name == "spawn":
-            args = self.args(m, depth)
-            self.gen_actor(None, args, m.line, depth)
-            for r in args[1][0][2]:  # the block's copies, now held by the actor
-                self.emit(r, depth)
-        elif m.name == "endActor":
-            if not self.handler:  # the checker allows it only here
-                raise CompileError(m.line, "endActor: only in an actor's handler")
-            for r in reversed(self.holding):
-                self.emit(r, depth)
-            self.emit("nr_actor_end();", depth)
-            self.emit("goto nr_end;", depth)
-            self.ends = True
         else:
             raise not_yet(m.line, m.name)
 
@@ -1286,9 +1272,7 @@ class Frame:
                 self.emit(f"{fn}_assign(&{var}, {src}->data[k{src}]);", depth + 2)
             else:
                 self.emit(f"{var} = {src}->data[k{src}];", depth + 2)
-            self.holding.append(f"{arr}_release({src});")
             self.gen_stmts(body.val[1], depth + 2)
-            self.holding.pop()
             self.emit("}", depth + 1)
             self.emit(f"{arr}_release({src}); }}", depth + 1)
         else:
@@ -1342,10 +1326,6 @@ class Frame:
         if not self.block:
             self.em.captures[self.fn] = list(self.captures.items())
         out.extend(self.lines)
-        if self.once:
-            out.append("    nr_actor_end();")
-        if self.ends:
-            out.append("nr_end: ;")
         if self.module is not None:
             # What other modules can import: each top-level value, copied as the module ends.
             for name in self.locals:
@@ -1356,7 +1336,9 @@ class Frame:
                            else f"    nr_x{self.module}_{name} = v_{name};")
         if self.fn == "nr_main":  # run what is left until nothing can happen
             out.append("    nr_finish();")
-        if self.uses_mailbox:
+        if self.uses_mailbox and self.runs:  # the actor's address: ending the actor frees it
+            out.insert(1, "    int64_t my_addr = nr_actor_address();")
+        elif self.uses_mailbox:
             out.insert(1, "    int64_t my_addr = -1;")
             out.append("    nr_frame_exit(my_addr);")
         changed_captures = [n for n in self.captures if n in self.changed]

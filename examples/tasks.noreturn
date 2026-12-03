@@ -1,22 +1,24 @@
 # tasks.noreturn: every actor is a coroutine, so waiting frames resume in any order.
 
-# 1. An actor waits inside its handler while main waits too. The actor's go-ahead
-#    can only come after main resumes.
+# 1. An actor waits while main waits too. The actor's go-ahead can only come
+#    after main resumes.
 # relay remembers who registered (message 0), then forwards everything else to them.
-let relay Address
-relay actor console [ target msg sender |
-    let registering Bool == msg 0
-    ifElse registering
-        [ target := sender ]
-        [ send target msg ]
+let relay Address run console [ target |
+    loop [
+        receive msg sender
+        let registering Bool == msg 0
+        ifElse registering
+            [ target := sender ]
+            [ send target msg ]
+    ]
 ]
 
-# a replies to main, then waits (inside its handler) for a go-ahead that
-# only main can trigger, after main has resumed.
-let a Address
-a actor 0 [ s msg sender |
+# a waits for main, replies, then waits for a go-ahead that only main can
+# trigger, after main has resumed.
+let a Address run 0 [ s |
+    receive start from
     send relay 0
-    send sender 1
+    send from 1
     receive go
     let line String
     line append "a got go: " append go
@@ -31,16 +33,21 @@ send console line
 send relay 2
 
 # 2. Fairness: an actor that keeps messaging itself doesn't starve one with a higher address.
-let spinner Address
-spinner actor 0 [ n self sender |
-    let line String
-    line append "spin " append n
-    send console line
-    n + 1
-    let more Bool < n 5
-    if more [ send self self ]
+let spinner Address run 0 [ n |
+    loop [
+        receive self sender
+        let line String
+        line append "spin " append n
+        send console line
+        n + 1
+        let more Bool < n 5
+        unless more [ stop ]
+        send self self
+    ]
 ]
-let late Address
-late actor 0 [ s msg sender | send console "late got its message" ]
+let late Address run 0 [ s |
+    receive msg
+    send console "late got its message"
+]
 send spinner spinner
 send late 0

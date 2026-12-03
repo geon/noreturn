@@ -14,8 +14,9 @@ See README.md and docs/spec.md for the language. In short:
     let small Bool < n limit                   a comparison sets a Bool
     if small [ ... ]                           control flow is statements, with bodies [ ... ]:
                                                if ifElse unless loop stop for send receive
-    let printer Address
-    printer actor state [ state message sender | ... ]   now a new actor's address
+    let printer Address run 0 [ n |            a new actor, running the block once
+        loop [ receive text sender; ... ]      it takes messages as it goes
+    ]
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this frame
     console                                    the address of the terminal
@@ -65,15 +66,13 @@ BUILTINS = {
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
     "appendFields": 1,
-    "actor": 2,  # address actor state [ state message sender | ... ]
+    "run": 2,  # address run value [ v | ... ]: a new actor running the block once, on a copy of value
 }
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
-#   for n numbers [ ... ]   send address message   receive reply
-#   spawn value [ v | ... ]: the block runs once, in an actor of its own, on a copy of value
-#   endActor: in an actor's handler, the actor ends, at once
+#   for n numbers [ ... ]   send address message   receive message   receive message sender
 FRAME_MESSAGES = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
-                  "send": 2, "receive": 1, "spawn": 2, "endActor": 0}
+                  "send": 2, "receive": 1}
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
@@ -506,15 +505,17 @@ class Parser:
         return Stmt(target, let, msgs, start.line)
 
     def parse_control(self, start, base):
-        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive, spawn, endActor."""
+        """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive."""
         name = start.val
         args = [self.parse_arg(base, name) for _ in range(FRAME_MESSAGES[name])]
-        if name in ("for", "receive") and args[0].kind != "name":
-            raise CompileError(start.line, f"expected: {name} name ...")
+        if name == "receive" and self.continues(self.peek(), base):  # receive message sender
+            args.append(self.parse_arg(base, name))
+        if name in ("for", "receive") and any(a.kind != "name" for a in args[:2 if name == "receive" else 1]):
+            raise CompileError(start.line, f"expected: {name} name ..." if name == "for"
+                               else "expected: receive message, or receive message sender")
         if name in ("for", "receive"):
-            self.local_name(Tok("name", args[0].val, start.line, 0, False, 0))
-        if name == "spawn" and (args[1].kind != "block" or args[1].val[0] is None):
-            raise CompileError(start.line, "spawn: expected a value, then a block [ v | ... ]")
+            for a in args[:2 if name == "receive" else 1]:
+                self.local_name(Tok("name", a.val, start.line, 0, False, 0))
         for k in BODIES.get(name, ()):
             if args[k].kind != "block" or args[k].val[0] is not None:
                 raise CompileError(start.line, f"{name}: expected a body [ ... ]")
@@ -606,7 +607,7 @@ def let_targets(stmts, acc):
         for m in s.msgs:
             args.extend(m.args)
             if s.target == ("frame",) and m.name in ("receive", "for"):
-                acc.append(m.args[0].val)
+                acc.extend(a.val for a in m.args[:2 if m.name == "receive" else 1])
         for a in args:
             if a.kind == "block" and a.val[0] is None:
                 let_targets(a.val[1], acc)

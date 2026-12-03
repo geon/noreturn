@@ -280,9 +280,6 @@ class Checker:
         # How many frame while / frame for bodies, written in place, enclose the
         # statement being checked: where frame stop may go.
         self.loops = 0
-        # Whether the statement being checked is in an actor's handler, its own
-        # frame: where endActor may go.
-        self.handler = False
         # The classes code appends: the back end compiles their formats.
         # Not recorded while a format is checked once for all its class's copies.
         self.appended = {}  # class -> the first line appending it
@@ -359,17 +356,13 @@ class Checker:
         Returns the scope it was checked in."""
         scope = Scope(self.home(block))
         scope.vars.update(zip(block.val[0], ["String", cls]))
-        outer = self.loops, self.handler
-        self.loops, self.handler = 0, False
+        loops, self.loops = self.loops, 0
         self.check_stmts(block.val[1], scope)
-        self.loops, self.handler = outer
+        self.loops = loops
         return scope
 
     def check_stmts(self, stmts, scope):
-        for k, s in enumerate(stmts):
-            ends = s.target == ("frame",) and s.msgs[0].name == "endActor"
-            if ends and k + 1 < len(stmts):
-                raise CompileError(stmts[k + 1].line, "endActor ends the actor at once: nothing after it runs")
+        for s in stmts:
             self.check_stmt(s, scope)
 
     def check_stmt(self, s, scope):
@@ -470,7 +463,7 @@ class Checker:
 
     # -- blocks with parameters
 
-    def check_function(self, fn, param_types, line, what, handler=False):
+    def check_function(self, fn, param_types, line, what):
         """Check a block with parameters, given the classes of its parameters."""
         if not (isinstance(fn, tuple) and fn[0] == "Block"):
             if fn == OBJECT:
@@ -493,11 +486,9 @@ class Checker:
         scope = Scope(creator)
         scope.vars.update(zip(params, param_types))
         self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
-        # Its own frame: no loop of ours to stop; endActor only in an actor's handler.
-        outer = self.loops, self.handler
-        self.loops, self.handler = 0, handler
+        loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
         self.check_stmts(stmts, scope)
-        self.loops, self.handler = outer
+        self.loops = loops
 
     def check_method(self, name, cls, arg_types, line):
         block = self.classes.find_method(cls, name)
@@ -518,10 +509,9 @@ class Checker:
         scope = Scope(self.home(block))
         scope.vars.update(zip(params, [cls] + declared))
         self.method_instances.setdefault(id(block), []).append((cls, scope))
-        outer = self.loops, self.handler
-        self.loops, self.handler = 0, False
+        loops, self.loops = self.loops, 0
         self.check_stmts(stmts, scope)
-        self.loops, self.handler = outer
+        self.loops = loops
 
     # -- messages
 
@@ -552,12 +542,6 @@ class Checker:
             if old is None or old == OBJECT:
                 scope.vars[name] = elem
             self.check_body(a[2], scope, loop=True)
-        elif m.name == "spawn":
-            st = self.type_of(a[0], scope)
-            self.check_function(self.type_of(a[1], scope), [st], m.line, "spawn", handler=True)
-        elif m.name == "endActor":
-            if not self.handler:
-                raise CompileError(m.line, "endActor: only in an actor's handler, not in a method or a block it calls")
         elif m.name == "stop":
             if not self.loops:
                 raise CompileError(m.line, "stop: only inside the body of a loop or a for")
@@ -568,6 +552,12 @@ class Checker:
             name = a[0].val
             if name not in scope.vars:
                 scope.vars[name] = OBJECT  # messages are dynamic
+            if len(a) > 1:  # receive message sender
+                old = scope.vars.get(a[1].val)
+                if old is not None and old != "Address":
+                    raise CompileError(m.line, f"receive {name} {a[1].val}: {a[1].val} holds {name_of(old)}, "
+                                               "cannot hold the sender's Address")
+                scope.vars[a[1].val] = "Address"
         elif m.name == "c":
             for name in c_names(a[0].val):
                 if scope.lookup(name) is None:
@@ -614,9 +604,9 @@ class Checker:
         elif name in ("&&", "||"):
             self.expect("Bool", t, line, name)
             self.expect("Bool", args[0], line, name)
-        elif name == "actor":
-            self.expect("Address", t, line, "actor receiver")
-            self.check_function(args[1], [args[0], OBJECT, "Address"], line, "actor handler", handler=True)
+        elif name == "run":
+            self.expect("Address", t, line, "run receiver")
+            self.check_function(args[1], [args[0]], line, "run")
         elif name == "each":
             elem = self.classes.source_element(t)
             if elem is None:

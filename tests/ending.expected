@@ -1,6 +1,4 @@
-first reply: 2
+the block goes on after its loop, then ends
+replies: 20 20, numbers outside: [1, 2, 3]
 a new actor reuses the slot: address 1.1
-after 1000 actors that ended: address 3.1001
-numbers outside: [1, 2, 3]
-20
-after 1000 spawns: address 8.1001
+after 1000 actors that ended: address 3.1000

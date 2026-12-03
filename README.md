@@ -260,31 +260,41 @@ loop [
 
 ## Actors
 
-An address is a plain value you can pass around. A new one is nowhere. `actor` makes its receiver the address of a new actor, with an initial state and a handler. The handler's receiver is the actor's state:
+An address is a plain value you can pass around. A new one is nowhere. `run` makes its receiver the address of a new actor, which runs a block once, on its own copy of a value. The block takes messages with `receive`, so an actor that serves many messages loops:
 
 ```
-let counter Address
-counter actor 0 [ total amount sender | total + amount ]
+let counter Address run 0 [ total |
+    loop [
+        receive amount sender     # waits for the next message; sender is who sent it
+        total + amount
+    ]
+]
 
 send counter 5              # the sending frame's address goes along as sender
 receive reply               # suspends this frame until a message arrives
 ```
 
-Every actor runs as a coroutine with its own stack, so a handler may `receive` too. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and a busy actor gets one message per turn. See `examples/tasks.noreturn`.
-
-An actor lives until its handler runs `endActor`, which ends it at once: the handler returns, and the messages queued for it are dropped. `endActor` goes in the handler's own body (inside its `if`, `loop` and `for` bodies too), not in a method or a block with parameters, and nothing may follow it there.
-
-`spawn` runs a block once, in an actor of its own, on a copy of a value, and the actor ends when the block does. Nothing else has its address: it works by sending and receiving through its own frame, so it suits a session that serves one client from start to finish:
+The actor's variables are the block's own, so they last as long as it runs. It starts at the next turn, without waiting for a message, and ends when the block returns: messages still queued for it are dropped. A session that serves one client is straight-line code:
 
 ```
-spawn client [ client |
+let session Address run client [ client |
     send client 0             # ask the connection for a line
     receive line              # this session waits; others go on
     ...
 ]
 ```
 
-A spawned block may leave early with `endActor`.
+Every actor runs as a coroutine with its own stack. A waiting frame doesn't hold up anyone else: frames resume in whatever order their messages arrive, and an actor that takes a message lets the others have a turn first, so a busy one can't starve them. See `examples/tasks.noreturn`.
+
+`receive` in the block reads the actor's own mailbox, so requests and replies to its own requests arrive in one queue. To wait for a reply without taking a request by mistake, ask from a method: a method's frame has an address of its own, which only the reply is sent to.
+
+```
+Int define priceOf [ price item String |
+    send prices item          # sent from this method's frame
+    receive reply             # so only prices' answer comes here
+    price := reply
+]
+```
 
 When a frame or an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
 

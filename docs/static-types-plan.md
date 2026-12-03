@@ -260,6 +260,22 @@ Each stage ends with every example and test passing and the benchmarks run.
   actor its messages without one. `:=` from a closed Object into a member
   class still unboxes with a run-time check; the user may drop it. Maybe:
   selective receive with match's cases.
+- The console is a library too: `std/console.noreturn` makes its address
+  with `nr_console()`, a mailbox that still prints at once in `nr_send`, so
+  output before a run-time error isn't lost. No address is built in; the
+  compiler knows nothing of `console`.
+- Threads, in library code: `declare` C text at a `std/` file's top level
+  goes at file scope, after the runtime, in module order (Module.declarations,
+  emitted by `generate`). `std/pool.noreturn` declares a pthread pool
+  (`NrJob`: work function, owner, queue link) and a `pool` actor: a job sent
+  as an Int is queued, its sender becomes its owner, and finished jobs come
+  back through a pipe the actor watches only while jobs are out, then go to
+  the owner as a `Done`. A Done has to go to the actor's own frame, so a job
+  is sent from the actor's block, not a method (a method has its own frame
+  address). `std/files` adds a `files` actor (ReadFile, WriteFile; answers
+  String or nil, Bool); `std/network`'s connections write through the pool,
+  one write out at a time, and close only once no write is out. Everything
+  compiles with `-pthread`.
 
 ## Stage 4
 

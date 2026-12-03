@@ -3,7 +3,79 @@
 #     contents readFile "notes.txt"          the file's bytes; unchanged if it can't be read
 #     written writeFile "notes.txt" text     true if the file was written, replacing it
 #
+# Those two wait for the file, and the whole program with them. The files
+# actor doesn't: it hands each request to std/pool's threads, and answers the
+# sender when the file is done, while the program goes on.
+#
+#     import "files" files ReadFile WriteFile
+#     let read ReadFile
+#     read.path := "notes.txt"
+#     send files read
+#     receive contents                     a String, or nil if it can't be read
+#     let write WriteFile
+#     write.path := "notes.txt"
+#     write.text := "hello"
+#     send files write
+#     receive written                      true if the file was written, replacing it
+#
+# Answers come when their files are done, not in the order they were asked.
 # Relative paths start from the working directory.
+
+import "pool" Done pool
+
+declare `
+    /* A read or a write for the pool's threads, in plain C memory: data is the
+       text to write, or what was read. */
+    typedef struct {
+        NrJob job;
+        int64_t requester;
+        int reading;
+        char *path;
+        char *data;
+        long len;
+        int ok;
+    } NrFileJob;
+
+    static void nr_file_read(NrJob *job) {
+        NrFileJob *j = (NrFileJob *)job;
+        FILE *f = fopen(j->path, "rb");
+        if (!f) return;
+        long cap = 65536;
+        j->data = malloc((size_t)cap);
+        size_t n;
+        while (j->data && (n = fread(j->data + j->len, 1, (size_t)(cap - j->len), f)) > 0) {
+            j->len += (long)n;
+            if (j->len == cap) j->data = realloc(j->data, (size_t)(cap *= 2));
+        }
+        j->ok = j->data && !ferror(f);
+        fclose(f);
+    }
+
+    static void nr_file_write(NrJob *job) {
+        NrFileJob *j = (NrFileJob *)job;
+        FILE *f = fopen(j->path, "wb");
+        if (!f) return;
+        int ok = j->len == 0 || fwrite(j->data, 1, (size_t)j->len, f) == (size_t)j->len;
+        j->ok = fclose(f) == 0 && ok;
+    }
+
+    /* A job for one of the files actor's requests; text is copied, since the
+       thread can't hold a String. */
+    static int64_t nr_file_job(int64_t requester, int reading, const NrString *path, const NrString *text) {
+        NrFileJob *j = calloc(1, sizeof *j);
+        if (!j) nr_fail("out of memory");
+        j->job.work = reading ? nr_file_read : nr_file_write;
+        j->requester = requester;
+        j->reading = reading;
+        j->path = nr_c_path(path);
+        j->len = NrString_len(text);
+        if (j->len) {
+            j->data = nr_alloc((size_t)j->len);
+            memcpy(j->data, text->data, (size_t)j->len);
+        }
+        return (int64_t)(intptr_t)j;
+    }
+`
 
 String define readFile [ contents path String |
     `
@@ -35,3 +107,54 @@ Bool define writeFile [ written path String text String |
         }
     `
 ]
+
+let ReadFile Record field path String
+let WriteFile Record field path String field text String
+let FileRequest Object of ReadFile WriteFile
+let Files Address of FileRequest
+
+# The actor takes Dones from the pool too, so it is a plain Address inside.
+let server Address run 0 [ f |
+    loop [
+        receive message sender
+        match message
+            ReadFile [ r |
+                let path r.path
+                let job 0
+                ` $job = nr_file_job($sender, 1, $path, NULL); `
+                send pool job
+            ]
+            WriteFile [ w |
+                let path w.path
+                let text w.text
+                let job 0
+                ` $job = nr_file_job($sender, 0, $path, $text); `
+                send pool job
+            ]
+            Done [ d |
+                let job d.job
+                let requester Address
+                let reading false
+                let ok false
+                let contents String
+                `
+                    NrFileJob *j = (NrFileJob *)(intptr_t)$job;
+                    $requester = j->requester;
+                    $reading = j->reading;
+                    $ok = j->ok;
+                    if (j->reading && j->ok) nr_str_append(&$contents, j->data, j->len);
+                    free(j->path);
+                    free(j->data);
+                    free(j);
+                `
+                ifElse reading [
+                    ifElse ok [ send requester contents ] [ send requester nil ]
+                ] [
+                    send requester ok
+                ]
+            ]
+            else [ ]
+    ]
+]
+let files Files
+files := server

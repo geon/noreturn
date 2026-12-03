@@ -18,7 +18,50 @@
 # attaches or asks.
 #
 # The runtime's part is nr_watch: an actor watching a socket gets nil from
-# nowhere when it can be read. A connection's actor ends when it closes.
+# nowhere when it can be read. Writing is done by std/pool's threads, one
+# write at a time per connection, so a slow client holds up only its own
+# connection. A connection's actor ends when it closes, once what it was sent
+# before is written.
+
+import "pool" Done pool
+
+declare `
+    /* A write for a pool thread: the bytes, copied, since the thread can't hold a String. */
+    typedef struct {
+        NrJob job;
+        int fd;
+        char *data;
+        long len;
+    } NrSocketWrite;
+
+    /* All of it, unless the client is gone, which shows up on the reading side. */
+    static void nr_socket_write(NrJob *job) {
+        NrSocketWrite *w = (NrSocketWrite *)job;
+        long off = 0;
+        while (off < w->len) {
+            ssize_t n = write(w->fd, w->data + off, (size_t)(w->len - off));
+            if (n <= 0) break;
+            off += n;
+        }
+    }
+
+    static int64_t nr_socket_write_job(int fd, const NrString *text) {
+        NrSocketWrite *w = calloc(1, sizeof *w);
+        if (!w) nr_fail("out of memory");
+        w->job.work = nr_socket_write;
+        w->fd = fd;
+        w->len = NrString_len(text);
+        w->data = nr_alloc((size_t)w->len);
+        memcpy(w->data, text->data, (size_t)w->len);
+        return (int64_t)(intptr_t)w;
+    }
+
+    static void nr_socket_write_free(int64_t job) {
+        NrSocketWrite *w = (NrSocketWrite *)(intptr_t)job;
+        free(w->data);
+        free(w);
+    }
+`
 
 # What a listener gets: a new connection's address, or nil from one whose
 # client left before anyone attached or asked.
@@ -28,7 +71,9 @@ let Listen Record field port Int field listener Listener
 
 # A connection's state. mode: 0 keep what it reads, 1 send every line to the
 # owner (attached), 2 answer one request at a time (pending: one is waiting;
-# want: 0 a line, n that many bytes).
+# want: 0 a line, n that many bytes). outgoing waits for the write that is out
+# (writing) to come back; job is a write for the pool, or 0. closing: the
+# owner closed it or the client left, and it closes when no write is out.
 let Connection Record
     field fd Int
     field listener Listener
@@ -37,6 +82,10 @@ let Connection Record
     field pending Bool
     field want Int
     field buffer String
+    field outgoing String
+    field writing Bool
+    field job Int
+    field closing Bool
 
 # `conn deliver`: pass on what conn has read, as its mode says.
 Connection define deliver [ conn |
@@ -82,18 +131,22 @@ Connection define deliver [ conn |
     ]
 ]
 
-# `conn write text`: all of text to the client. A client that is gone shows up
-# on the reading side.
-Connection define write [ conn text String |
-    let fd conn.fd
-    `
-        long off = 0, n = NrString_len($text);
-        while (off < n) {
-            ssize_t w = write((int)$fd, $text->data + off, (size_t)(n - off));
-            if (w <= 0) break;
-            off += w;
-        }
-    `
+# `conn flush`: what is waiting to be written becomes conn.job, unless a write
+# is out already. The actor sends the job to the pool itself, so that the Done
+# comes back to it rather than to this method's frame.
+Connection define flush [ conn |
+    let busy conn.writing
+    let empty Bool == conn.outgoing.length 0
+    busy || empty
+    unless busy [
+        let fd conn.fd
+        let text conn.outgoing
+        let job 0
+        ` $job = nr_socket_write_job((int)$fd, $text); `
+        conn.job := job
+        conn.outgoing := ""
+        conn.writing := true
+    ]
 ]
 
 Connection define close [ conn |
@@ -117,59 +170,82 @@ Address define connect [ conn fd Int listener Listener |
         loop [
             receive message sender
             match message
-                Nil [
-                    let nowhere Address
-                    let polled Bool == sender nowhere
-                    ifElse polled [               # the socket can be read
-                        let fd c.fd
-                        let buffer c.buffer
-                        let gone false
-                        `
-                            char tmp[4096];
-                            ssize_t n = read((int)$fd, tmp, sizeof tmp);
-                            if (n <= 0) $gone = 1;
-                            else nr_str_append(&$buffer, tmp, (long)n);
-                        `
-                        c.buffer := buffer
-                        ifElse gone [
-                            let unclaimed Bool == c.mode 0
-                            ifElse unclaimed [ send c.listener nil ] [ send c.owner nil ]
-                            c close
-                            stop
-                        ] [
-                            ` nr_watch((int)$fd, $me); `
-                            c deliver
-                        ]
-                    ] [
-                        c close
-                        stop
-                    ]
-                ]
-                Int [ n |
-                    ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
-                    c.owner := sender
-                    c.mode := 2
-                    c.pending := true
-                    c.want := n
-                    c deliver
+                Done [ d |                        # a write is back
+                    let job d.job
+                    ` nr_socket_write_free($job); `
+                    c.writing := false
+                    c flush
+                    let busy c.writing
+                    let closed c.closing
+                    unless busy [ if closed [ c close; stop ] ]
                 ]
                 else [
-                    let attach false
-                    match message
-                        Address [ to | attach == to me ]
-                        else [ ]
-                    ifElse attach [
-                        c.owner := sender
-                        c.mode := 1
-                        c.pending := false
-                        c.want := 0
-                        c deliver
-                    ] [
-                        let text String
-                        text append message
-                        c write text
+                    let closed c.closing          # closing: only Dones matter now
+                    unless closed [
+                        match message
+                            Nil [
+                                let nowhere Address
+                                let polled Bool == sender nowhere
+                                ifElse polled [               # the socket can be read
+                                    let fd c.fd
+                                    let buffer c.buffer
+                                    let gone false
+                                    `
+                                        char tmp[4096];
+                                        ssize_t n = read((int)$fd, tmp, sizeof tmp);
+                                        if (n <= 0) $gone = 1;
+                                        else nr_str_append(&$buffer, tmp, (long)n);
+                                    `
+                                    c.buffer := buffer
+                                    ifElse gone [
+                                        let unclaimed Bool == c.mode 0
+                                        ifElse unclaimed [ send c.listener nil ] [ send c.owner nil ]
+                                        c.closing := true
+                                    ] [
+                                        ` nr_watch((int)$fd, $me); `
+                                        c deliver
+                                    ]
+                                ] [                           # nil from the owner: close
+                                    let fd c.fd
+                                    ` nr_unwatch((int)$fd); `
+                                    c.closing := true
+                                ]
+                                let busy c.writing
+                                let closing c.closing
+                                unless busy [ if closing [ c close; stop ] ]
+                            ]
+                            Int [ n |
+                                ` if ($n < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$n); `
+                                c.owner := sender
+                                c.mode := 2
+                                c.pending := true
+                                c.want := n
+                                c deliver
+                            ]
+                            else [
+                                let attach false
+                                match message
+                                    Address [ to | attach == to me ]
+                                    else [ ]
+                                ifElse attach [
+                                    c.owner := sender
+                                    c.mode := 1
+                                    c.pending := false
+                                    c.want := 0
+                                    c deliver
+                                ] [
+                                    c.outgoing append message
+                                    c flush
+                                ]
+                            ]
                     ]
                 ]
+            let job c.job
+            let ready Bool > job 0
+            if ready [
+                c.job := 0
+                send pool job
+            ]
         ]
     ]
     ` nr_watch((int)$fd, $conn); `

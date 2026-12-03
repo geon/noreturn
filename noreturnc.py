@@ -89,7 +89,7 @@ LITERALS = ("true", "false", "nil")
 OPS = ("<", ">", "<=", ">=", "==", "!=")
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
-RESERVED = {"let", "frame", "define", "length", "import", "as", *FRAME_MESSAGES} | set(LITERALS)
+RESERVED = {"let", "frame", "define", "length", "import", "as", "declare", *FRAME_MESSAGES} | set(LITERALS)
 
 
 class Loc(int):
@@ -310,6 +310,7 @@ class Parser:
         self.toks = toks
         self.pos = 0
         self.trusted = trusted  # the prelude or std/: C text allowed
+        self.declarations = []  # `declare` C text, for file scope
         self.arity = dict(arity or BUILTINS)  # every method's arity so far, all modules
         self.depth = 0  # how many blocks deep the parser is
         # Classes: the built-in ones, the imported ones, and every capitalized let at the top level.
@@ -382,6 +383,9 @@ class Parser:
                 path, pairs, line, self.pos = read_import(self.toks, self.pos)
                 stmts.append(Stmt(("import", path, pairs), None, [], line))
                 continue
+            if t.kind == "name" and t.val == "declare":
+                self.parse_declare()
+                continue
             stmts.append(self.parse_stmt())
         return stmts
 
@@ -430,8 +434,8 @@ class Parser:
             if start.val not in self.classes:
                 raise CompileError(start.line, f"unknown class {start.val}")
             target = ("class", start.val)
-        elif start.val == "import":
-            raise CompileError(start.line, "import goes at the top level, at the start of a line")
+        elif start.val in ("import", "declare"):
+            raise CompileError(start.line, f"{start.val} goes at the top level, at the start of a line")
         elif start.val in RESERVED:
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
@@ -561,6 +565,19 @@ class Parser:
             raise CompileError(text.line, "C text: one statement at a time; start the next on a new line or after ;")
         return Stmt(("frame",), None, [Msg("c", [Arg("ctext", text.val, text.line)], text.line)], text.line)
 
+    def parse_declare(self):
+        """declare `C text`: C at file scope, ahead of every function the program
+        compiles to: includes, types and functions for the library's C text."""
+        start = self.next()
+        text = self.next()
+        if text.kind != "ctext" or not self.continues(text, 0):
+            raise CompileError(start.line, "expected: declare `C text`")
+        if not self.trusted:
+            raise CompileError(start.line, "C text is only allowed in the prelude and std/")
+        if self.continues(self.peek(), 0):
+            raise CompileError(start.line, "declare takes one C text; start the next statement on a new line")
+        self.declarations.append(text.val)
+
     def parse_arg(self, base, msg_name):
         t = self.peek()
         if not self.continues(t, base):
@@ -648,8 +665,9 @@ def let_targets(stmts, acc):
 
 class Module:
     """One file: its statements, and what other files can import from it."""
-    def __init__(self, index, label, stmts, classes, values):
+    def __init__(self, index, label, stmts, classes, values, declarations=()):
         self.index = index
+        self.declarations = list(declarations)  # C text for file scope
         self.label = label      # its path, for error messages
         self.stmts = stmts
         self.classes = classes  # class name in this file -> program-wide name
@@ -732,7 +750,8 @@ class Compiler:
             for name, alias in pairs:
                 if not name[0].isupper() and alias in lets:
                     raise CompileError(iline, f"{alias} is imported, so it cannot also be a let here")
-        module = Module(index, toks[0].line.file if toks else None, stmts, names, set(let_targets(stmts, [])))
+        module = Module(index, toks[0].line.file if toks else None, stmts, names, set(let_targets(stmts, [])),
+                        parser.declarations)
         self.modules.append(module)
         return module
 
@@ -834,7 +853,7 @@ def main(argv):
         f.write(c)
     if run:
         exe = os.path.abspath(os.path.splitext(out_path)[0])  # a bare name would be looked up on PATH
-        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-o", exe, out_path, "-lm"], check=True)
+        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-pthread", "-o", exe, out_path, "-lm"], check=True)
         return subprocess.run([exe]).returncode
     return 0
 

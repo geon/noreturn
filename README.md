@@ -340,7 +340,17 @@ contents readFile "notes.txt"          # the file's bytes; unchanged if it can't
 written writeFile "notes.txt" text     # true if the file was written, replacing it
 ```
 
-See `examples/files.noreturn`.
+Those two wait for the file, and the whole program waits with them. The library's `files` actor doesn't: it hands each request to a thread and answers the sender when the file is done, while other frames and actors go on. A `ReadFile` is answered with the contents, or `nil` if the file can't be read; a `WriteFile` with whether it was written:
+
+```
+import "files" files ReadFile WriteFile
+let read ReadFile
+read.path := "notes.txt"
+send files read
+receive contents
+```
+
+Answers come as their files are done, not in the order they were asked for. See `examples/files.noreturn`.
 
 The `network` library listens for TCP connections. Its `network` is an actor: send it a `Listen` to listen on `127.0.0.1` at its `port`:
 
@@ -354,7 +364,7 @@ send network listen
 
 The listener then gets a connection's address when a client connects, and `nil` from it if the client leaves before anyone attaches or asks. Send a connection `String` to write to it, or `nil` to close it. A connection keeps what it reads until a frame attaches it or asks for it. Send a connection its own address to attach it: from then on each line, and `nil` when the client leaves, goes to the sending frame, which can `receive` them one by one. Or send it an Int to ask for one thing at a time: `0` for the next line, `n` for the next n bytes, as one String. That way each client can get a session of its own, written as straight-line code. See `examples/chat.noreturn`, and `std/http.noreturn` for a protocol that reads lines and then a body of known length.
 
-Each connection is an actor written in `std/network.noreturn`, with C text for the system calls. The runtime's only part is waiting: an actor that calls `nr_watch` on a socket gets `nil`, from nowhere, when the socket can be read.
+Each connection is an actor written in `std/network.noreturn`, with C text for the system calls. The runtime's only part is waiting: an actor that calls `nr_watch` on a socket gets `nil`, from nowhere, when the socket can be read. Writing is done on a thread, one write at a time per connection, so a client that is slow to read holds up only its own connection. A connection closed with `nil` closes once what was sent to it before is written.
 
 ## C text
 
@@ -373,6 +383,8 @@ String define readFile [ contents path String |
 
 C text works with the C types the compiler gives each class (`int64_t` for an Int, `NrString *` for a String) and the runtime's functions, so it must keep their rules: a String is replaced with `NrString_assign`, never changed in place while it may be shared. The checker can't see into it. A program's own files can't use it.
 
+`declare` followed by C text, at the top level, puts the C at file scope instead, ahead of every function the program compiles to: includes, types and functions for the library's C text to use, in import order. `std/pool.noreturn` declares its threads this way. The `pool` is an actor: a library sends it a job, a C struct made by its C text, as an Int, and a thread runs the job's work function; the sender gets a `Done` with the job back when it is done. The work runs beside the program, so it may touch only the job's plain C memory, never a String, a box or a mailbox. Finished jobs come back through a pipe the pool watches with `nr_watch`, so the runtime knows nothing of threads. `files` and `network` are built on it.
+
 ## Modules
 
 A file can import classes and values from another file:
@@ -383,7 +395,7 @@ import "./lib/tally" tally
 import "math"
 ```
 
-`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `console` (the terminal), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays), `files` (`readFile` and `writeFile`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `console` (the terminal), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `quicksort` (for arrays), `files` (`readFile` and `writeFile`, and the `files` actor), `network` (TCP connections), `pool` (threads for libraries' C) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

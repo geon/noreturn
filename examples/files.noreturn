@@ -1,7 +1,7 @@
 # files.noreturn: reading and writing files with the files library.
 
 import "console" console
-import "files"
+import "files" files ReadFile WriteFile
 
 let Strings Array of String
 let path "/tmp/noreturn-files-example.txt"
@@ -42,4 +42,26 @@ let failed true
 failed writeFile "/tmp/no/such/directory/file.txt" "x"
 let line String
 line append "write into a missing directory: " append failed
+send console line
+
+# The files actor does the same on std/pool's threads: the program goes on
+# while a file is read or written, and gets the answer as a message.
+let write WriteFile
+write.path := path
+write.text := "written by a thread"
+send files write
+receive written
+let read ReadFile
+read.path := path
+send files read
+receive contents
+let line String
+line append "files actor: written " append written append ", read " append contents
+send console line
+
+read.path := "/tmp/no/such/directory/file.txt"
+send files read
+receive answer
+let line String
+line append "files actor, missing file: " append answer
 send console line

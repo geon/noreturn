@@ -1,0 +1,123 @@
+# pool.noreturn: threads for work that would block, for libraries in std/.
+#
+#     import "pool" Done pool
+#     let job 0
+#     ` MyJob *j = calloc(1, sizeof *j); j->job.work = my_work; ...; $job = (int64_t)(intptr_t)j; `
+#     send pool job
+#     receive done                 a Done: done.job is the job, its work done
+#
+# A job is a C struct that starts with an NrJob, made by C text, and sent to
+# the pool as an Int. A thread runs its work function, and the sender gets a
+# Done with the same Int back; it owns the job again and frees it. The work
+# runs beside the program, so it may touch only the job's own plain C memory:
+# never a String, a box or a mailbox, whose counts and queues are the
+# program's thread's alone. The sender has to be there for its Done: a job
+# whose Done reaches nothing is never freed.
+#
+# The threads are started with the first job. Finished jobs come back through
+# a pipe, which the pool watches only while a job is out, so a program whose
+# jobs are all back can end.
+
+declare `
+    #include <pthread.h>
+
+    typedef struct NrJob {
+        void (*work)(struct NrJob *);  /* runs on a pool thread */
+        int64_t owner;                 /* who gets the Done */
+        struct NrJob *next;            /* the queue */
+    } NrJob;
+
+    #define NR_POOL_THREADS 4
+
+    static pthread_mutex_t nr_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_cond_t nr_pool_waiting = PTHREAD_COND_INITIALIZER;
+    static NrJob *nr_pool_head, *nr_pool_tail;
+    static int nr_pool_finished = -1;  /* the pipe's write end */
+
+    static void *nr_pool_thread(void *unused) {
+        (void)unused;
+        for (;;) {
+            pthread_mutex_lock(&nr_pool_lock);
+            while (!nr_pool_head) pthread_cond_wait(&nr_pool_waiting, &nr_pool_lock);
+            NrJob *job = nr_pool_head;
+            nr_pool_head = job->next;
+            if (!nr_pool_head) nr_pool_tail = NULL;
+            pthread_mutex_unlock(&nr_pool_lock);
+            job->work(job);
+            /* A pointer is less than PIPE_BUF, so threads' writes don't interleave. */
+            if (write(nr_pool_finished, &job, sizeof job) != sizeof job) abort();
+        }
+        return NULL;
+    }
+
+    /* Starts the threads; returns the read end of the pipe finished jobs come back through. */
+    static int nr_pool_start(void) {
+        int fds[2];
+        if (pipe(fds) < 0) nr_fail("pool: cannot make a pipe");
+        nr_pool_finished = fds[1];
+        /* Signals go to the program's thread: the threads block them all. */
+        sigset_t all, old;
+        sigfillset(&all);
+        pthread_sigmask(SIG_SETMASK, &all, &old);
+        for (int k = 0; k < NR_POOL_THREADS; k++) {
+            pthread_t t;
+            if (pthread_create(&t, NULL, nr_pool_thread, NULL) != 0) nr_fail("pool: cannot start a thread");
+            pthread_detach(t);
+        }
+        pthread_sigmask(SIG_SETMASK, &old, NULL);
+        return fds[0];
+    }
+
+    static void nr_pool_submit(NrJob *job) {
+        job->next = NULL;
+        pthread_mutex_lock(&nr_pool_lock);
+        if (nr_pool_tail) nr_pool_tail->next = job;
+        else nr_pool_head = job;
+        nr_pool_tail = job;
+        pthread_cond_signal(&nr_pool_waiting);
+        pthread_mutex_unlock(&nr_pool_lock);
+    }
+`
+
+# What a job's sender gets back when its work is done.
+let Done Record field job Int
+
+let pool Address run 0 [ p |
+    let me Address
+    ` $me = nr_actor_address(); `
+    let finished -1   # the pipe's read end; -1 until the first job starts the threads
+    let out 0         # jobs sent to the threads and not back yet
+    loop [
+        receive message sender
+        match message
+            Int [ job |
+                `
+                    if ($finished < 0) $finished = nr_pool_start();
+                    NrJob *j = (NrJob *)(intptr_t)$job;
+                    j->owner = $sender;
+                    nr_pool_submit(j);
+                `
+                out + 1
+                # Watched while a job is out, from the first one on: after that,
+                # each job that comes back watches again if more are out.
+                let first Bool == out 1
+                if first [ ` nr_watch((int)$finished, $me); ` ]
+            ]
+            else [            # nil from nowhere: the pipe holds a finished job
+                let job 0
+                let owner Address
+                `
+                    NrJob *j;
+                    if (read((int)$finished, &j, sizeof j) != sizeof j) nr_fail("pool: a finished job was lost");
+                    $job = (int64_t)(intptr_t)j;
+                    $owner = j->owner;
+                `
+                out - 1
+                let more Bool > out 0
+                if more [ ` nr_watch((int)$finished, $me); ` ]
+                let done Done
+                done.job := job
+                send owner done
+            ]
+    ]
+]

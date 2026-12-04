@@ -280,7 +280,9 @@ class Emitter:
             out.extend(lines)
             out.append("")
         calls = " ".join(f"nr_module{k}();" for k in range(len(self.comp.modules) - 1))
-        out.append(f"int main(void) {{ nr_start(); {calls} nr_main(); return 0; }}")
+        # The program is a task, like an actor; the process's thread waits for the end.
+        out.append(f"static void nr_program(void *env) {{ (void)env; {calls} nr_main(); }}")
+        out.append("int main(void) { nr_start(); nr_run_main(nr_program); return 0; }")
         return "\n".join(out) + "\n"
 
     # -- made when needed: formats only boxes need, and blocks
@@ -1233,8 +1235,6 @@ class Frame:
             if self.em.managed(t):
                 out.append(f"    {self.em.managed(t)}_retain(v_{name});")
         out.extend(self.lines)
-        if self.fn == "nr_main":  # run what is left until nothing can happen
-            out.append("    nr_finish();")
         # A module's globals stay: other modules import them, and its methods read them.
         held = [n for n in self.locals if not self.top or self.fn == "nr_main" or n not in self.scope.shared]
         for name in held + self.owned_params + mine:

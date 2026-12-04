@@ -2280,12 +2280,11 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  * the actor and its mailbox end when the block returns. Methods and blocks
  * use the mailbox of the actor running them. Messages are Objects.
  *
- * Every actor is a task: a coroutine with its own stack. Worker threads, one
- * per processor, take ready tasks from the run queue and run them until they
- * yield, so actors run side by side. A task that receives on an empty mailbox
- * yields, and is queued again when a message arrives. The main program runs
- * on the process's own thread and stack, beside the workers; when it receives
- * on an empty mailbox it waits for a message.
+ * Every actor is a task: a coroutine with its own stack, and so is the main
+ * program. Worker threads, one per processor, take ready tasks from the run
+ * queue and run them until they yield, so actors run side by side. A task
+ * that receives on an empty mailbox yields, and is queued again when a
+ * message arrives. The process's own thread only waits for the end.
  *
  * One lock, nr_lock, keeps the mailboxes, the run queue, the calls and the
  * watches. A task never holds it while it runs the program's own code.
@@ -2336,16 +2335,20 @@ static NrMailbox *nr_mailboxes;
 static int64_t nr_nmailboxes, nr_capmailboxes;
 static int64_t *nr_free_slots, nr_nfree, nr_capfree;
 static NrTask *nr_runq_head, *nr_runq_tail;
+static int nr_nqueued;   /* tasks in the run queue: read without the lock by the spinner */
+static int nr_spinning;  /* a worker out of work looks for more a while before it sleeps */
 static int nr_running;                 /* tasks on a worker right now */
 static int nr_target;   /* workers to keep free to run tasks: one per processor */
 static int nr_workers;  /* worker threads, spares included */
 static int nr_blocked;  /* workers whose task is in a blocking call */
 static int nr_idle;     /* workers waiting for a task */
+static int nr_parked;   /* spares no longer needed, waiting a while before they end; not workers */
+static int nr_unparks;  /* parked spares called back, and not yet woken */
+static pthread_cond_t nr_park_cond = PTHREAD_COND_INITIALIZER;
 #define NR_SPARE_WORKERS 256
-static int64_t nr_main_waits = -1;     /* the mailbox the main program waits on */
 static _Thread_local NrTask *nr_current; /* the worker's task; NULL elsewhere */
 
-/* The running task, or NULL on the main program's thread. A task that yields
+/* The running task, or NULL outside tasks. A task that yields
  * may be resumed on another worker, so code in a task reads nr_current only
  * through this call: inlined, the thread's address of it could be kept from
  * before the yield. */
@@ -2387,7 +2390,8 @@ static void nr_runq_push(NrTask *t) {
     t->next = NULL;
     if (nr_runq_tail) nr_runq_tail->next = t; else nr_runq_head = t;
     nr_runq_tail = t;
-    pthread_cond_signal(&nr_work);
+    __atomic_store_n(&nr_nqueued, nr_nqueued + 1, __ATOMIC_RELAXED);
+    if (!nr_spinning) pthread_cond_signal(&nr_work);  /* a spinning worker will see it */
     nr_add_spare();
 }
 
@@ -2396,14 +2400,14 @@ static NrTask *nr_runq_pop(void) {
     if (t) {
         nr_runq_head = t->next;
         if (!nr_runq_head) nr_runq_tail = NULL;
+        __atomic_store_n(&nr_nqueued, nr_nqueued - 1, __ATOMIC_RELAXED);
     }
     return t;
 }
 
 static int nr_nwatches;
 
-/* Nothing runs and nothing can wake anything: only the main program can
- * still send. */
+/* Nothing runs and nothing can wake anything: the program is over. */
 static int nr_is_quiet(void) {
     return !nr_runq_head && !nr_running && !nr_nwatches;
 }
@@ -2427,7 +2431,6 @@ static void nr_enqueue(int64_t to, NrBox *body, int64_t sender) {
     if (b->tail) b->tail->next = m; else b->head = m;
     b->tail = m;
     if (b->waiter) { nr_runq_push(b->waiter); b->waiter = NULL; }
-    else if (to == nr_main_waits) pthread_cond_broadcast(&nr_quiet);
 }
 
 static NrMsg *nr_dequeue(int64_t addr) {
@@ -2464,25 +2467,17 @@ static void nr_kill(int64_t addr) {
 
 /* From here on, functions take the lock themselves. */
 
-static int64_t nr_main_address = -1;  /* the main program's, made on first use */
-
 /* The address of the running actor, or of the main program: what its sends
  * carry as sender and where its receives read. Methods and blocks run as
  * part of the actor that calls them, and have no address of their own. */
 NR_FN int64_t nr_actor_address(void) {
     NrTask *t = nr_self();
-    if (t) return t->addr;
-    if (nr_main_address < 0) {  /* only the main program's thread gets here */
-        pthread_mutex_lock(&nr_lock);
-        nr_main_address = nr_new_address();
-        pthread_mutex_unlock(&nr_lock);
-    }
-    return nr_main_address;
+    return t ? t->addr : -1;
 }
 
 /* The running actor's copy of the top-level values its methods read, set by
- * the generated code as the actor starts; NULL for the main program, which
- * reads the values themselves. */
+ * the generated code as the actor starts; NULL for the main program's task,
+ * which reads the values themselves. */
 NR_FN void *nr_actor_shared(void) {
     NrTask *t = nr_self();
     return t ? t->shared : NULL;
@@ -2566,23 +2561,76 @@ static void nr_thread(void *(*fn)(void *)) {
     pthread_detach(t);
 }
 
+/* Wait up to 50 µs for a task to be queued, without the lock: a message
+ * that comes meanwhile is taken without waking a thread. */
+static void nr_spin(void) {
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (int k = 1;; k++) {
+        if (__atomic_load_n(&nr_nqueued, __ATOMIC_RELAXED)) return;
+#if defined(__aarch64__)
+        __asm__ volatile("yield");
+#elif defined(__x86_64__)
+        __asm__ volatile("pause");
+#endif
+        if (k % 64 == 0) {
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            if ((now.tv_sec - start.tv_sec) * 1000000000L + (now.tv_nsec - start.tv_nsec) > 50000) return;
+        }
+    }
+}
+
+/* A spare no longer needed waits up to 100 ms to be called back by
+ * nr_add_spare, which counts it as a worker again: 1 if it was. With
+ * nr_lock held. */
+static int nr_park(void) {
+    nr_parked++;
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += 100000000L;
+    if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+    int timed_out = 0;
+    while (!nr_unparks && !timed_out)
+        timed_out = pthread_cond_timedwait(&nr_park_cond, &nr_lock, &until) == ETIMEDOUT;
+    if (nr_unparks) { nr_unparks--; return 1; }  /* called back: nr_add_spare counted it */
+    nr_parked--;
+    return 0;
+}
+
 /* Takes ready tasks and runs each until it yields. A task that waits on a
  * mailbox is its waiter only from here, once it has stopped running, so no
- * other worker can resume it before. A worker that finds more workers free
- * to run tasks than nr_target, once blocked calls have returned, ends. */
+ * other worker can resume it before. A worker out of work spins a while
+ * if no other does, else sleeps. A worker that finds more workers free to
+ * run tasks than nr_target, once blocked calls have returned, parks, and
+ * ends if no one needs it within 100 ms. */
 static void *nr_worker(void *unused) {
     (void)unused;
     nr_thread_signals();
     pthread_mutex_lock(&nr_lock);
     for (;;) {
-        if (nr_workers - nr_blocked > nr_target) break;
-        NrTask *t = nr_runq_pop();
-        if (!t) {
-            nr_idle++;
-            pthread_cond_wait(&nr_work, &nr_lock);
-            nr_idle--;
+        if (nr_workers - nr_blocked > nr_target) {
+            nr_workers--;
+            if (nr_runq_head) pthread_cond_signal(&nr_work);  /* in case the signal was this one's */
+            if (!nr_park()) break;
             continue;
         }
+        NrTask *t = nr_runq_pop();
+        if (!t) {
+            if (!nr_spinning) {
+                nr_spinning = 1;
+                pthread_mutex_unlock(&nr_lock);
+                nr_spin();
+                pthread_mutex_lock(&nr_lock);
+                nr_spinning = 0;
+            } else {
+                nr_idle++;
+                pthread_cond_wait(&nr_work, &nr_lock);
+                nr_idle--;
+            }
+            continue;
+        }
+        /* Queued while a worker spun, so no one was woken: wake one for the rest. */
+        if (nr_runq_head && nr_idle && !nr_spinning) pthread_cond_signal(&nr_work);
         nr_running++;
         pthread_mutex_unlock(&nr_lock);
         nr_current = t;
@@ -2597,8 +2645,6 @@ static void *nr_worker(void *unused) {
         else NR_MAILBOX(t->wait)->waiter = t;
         if (nr_is_quiet()) pthread_cond_broadcast(&nr_quiet);
     }
-    nr_workers--;
-    if (nr_runq_head) pthread_cond_signal(&nr_work);  /* in case the signal was this one's */
     pthread_mutex_unlock(&nr_lock);
     if (nr_altstack) {
         stack_t off = {.ss_flags = SS_DISABLE};
@@ -2608,25 +2654,35 @@ static void *nr_worker(void *unused) {
     return NULL;
 }
 
-/* Workers: NR_THREADS of them, or one per processor. */
+/* Workers: NR_THREADS of them, or one per processor. One starts now; the
+ * others as tasks are queued that no worker is free for (nr_add_spare), so
+ * a program with few actors starts few threads. */
 static void nr_start_workers(void) {
     const char *env = getenv("NR_THREADS");
     long n = env ? atol(env) : sysconf(_SC_NPROCESSORS_ONLN);
     if (n < 1) n = 1;
     pthread_mutex_lock(&nr_lock);
-    nr_target = nr_workers = (int)n;
+    nr_target = (int)n;
+    nr_workers = 1;
     pthread_mutex_unlock(&nr_lock);
-    for (long k = 0; k < n; k++) nr_thread(nr_worker);
+    nr_thread(nr_worker);
 }
 
 /* Work is queued, no worker is idle to take it, and fewer than nr_target
- * workers are free to, as some are blocked: start a spare, up to
- * NR_SPARE_WORKERS of them. With nr_lock held. */
+ * workers are free to, as not all have started or some are blocked: call
+ * back a parked spare, or start one, up to NR_SPARE_WORKERS more than
+ * nr_target. With nr_lock held. */
 static void nr_add_spare(void) {
     if (nr_runq_head && !nr_idle && nr_workers - nr_blocked < nr_target
         && nr_workers < nr_target + NR_SPARE_WORKERS) {
         nr_workers++;
-        nr_thread(nr_worker);
+        if (nr_parked) {
+            nr_parked--;
+            nr_unparks++;
+            pthread_cond_signal(&nr_park_cond);
+        } else {
+            nr_thread(nr_worker);
+        }
     }
 }
 
@@ -2780,17 +2836,8 @@ static NrBox *nr_receive_at(int64_t me, int64_t *sender) {
     NrMsg *m;
     NrTask *t = nr_self();
     pthread_mutex_lock(&nr_lock);
-    if (t) {
-        while (!(m = nr_dequeue(me))) nr_suspend(t, me);
-        if (nr_runq_head) nr_suspend(t, NR_AGAIN);
-    } else {  /* the main program: wait here until the message comes */
-        while (!(m = nr_dequeue(me))) {
-            if (nr_is_quiet()) nr_fail("receive: deadlock, no message can ever arrive");
-            nr_main_waits = me;
-            pthread_cond_wait(&nr_quiet, &nr_lock);
-            nr_main_waits = -1;
-        }
-    }
+    while (!(m = nr_dequeue(me))) nr_suspend(t, me);
+    if (nr_runq_head) nr_suspend(t, NR_AGAIN);
     pthread_mutex_unlock(&nr_lock);
     NrBox *body = m->body;
     *sender = m->sender;
@@ -2861,10 +2908,18 @@ static void nr_start(void) {
     sigaction(SIGBUS, &sa, NULL);
 }
 
-/* When the main program ends, wait until nothing can happen anymore. */
-NR_FN void nr_finish(void) {
+static int nr_main_ended;
+
+static void nr_main_drop(void *env) { (void)env; nr_main_ended = 1; }
+
+/* Run the program, a task, and wait until nothing can happen anymore. If
+ * that comes while the program still waits for a message, none can come. */
+static void nr_run_main(NrBody program) {
+    int64_t addr;
+    nr_run(&addr, NULL, program, nr_main_drop);
     pthread_mutex_lock(&nr_lock);
     while (!nr_is_quiet()) pthread_cond_wait(&nr_quiet, &nr_lock);
+    if (!nr_main_ended) nr_fail("receive: deadlock, no message can ever arrive");
     pthread_mutex_unlock(&nr_lock);
 }
 
@@ -5656,7 +5711,6 @@ static void nr_main(void) {
     NrBox *t7 = nr_box_String((&nr_lit63));
     nr_send(v_console, t7);
     nr_Object_release(t7);
-    nr_finish();
 }
 
 NR_FN void nr_f_Attach_m2(NrString * *self, const nr_R_Attach_m2 *pv_r) {
@@ -5957,4 +6011,5 @@ NR_FN void nr_Object_release(NrBox *b) {
     free(b);
 }
 
-int main(void) { nr_start(); nr_module0(); nr_module1(); nr_module2(); nr_module3(); nr_module4(); nr_main(); return 0; }
+static void nr_program(void *env) { (void)env; nr_module0(); nr_module1(); nr_module2(); nr_module3(); nr_module4(); nr_main(); }
+int main(void) { nr_start(); nr_run_main(nr_program); return 0; }

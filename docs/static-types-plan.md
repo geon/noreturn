@@ -156,6 +156,27 @@ Each stage ends with every example and test passing and the benchmarks run.
 - **Blocks as values.** Blocks go down only (see Where things stand). A block
   stored in a variable and run later would need a signature its class names
   (`Block of Int`), and a C closure: decide when something needs it.
+- **Spare workers only for calls that are slow** (planned, not started).
+  Now `nr_blocking_begin` starts a spare at once when work is queued and
+  no worker is idle, so a read from the page cache (about 10 µs on this
+  machine) can start a thread (about 14 µs) for nothing; an SSD read is
+  about 100 µs. The plan, after Go's sysmon:
+  - `nr_blocking_begin` and `nr_blocking_end` only record, in the worker's
+    slot, since when it is blocked, and clear it: no lock, no spare.
+  - A monitor thread checks every ~20 µs while any worker is blocked, and
+    backs off to ~10 ms while none is. A worker blocked for over 20 µs,
+    with work queued and no worker idle, gets a spare started or woken.
+  - Spares park for ~100 ms before ending (done, see Where things stand).
+  - It has to be a thread of its own: when every worker is blocked, no
+    worker runs scheduler code to notice.
+  A cheaper step first, if wanted: a worker about to run a task starts a
+  spare if a worker has been blocked for over 20 µs, and `nr_blocking_begin`
+  starts one at once only when it would block the last free worker (so
+  queued tasks never wait for every worker's read).
+  Decided: the scheduler keeps starting threads too, not only
+  `nr_blocking_begin`. With spares started only for the last free worker,
+  actors that don't block would run on one core while the others' reads
+  last, and indefinitely if those reads hang.
 
 ## Where things stand (2026-12-03)
 
@@ -466,6 +487,31 @@ Each stage ends with every example and test passing and the benchmarks run.
   two workers after. A blocked thread costs about 32 KB (16 KB of stack
   touched, measured, and the kernel's stack). A thread keeps the fault stack
   a sanitizer gave it, rather than replacing it with one ASan can't free.
+- The main program is a task too (`nr_program`, run by `nr_run_main`): the
+  process's thread only waits until nothing runs, nothing is queued and
+  nothing is watched, and fails with "deadlock" if the program hasn't
+  ended by then. Workers start one at a time, as queued tasks find none
+  free, up to one per processor. A worker out of work spins for up to
+  50 µs, if no other does, before it sleeps, and a task queued while one
+  spins wakes no thread. A `call` to an actor and back: 2.6 µs before,
+  about 450 ns now; 190 ns on one worker.
+  Tried and dropped: running the task a `call` wakes next on the caller's
+  worker. Alone it made a call 1 µs, worse: the pair changed cores on every
+  call. With the reply handed off too (unsafe, measured only) it was
+  320 ns. Doing that safely needs the woken task to be stealable by a
+  spinning worker after a few µs, so a sender that goes on computing
+  doesn't hold it back (Go's runnext). Not done.
+  Benchmarks without actors are 0-6% slower than before the thread pool;
+  Bounce, the most, is as slow with its program called directly on the
+  process's thread (no worker at all), and its generated code is the same,
+  so likely code layout, as with Sieve's 30% before.
+- Parked spares: a worker that finds itself one too many no longer ends at
+  once. It stops counting as a worker and waits up to 100 ms on
+  `nr_park_cond`; `nr_add_spare` calls a parked one back (`nr_unparks`)
+  before it starts a thread, and one not called back in time ends. A server
+  actor reading a cached 4 KB file per call, beside an actor that is always
+  ready, on one worker: 20,001 threads started before, 2 now; 0.48-0.62 s
+  before, 0.27-0.42 s now, half the CPU time.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

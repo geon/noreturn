@@ -330,7 +330,7 @@ let session Address run client [ client |
 ]
 ```
 
-Every actor runs as a coroutine with its own stack, on a pool of threads: one per processor, or as many as the environment variable `NR_THREADS` says. Actors run side by side, and beside the main program; since they share no values, nothing an actor holds changes while it runs. A waiting actor doesn't hold up anyone else: actors resume in whatever order their messages arrive, and an actor that takes a message lets the others have a turn first, so a busy one can't starve them. Messages from one sender to one address arrive in the order they were sent; between senders there is no order. See `examples/tasks.noreturn`.
+Every actor runs as a coroutine with its own stack, and so does the main program, on a pool of threads: up to one per processor, or as many as the environment variable `NR_THREADS` says. Actors run side by side, and beside the main program; since they share no values, nothing an actor holds changes while it runs. A waiting actor doesn't hold up anyone else: actors resume in whatever order their messages arrive, and an actor that takes a message lets the others have a turn first, so a busy one can't starve them. Messages from one sender to one address arrive in the order they were sent; between senders there is no order. See `examples/tasks.noreturn`.
 
 An address can say what it takes. `Address of M` takes only M, so sending anything else is a compile error, and the actor's block receives M, with no `else` needed when it matches a closed Object:
 
@@ -432,7 +432,7 @@ String define readFile [ contents path String |
 
 C text works with the C types the compiler gives each class (`int64_t` for an Int, `NrString *` for a String) and the runtime's functions, so it must keep their rules: a String is replaced with `NrString_assign`, never changed in place while it may be shared. The checker can't see into it. A program's own files can't use it.
 
-`declare` followed by C text, at the top level, puts the C at file scope instead, ahead of every function the program compiles to: includes, types and functions for the library's C text to use, in import order. `std/files.noreturn` declares its C functions for reading and writing files this way. C text that makes a call which may block for long, such as reading a file, wraps it in `nr_blocking_begin()` and `nr_blocking_end()`: meanwhile its worker thread steps aside, and if other actors are waiting to run, a spare thread (up to 256) runs them. Spares end once the blocked calls return.
+`declare` followed by C text, at the top level, puts the C at file scope instead, ahead of every function the program compiles to: includes, types and functions for the library's C text to use, in import order. `std/files.noreturn` declares its C functions for reading and writing files this way. C text that makes a call which may block for long, such as reading a file, wraps it in `nr_blocking_begin()` and `nr_blocking_end()`: meanwhile its worker thread steps aside, and if other actors are waiting to run, a spare thread (up to 256) runs them. Spares no longer needed wait 100 ms, in case the next blocking call needs them, and then end.
 
 ## Modules
 

@@ -830,10 +830,6 @@ def main(argv):
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "noreturn_runtime.c")) as f:
         runtime = f.read()
-    # Actors are coroutines: minicoro is inlined ahead of the runtime, like the runtime itself.
-    with open(os.path.join(here, "minicoro.h")) as f:
-        runtime = ("#define MINICORO_IMPL\n"
-                   + f.read() + "\n" + runtime)
     with open(os.path.join(here, "prelude.noreturn")) as f:
         prelude = f.read()
     with open(src_path) as f:

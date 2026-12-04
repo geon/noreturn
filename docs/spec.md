@@ -223,9 +223,11 @@ reads as `Object of Circle Nil Square`.
 
 ## Actors
 
-`address run value [ v | ... ]` makes address a new actor: a coroutine with
-its own stack, which runs the block once, on a copy of value, on one of the
-pool's threads. Only actors have mailboxes: the address is the actor's, every
+`address run value [ v | ... ]` makes address a new actor, which runs the
+block once, on a copy of value, on one of the pool's threads. An actor has no
+stack of its own: code that can wait (a `receive`, a `call`, or a method or
+block that reaches one) keeps its variables in frames on the heap, so a
+waiting actor costs a few hundred bytes. Only actors have mailboxes: the address is the actor's, every
 `send` in the block, and in the methods it calls, carries it as the sender,
 and every `receive` there reads its mailbox. An actor that serves many
 messages loops around `receive`. Messages are Objects. The actor ends when

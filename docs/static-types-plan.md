@@ -195,7 +195,9 @@ Each stage ends with every example and test passing and the benchmarks run.
   Mandelbrot view (examples/mandelbrot.noreturn, 800 by 600, ~1,100
   iterations a pixel): no actors 1.9 s; an actor per row 0.22 s on 10
   workers (8.6x, near zero system time); an actor per pixel, 480,000 actors,
-  2.7 s on 10 workers with 11.3 s of system time, 1.8 s on 4. Counted on 10
+  2.7 s on 10 workers with 11.3 s of system time, 1.8 s on 4 (since
+  stackless actors: 1.8 s on 10, 9.6 s of it system time, 0.8 s on 4, 2.2 s
+  on 1, so the lock is what is left). Counted on 10
   workers: 4.8 million acquisitions of `nr_lock`, about 10 per actor, of
   which 755,000 found it taken and slept in the kernel, and 182,000 waits of
   idle workers; only 3,600 stacks mapped. On 1 worker nothing waits: the
@@ -263,6 +265,11 @@ Each stage ends with every example and test passing and the benchmarks run.
   and `Listen` are no longer built in, so chat and http import them, and
   the only reserved address is the console (the `mailboxes` output changed
   again: one fewer reserved slot). The tests, ASan, UBSan and leaks agree.
+- Actors are stackless (2026-12-05; docs/continuations.md, "As built"): code
+  that can wait compiles to a frame struct and a step function, minicoro is
+  gone, workers have 8 MB stacks. `tests/waiting.noreturn` covers waits in
+  methods, blocks given to the prelude's, paths and recursion. What follows
+  about coroutines and `nr_dropN` is how it was before.
 - Actors are made with `address run value [ v | ... ]`: a coroutine that
   runs the block once, on a copy of value, starting at once, and ends when
   the block returns (`nr_actor_free` frees its environment, a generated

@@ -11,8 +11,9 @@ that captured it has finished, each time going on from the capture with a
 new value.
 
 Nothing in the language is that today. A method is a C function that returns
-to its caller. An actor is a coroutine on a C stack of its own, which can be
-suspended and resumed, but not copied or re-entered. `call`'s reply address
+to its caller, or, if it can wait, a frame on the heap and a step function
+(see Stackless actors, below), which can be suspended and resumed, but not
+copied or re-entered. `call`'s reply address
 is a promise: one value, once, to an actor that waits for it.
 
 ## How: continuation-passing style
@@ -82,11 +83,12 @@ counted slots of each frame, but C compilers keep variables where they like.
 
 # Stackless actors
 
-Not started. A narrower step than real continuations: actors without stacks
-of their own, so that very many can be alive at once and starting one is a
-few allocations. Written after measuring what an actor costs now.
+Done (2026-12-05). A narrower step than real continuations: actors without
+stacks of their own, so that very many can be alive at once and starting one
+is a few allocations. Written after measuring what an actor cost with stacks;
+how it was built, and what it measures now, at the end.
 
-## What an actor costs now (2026-12)
+## What an actor cost with stacks (2026-12)
 
 - Each actor is a minicoro coroutine with an 8 MB stack: reserved, not
   committed, but at least one 16 KB page once it runs, plus a guard page.
@@ -153,3 +155,55 @@ knows which code can wait.
   what starting a stackless actor and sending its result would cost. One
   actor per row or tile stays the shape for that; one per pixel suits a
   raytracer, where a pixel is tens of µs.
+
+## As built (2026-12-05)
+
+- **Which code waits** is found by the emitter, not the checker: it
+  generates the program, notes each frame (a method's version, a block, a
+  module's top level) that reached a wait though it wasn't known to, and
+  generates again until none does (`Emitter.waiting`, `Frame.key`). Usually
+  two or three rounds. A format that would wait is a compile error.
+- **A waiting frame** is `struct nr_F_<fn>`: an NrFrame header (step
+  function, caller, where it stopped), its C parameters, variables and the
+  temporaries that last across a wait (`Frame.place_temps`: a case between
+  the declaration and the last use, a use in a loop lasting to the loop's
+  end, and one given to a waiting callee until it is done); the rest are C
+  locals. And its step `<fn>_step`, a switch on where it stopped with a
+  case after each wait, like a protothread. Loops, ifs and matches stay C
+  loops and ifs, with the cases inside them; their counters are in the
+  struct. `<fn>` itself makes the frame from what the plain function would
+  take, so call sites only differ in entering it (`nr_enter`, then return
+  NR_CALL) and a case to go on from.
+- **Pointers into the caller stay good**: a caller that waits is on the
+  heap, and every frame above a waiting one waits, so a receiver, a record
+  parameter or a block's values, passed by pointer as before, live in a
+  frame that doesn't move until the callee is done. Nothing is copied that
+  a plain call wouldn't copy.
+- **receive and call** are `nr_take` in a loop of two cases: 0, wait on the
+  mailbox and try again; 2, took it but others are ready, so take a turn
+  first (as before). `call` is `nr_call_begin`, the take, `nr_call_end`; a
+  call to an address that reaches nothing gets nil through its reply mailbox.
+- **An actor** is its task, its mailbox, a first frame (`nr_envN`, holding
+  the copy of the value and of the values the block uses, and the actor's
+  copy of NrShared) that runs or enters the block's function, and the
+  block's frame if it waits. The worker steps the task's innermost frame
+  until one waits or the first one is done.
+- **Workers** have 8 MB stacks; a fault just below one is reported as a
+  stack overflow. minicoro, the actor stacks and their pool are gone.
+- Variables stay in the struct even where no wait comes between their uses:
+  a waiting frame's arithmetic on them reads and writes memory.
+
+Measured, on this machine (10 cores), the 800 by 600 Mandelbrot with an
+actor per pixel (480,000 actors, all made before the first runs on one
+worker):
+
+| workers | with stacks | stackless | memory with stacks | stackless |
+|---|---|---|---|---|
+| 1 | 11.7-14.6 s | 2.2 s | 8.6 GB | 313 MB |
+| 2 | 4.1 s | 1.2 s | 8.8 GB | 310 MB |
+| 4 | 1.9-2.1 s | 0.8 s | 5.3 GB | 259 MB |
+| 10 | 2.8 s | 1.8 s, 9.6 s of it system time | | |
+
+On one worker it is now 0.4 µs an actor over the 1.9 s without actors. On
+10 the one scheduler lock is what is left (static-types-plan.md). The
+benchmarks, an actor per row, mailboxes, tasks and pipelines are as before.

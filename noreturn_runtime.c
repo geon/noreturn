@@ -18,7 +18,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -244,11 +243,16 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  * the actor and its mailbox end when the block returns. Methods and blocks
  * use the mailbox of the actor running them. Messages are Objects.
  *
- * Every actor is a task: a coroutine with its own stack, and so is the main
- * program. Worker threads, one per processor, take ready tasks from the run
- * queue and run them until they yield, so actors run side by side. A task
- * that receives on an empty mailbox yields, and is queued again when a
- * message arrives. The process's own thread only waits for the end.
+ * Every actor is a task, and so is the main program. A task has no stack of
+ * its own: it is a chain of frames on the heap, each a generated struct
+ * holding a waiting method's or block's variables, and a step function that
+ * runs it from where it last stopped (NrFrame). Code that can't wait is plain
+ * C, run on the worker's stack by the step that calls it. Worker threads, one
+ * per processor, take ready tasks from the run queue and step their
+ * innermost frame until the task waits or ends, so actors run side by side.
+ * A task that receives on an empty mailbox returns to its worker, and is
+ * queued again when a message arrives. The process's own thread only waits
+ * for the end.
  *
  * One lock, nr_lock, keeps the mailboxes, the run queue, the calls and the
  * watches. A task never holds it while it runs the program's own code.
@@ -260,21 +264,23 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
 typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
-/* An actor's block, compiled, called with the environment that holds the
- * copy of its value and the values the block uses. */
-typedef void (*NrBody)(void *env);
-/* Releases what an actor's environment holds, and frees it. */
-typedef void (*NrDrop)(void *env);
+
+/* A frame of a task: generated structs begin with one. step runs the frame
+ * from where it stopped, at, which is 0 at first, and says what next:
+ * NR_DONE, it has ended and released what it holds; NR_CALL, it has called a
+ * frame that waits (nr_enter), which runs now and goes back to it when done;
+ * NR_WAIT, the task waits for what nr_take set. */
+typedef struct NrFrame NrFrame;
+typedef int (*NrStep)(NrFrame *f);
+struct NrFrame { NrStep step; NrFrame *caller; int at; };
+enum { NR_DONE, NR_CALL, NR_WAIT };
 
 /* What a task that yields waits for: a mailbox address, or a turn. */
 #define NR_AGAIN (-2)
 
 typedef struct NrTask {
-    mco_coro *co;
+    NrFrame *top;  /* the innermost frame: it runs next */
     int64_t addr;
-    void *env;
-    NrBody body;
-    NrDrop drop;
     void *shared;  /* the actor's copy of the top-level values methods read */
     int64_t wait;  /* set as it yields: a mailbox to wait on, or NR_AGAIN */
     struct NrTask *next;  /* run queue */
@@ -312,11 +318,8 @@ static pthread_cond_t nr_park_cond = PTHREAD_COND_INITIALIZER;
 #define NR_SPARE_WORKERS 256
 static _Thread_local NrTask *nr_current; /* the worker's task; NULL elsewhere */
 
-/* The running task, or NULL outside tasks. A task that yields
- * may be resumed on another worker, so code in a task reads nr_current only
- * through this call: inlined, the thread's address of it could be kept from
- * before the yield. */
-__attribute__((noinline)) static NrTask *nr_self(void) { return nr_current; }
+/* The running task, or NULL outside tasks. */
+static inline NrTask *nr_self(void) { return nr_current; }
 
 /* The rest of this section runs with nr_lock held, except where it says. */
 
@@ -376,16 +379,6 @@ static int nr_is_quiet(void) {
     return !nr_runq_head && !nr_running && !nr_nwatches;
 }
 
-/* Called by a task: yield to its worker, which queues it again when wait, a
- * mailbox, has a message, or at once for NR_AGAIN. The lock is let go while
- * the task is away. */
-static void nr_suspend(NrTask *t, int64_t wait) {
-    t->wait = wait;
-    pthread_mutex_unlock(&nr_lock);
-    if (mco_yield(t->co) != MCO_SUCCESS) nr_fail("internal: cannot yield");
-    pthread_mutex_lock(&nr_lock);
-}
-
 static void nr_enqueue(int64_t to, NrBox *body, int64_t sender) {
     NrMailbox *b = nr_mailbox(to);
     if (!b) return;
@@ -439,16 +432,12 @@ NR_FN int64_t nr_actor_address(void) {
     return t ? t->addr : -1;
 }
 
-/* The running actor's copy of the top-level values its methods read, set by
- * the generated code as the actor starts; NULL for the main program's task,
+/* The running actor's copy of the top-level values its methods read, given
+ * to nr_run; NULL for the main program's task,
  * which reads the values themselves. */
 NR_FN void *nr_actor_shared(void) {
     NrTask *t = nr_self();
     return t ? t->shared : NULL;
-}
-
-NR_FN void nr_set_actor_shared(void *shared) {
-    nr_self()->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own: one write, so lines
@@ -474,49 +463,29 @@ NR_FN void nr_send(int64_t to, NrBox *body) {
     if (console) nr_console_print_Object(body);
 }
 
-/* Each actor's stack, the size of the main thread's: only reserved, its pages
- * get memory once the actor's frames reach them. Below minicoro's bookkeeping
- * at its low end, a no-access guard page makes an overflow fault at once. */
-#define NR_ACTOR_STACK (8 * 1024 * 1024)
+/* A frame of size bytes, for its constructor to fill. */
+NR_FN void *nr_frame(size_t size, NrStep step) {
+    NrFrame *f = nr_alloc(size);
+    f->step = step;
+    f->caller = NULL;
+    f->at = 0;
+    return f;
+}
+
+/* From a step function: callee, a new frame, runs now, and caller goes on
+ * when it is done. Returns what the step returns. */
+NR_FN int nr_enter(NrFrame *caller, NrFrame *callee) {
+    callee->caller = caller;
+    nr_self()->top = callee;
+    return NR_CALL;
+}
+
+/* Each worker's stack, the size of the main thread's: deep recursion in code
+ * that doesn't wait runs there. Below it, pthreads' guard page. */
+#define NR_WORKER_STACK (8 * 1024 * 1024)
 
 static size_t nr_page;  /* set by nr_start */
-
-/* Stacks of ended actors, guard pages and all, kept for the next actors, so
- * that starting one makes no system calls. The pages an actor touched stay
- * with its stack: up to NR_STACK_POOL stacks, all of one size. */
-#define NR_STACK_POOL 64
-static pthread_mutex_t nr_stacks_lock = PTHREAD_MUTEX_INITIALIZER;
-static void *nr_stacks[NR_STACK_POOL];
-static int nr_nstacks;
-static size_t nr_stacks_size;
-
-static void *nr_stack_alloc(size_t size, void *data) {
-    (void)data;
-    void *kept = NULL;
-    pthread_mutex_lock(&nr_stacks_lock);
-    if (nr_nstacks && size == nr_stacks_size) kept = nr_stacks[--nr_nstacks];
-    pthread_mutex_unlock(&nr_stacks_lock);
-    if (kept) return kept;
-    char *p = mmap(NULL, size + nr_page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (p == MAP_FAILED) return NULL;
-    if (mprotect(p, nr_page, PROT_NONE) != 0) { munmap(p, size + nr_page); return NULL; }
-    return p + nr_page;
-}
-
-static void nr_stack_free(void *ptr, size_t size, void *data) {
-    (void)data;
-    pthread_mutex_lock(&nr_stacks_lock);
-    int kept = nr_nstacks < NR_STACK_POOL && (!nr_nstacks || size == nr_stacks_size);
-    if (kept) { nr_stacks[nr_nstacks++] = ptr; nr_stacks_size = size; }
-    pthread_mutex_unlock(&nr_stacks_lock);
-    if (!kept) munmap((char *)ptr - nr_page, size + nr_page);
-}
-
-/* An actor's task: its block, once. When it returns, its worker frees the actor. */
-static void nr_actor_main(mco_coro *co) {
-    NrTask *t = mco_get_user_data(co);
-    t->body(t->env);
-}
+static _Thread_local char *nr_stack_low;  /* a worker's stack's lowest address */
 
 static _Thread_local void *nr_altstack;  /* the thread's fault stack, if it is ours */
 
@@ -539,8 +508,28 @@ static void nr_thread_signals(void) {
 
 static void nr_thread(void *(*fn)(void *)) {
     pthread_t t;
-    if (pthread_create(&t, NULL, fn, NULL) != 0) nr_fail("cannot start a thread");
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, NR_WORKER_STACK);
+    if (pthread_create(&t, &attr, fn, NULL) != 0) nr_fail("cannot start a thread");
+    pthread_attr_destroy(&attr);
     pthread_detach(t);
+}
+
+/* Where the running thread's stack ends, for nr_on_fault. */
+static void nr_find_stack(void) {
+#if defined(__APPLE__)
+    pthread_t self = pthread_self();
+    nr_stack_low = (char *)pthread_get_stackaddr_np(self) - pthread_get_stacksize_np(self);
+#elif defined(__linux__)
+    pthread_attr_t attr;
+    void *low;
+    size_t size;
+    if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+        if (pthread_attr_getstack(&attr, &low, &size) == 0) nr_stack_low = low;
+        pthread_attr_destroy(&attr);
+    }
+#endif
 }
 
 /* Wait up to 50 µs for a task to be queued, without the lock: a message
@@ -588,6 +577,7 @@ static int nr_park(void) {
 static void *nr_worker(void *unused) {
     (void)unused;
     nr_thread_signals();
+    nr_find_stack();
     pthread_mutex_lock(&nr_lock);
     for (;;) {
         if (nr_workers - nr_blocked > nr_target) {
@@ -616,10 +606,17 @@ static void *nr_worker(void *unused) {
         nr_running++;
         pthread_mutex_unlock(&nr_lock);
         nr_current = t;
-        if (mco_resume(t->co) != MCO_SUCCESS) nr_fail("internal: cannot resume a task");
+        int ended = 0;
+        for (;;) {
+            NrFrame *f = t->top;
+            int next = f->step(f);
+            if (next == NR_CALL) continue;
+            if (next == NR_WAIT) break;
+            t->top = f->caller;
+            free(f);
+            if (!t->top) { ended = 1; break; }
+        }
         nr_current = NULL;
-        int ended = mco_status(t->co) == MCO_DEAD;
-        if (ended) { t->drop(t->env); mco_destroy(t->co); }
         pthread_mutex_lock(&nr_lock);
         nr_running--;
         if (ended) { nr_kill(t->addr); free(t); }
@@ -689,21 +686,16 @@ NR_FN void nr_blocking_end(void) {
 static pthread_once_t nr_workers_once = PTHREAD_ONCE_INIT;
 
 /* address run value [ v | ... ]: the receiver becomes the address of a new
- * actor, which runs body once, on a worker. env holds the copy of value and
- * the values the block uses, and is the actor's. The block's receive reads
- * this address's mailbox. */
-NR_FN void nr_run(int64_t *self, void *env, NrBody body, NrDrop drop) {
+ * actor, which runs root, on a worker. root holds the copy of value and the
+ * values the block uses, runs the block once and releases them; shared is
+ * the actor's copy of the top-level values its methods read. The block's
+ * receive reads this address's mailbox. */
+NR_FN void nr_run(int64_t *self, NrFrame *root, void *shared) {
     pthread_once(&nr_workers_once, nr_start_workers);
     NrTask *t = nr_alloc(sizeof *t);
     memset(t, 0, sizeof *t);
-    t->env = env;
-    t->body = body;
-    t->drop = drop;
-    mco_desc desc = mco_desc_init(nr_actor_main, NR_ACTOR_STACK);
-    desc.alloc_cb = nr_stack_alloc;
-    desc.dealloc_cb = nr_stack_free;
-    desc.user_data = t;
-    if (mco_create(&t->co, &desc) != MCO_SUCCESS) nr_fail("run: cannot create its task");
+    t->top = root;
+    t->shared = shared;
     pthread_mutex_lock(&nr_lock);
     t->addr = *self = nr_new_address();
     NR_MAILBOX(t->addr)->kind = NR_ACTOR;
@@ -810,64 +802,71 @@ NR_FN void nr_watch_events(int fd, int64_t addr, short events) {
 NR_FN void nr_watch(int fd, int64_t addr) { nr_watch_events(fd, addr, POLLIN); }
 NR_FN void nr_unwatch(int fd) { nr_watch_events(fd, -1, 0); }
 
-/* Wait until mailbox me, the running actor's or a call's, has a message.
- * Returns it, owned, and its sender. An actor that takes a message lets the
- * others have a turn first, so one that is never short of messages can't
- * starve them. */
-static NrBox *nr_receive_at(int64_t me, int64_t *sender) {
-    NrMsg *m;
+/* From a step function: take mailbox me's next message, the running
+ * actor's or a call's. 1: got is the message, owned, and sender its sender.
+ * 2: the same, but others are ready, and the task lets them have a turn first
+ * (returning NR_WAIT), so one that is never short of messages can't starve
+ * them. 0: the mailbox is empty, and the task waits on it (NR_WAIT), then
+ * tries again. */
+NR_FN int nr_take(int64_t me, NrBox **got, int64_t *sender) {
     NrTask *t = nr_self();
+    int r = 0;
     pthread_mutex_lock(&nr_lock);
-    while (!(m = nr_dequeue(me))) nr_suspend(t, me);
-    if (nr_runq_head) nr_suspend(t, NR_AGAIN);
+    NrMsg *m = nr_dequeue(me);
+    if (!m) {
+        t->wait = me;
+    } else {
+        *got = m->body;
+        *sender = m->sender;
+        r = 1;
+        if (nr_runq_head) { t->wait = NR_AGAIN; r = 2; }
+    }
     pthread_mutex_unlock(&nr_lock);
-    NrBox *body = m->body;
-    *sender = m->sender;
     free(m);
-    return body;
+    return r;
 }
 
-/* receive message sender: the running actor's next message. */
-NR_FN NrBox *nr_receive(int64_t *sender) {
-    return nr_receive_at(nr_actor_address(), sender);
-}
-
-/* call to message answer: send from a reply address made for the call, wait
- * for the first message to it, and free it, so later ones reach nothing. The
- * actor waits meanwhile; its own mailbox queues.
- * Returns the answer, owned: nil if the address reaches nothing, or stops
+/* call to message answer: send from a reply address made for the call, whose
+ * first message, taken with nr_take, is the answer; then nr_call_end frees
+ * it, so later ones reach nothing. The actor waits meanwhile; its own
+ * mailbox queues. The answer is nil if the address reaches nothing, or stops
  * reaching anything before it answers. */
-NR_FN NrBox *nr_call(int64_t to, NrBox *body) {
+NR_FN int64_t nr_call_begin(int64_t to, NrBox *body) {
     if (to < 0) nr_fail("call: this address is nowhere; bind it with run first");
     pthread_mutex_lock(&nr_lock);
     NrMailbox *b = nr_mailbox(to);
-    if (!b) { pthread_mutex_unlock(&nr_lock); return NULL; }
-    if (b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
-    int64_t me = nr_new_address(), from;
-    if (nr_ncalls == nr_capcalls) {
-        nr_capcalls = nr_capcalls ? nr_capcalls * 2 : 16;
-        nr_calls = realloc(nr_calls, sizeof(NrCall) * (size_t)nr_capcalls);
-        if (!nr_calls) nr_fail("out of memory");
+    if (b && b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
+    int64_t me = nr_new_address();
+    if (!b) {
+        nr_enqueue(me, NULL, -1);
+    } else {
+        if (nr_ncalls == nr_capcalls) {
+            nr_capcalls = nr_capcalls ? nr_capcalls * 2 : 16;
+            nr_calls = realloc(nr_calls, sizeof(NrCall) * (size_t)nr_capcalls);
+            if (!nr_calls) nr_fail("out of memory");
+        }
+        nr_calls[nr_ncalls++] = (NrCall){me, to};
+        nr_enqueue(to, body, me);
     }
-    nr_calls[nr_ncalls++] = (NrCall){me, to};
-    nr_enqueue(to, body, me);
     pthread_mutex_unlock(&nr_lock);
-    NrBox *answer = nr_receive_at(me, &from);
+    return me;
+}
+
+NR_FN void nr_call_end(int64_t me) {
     pthread_mutex_lock(&nr_lock);
     for (int k = 0; k < nr_ncalls; k++)
         if (nr_calls[k].me == me) { nr_calls[k] = nr_calls[--nr_ncalls]; break; }
     nr_kill(me);
     pthread_mutex_unlock(&nr_lock);
-    return answer;
 }
 
-/* A fault in the running actor's guard page is a stack overflow: say so.
- * Runs on its own stack, since the faulting one is full. */
+/* A fault just below a worker's stack, in its guard page, is a stack
+ * overflow: say so. Runs on its own stack, since the faulting one is full. */
 static void nr_on_fault(int sig, siginfo_t *info, void *uc) {
     (void)uc;
-    char *addr = info->si_addr, *co = nr_current ? (char *)nr_current->co : NULL;
-    if (co && addr < co && addr >= co - nr_page) {
-        static const char msg[] = "noreturn runtime error: stack overflow in an actor\n";
+    char *addr = info->si_addr, *low = nr_stack_low;
+    if (low && addr < low + nr_page && addr >= low - 16 * nr_page) {
+        static const char msg[] = "noreturn runtime error: stack overflow\n";
         fflush(stdout);
         ssize_t w = write(2, msg, sizeof msg - 1);
         (void)w;
@@ -890,15 +889,13 @@ static void nr_start(void) {
     sigaction(SIGBUS, &sa, NULL);
 }
 
-static int nr_main_ended;
-
-static void nr_main_drop(void *env) { (void)env; nr_main_ended = 1; }
+static int nr_main_ended;  /* set by the generated program as it ends */
 
 /* Run the program, a task, and wait until nothing can happen anymore. If
  * that comes while the program still waits for a message, none can come. */
-static void nr_run_main(NrBody program) {
+static void nr_run_main(NrStep program) {
     int64_t addr;
-    nr_run(&addr, NULL, program, nr_main_drop);
+    nr_run(&addr, nr_frame(sizeof(NrFrame), program), NULL);
     pthread_mutex_lock(&nr_lock);
     while (!nr_is_quiet()) pthread_cond_wait(&nr_quiet, &nr_lock);
     if (!nr_main_ended) nr_fail("receive: deadlock, no message can ever arrive");

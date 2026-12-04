@@ -244,17 +244,15 @@ class Classes:
         return "Int" if e == "Byte" else e
 
     def holds_bytes(self, t):
-        """Whether an array holds Bytes: storing an element checks it is 0 to 255."""
+        """Whether an array holds Bytes: an element is stored modulo 256."""
         return self.elem.get(t) == "Byte"
 
     def is_record(self, t):
         return isinstance(t, str) and t in self.fields
 
     def source_element(self, t):
-        """The class of what each, collect and fold step through in t, or None
-        if t is no source: an array's elements, or a Range's Ints."""
-        if t == OBJECT:
-            return OBJECT
+        """The class of what for, collect, fold and find step through in t, or
+        None if t is no source: an array's elements, or a Range's Ints."""
         if self.is_array(t):
             return self.element(t)
         if isinstance(t, str) and self.inherits(t, "Range"):
@@ -373,8 +371,6 @@ class Checker:
         d = self.classes.dynamic
         if is_block(expected) or is_block(actual):
             return False  # a block goes only where a block is run: check_function
-        if not isinstance(expected, str) or not isinstance(actual, str):
-            return expected == OBJECT or name_of(expected) == name_of(actual)
         if d(expected) and d(actual):
             return self.classes.holds_all(expected, actual)
         if d(expected):
@@ -558,9 +554,7 @@ class Checker:
 
     def check_function(self, fn, param_types, line, what, accepts=OBJECT):
         """Check a block with parameters, given the classes of its parameters."""
-        if not (isinstance(fn, tuple) and fn[0] == "Block"):
-            if fn == OBJECT:
-                return
+        if not is_block(fn):
             raise CompileError(line, f"{what}: expected a block with parameters, got {name_of(fn)}")
         _, arg, creator = fn
         params, stmts = arg.val

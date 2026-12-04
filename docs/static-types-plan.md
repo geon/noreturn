@@ -348,6 +348,13 @@ Each stage ends with every example and test passing and the benchmarks run.
   instead of being undefined, and a Byte wraps as it is stored (a cast to
   uint8_t: `nr_byte` and its run-time range check are gone).
   `tests/strings.noreturn` shows both; it no longer ends with an error.
+- A line-coverage run (sys.settrace over compiling every example and test)
+  found little dead code: checks the checker had made unreachable (a block
+  in `let`, a body as an argument, a block given to a block) and an unused
+  branch of `fits`. It found two bugs, fixed: an Object where a block is run
+  passed the checker and crashed the emitter, and a box could be stepped
+  through with `for`. Untested but reachable: == on two Objects, `append nil`,
+  `is` on a value of a known class, a block changing a record it uses.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

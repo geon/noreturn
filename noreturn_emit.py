@@ -576,8 +576,6 @@ class Frame:
             return literal(a.val), "String"
         if a.kind == "path":
             return self.path_read(a.val[0], a.val[1], line)
-        if a.kind == "block":
-            raise not_yet(line, "blocks with parameters")
         name = a.val
         if name in ("true", "false"):
             return ("1" if name == "true" else "0"), "Bool"
@@ -585,10 +583,7 @@ class Frame:
             return "NULL", "Nil"
         if name[0].isupper():
             return self.em.prototype(name, line), self.em.plain(name)
-        c, t = self.var(name, line)
-        if not isinstance(t, str):
-            raise not_yet(line, f"{name}, a block")
-        return c, t
+        return self.var(name, line)
 
     def index(self, g, line):
         if isinstance(g, int):
@@ -777,8 +772,6 @@ class Frame:
         """A block with parameters written as an argument: its C function, and
         copies of the values it uses, taken now. Returns (function, [C argument],
         [C lines releasing the copies], [(copy, class)], its class)."""
-        if a.val[0] is None:
-            raise not_yet(a.line, f"a body as an argument of {m.name}")
         t = ("Block", a, self.scope)
         child = self.em.block_frame(t, a.line)
         cargs, release, copies = [], [], []
@@ -980,8 +973,6 @@ class Frame:
         (fn, caps, _, _, _), _ = args[0]
         a = []
         for c, at in args[1:]:
-            if at == "Block":
-                raise not_yet(m.line, "a block given to a block")
             a.append(f"&{c}" if self.classes.is_record(at) else c)
         self.emit(f"{fn}({', '.join([p] + a + caps)});", depth)
 
@@ -1266,8 +1257,6 @@ class Frame:
                 out.append(f"    {self.em.managed(t)}_retain(v_{p});")
         for name in self.locals:
             t = self.vtype(name, 0)
-            if not isinstance(t, str):
-                raise not_yet(0, f"{name}, a block")
             out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         for name, t in self.captures.items():
             if not self.block:

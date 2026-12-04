@@ -1,0 +1,85 @@
+# complex.noreturn: complex numbers, as a record of two Floats.
+#
+#     import "complex" Complex
+#     let z Complex
+#     z set 1.0 2.0          z becomes 1 + 2i
+#     z add w                z becomes z + w
+#     z sub w                z becomes z - w
+#     z mul w                z becomes z * w
+#     z div w                z becomes z / w
+#     z square               z becomes z * z
+#     z scale k              z becomes z * k, for a Float k
+#     z conj                 z becomes its conjugate
+#     z neg                  z becomes -z
+#     r norm z               the Float r becomes |z|², the cheap one to compare
+#     r modulus z            r becomes |z|
+#     r argument z           r becomes z's angle, from -pi to pi
+#
+# Written as 1.0+2.0i. Division by 0 gives infinities and NaNs, as Floats do.
+
+let Complex Record
+    field re Float
+    field im Float
+
+Complex define set [ z re Float im Float | z.re := re; z.im := im ]
+Complex define add [ z w Complex | z.re + w.re; z.im + w.im ]
+Complex define sub [ z w Complex | z.re - w.re; z.im - w.im ]
+Complex define scale [ z k Float | z.re * k; z.im * k ]
+Complex define conj [ z | z.im * -1.0 ]
+Complex define neg [ z | z.re * -1.0; z.im * -1.0 ]
+
+# (a + bi)(c + di) = (ac - bd) + (ad + bc)i. Both parts are worked out
+# before z changes, so z mul z squares.
+Complex define mul [ z w Complex |
+    let re z.re
+    re * w.re
+    let t z.im
+    t * w.im
+    re - t
+    let im z.re
+    im * w.im
+    let u z.im
+    u * w.re
+    im + u
+    z.re := re
+    z.im := im
+]
+
+Complex define square [ z | let w z; z mul w ]
+
+# (a + bi) / (c + di) = (a + bi)(c - di) / (c² + d²).
+Complex define div [ z w Complex |
+    let d w.re
+    d * w.re
+    let t w.im
+    t * w.im
+    d + t
+    let c w
+    c conj
+    z mul c
+    z.re / d
+    z.im / d
+]
+
+Float define norm [ r z Complex |
+    r := z.re
+    r * z.re
+    let t z.im
+    t * z.im
+    r + t
+]
+Float define modulus [ r z Complex | r norm z; r sqrt ]
+Float define argument [ r z Complex |
+    let re z.re
+    let im z.im
+    ` $r = atan2($im, $re); `
+]
+
+# 1.0+2.0i, 1.0-2.0i
+Complex format [ text z |
+    text append z.re
+    let negative Bool < z.im 0.0
+    let im z.im
+    ifElse negative [ text append "-"; im * -1.0 ] [ text append "+" ]
+    text append im append "i"
+]

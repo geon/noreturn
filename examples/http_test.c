@@ -2517,8 +2517,22 @@ NR_FN void nr_send(int64_t to, NrBox *body) {
 
 static size_t nr_page;  /* set by nr_start */
 
+/* Stacks of ended actors, guard pages and all, kept for the next actors, so
+ * that starting one makes no system calls. The pages an actor touched stay
+ * with its stack: up to NR_STACK_POOL stacks, all of one size. */
+#define NR_STACK_POOL 64
+static pthread_mutex_t nr_stacks_lock = PTHREAD_MUTEX_INITIALIZER;
+static void *nr_stacks[NR_STACK_POOL];
+static int nr_nstacks;
+static size_t nr_stacks_size;
+
 static void *nr_stack_alloc(size_t size, void *data) {
     (void)data;
+    void *kept = NULL;
+    pthread_mutex_lock(&nr_stacks_lock);
+    if (nr_nstacks && size == nr_stacks_size) kept = nr_stacks[--nr_nstacks];
+    pthread_mutex_unlock(&nr_stacks_lock);
+    if (kept) return kept;
     char *p = mmap(NULL, size + nr_page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (p == MAP_FAILED) return NULL;
     if (mprotect(p, nr_page, PROT_NONE) != 0) { munmap(p, size + nr_page); return NULL; }
@@ -2527,7 +2541,11 @@ static void *nr_stack_alloc(size_t size, void *data) {
 
 static void nr_stack_free(void *ptr, size_t size, void *data) {
     (void)data;
-    munmap((char *)ptr - nr_page, size + nr_page);
+    pthread_mutex_lock(&nr_stacks_lock);
+    int kept = nr_nstacks < NR_STACK_POOL && (!nr_nstacks || size == nr_stacks_size);
+    if (kept) { nr_stacks[nr_nstacks++] = ptr; nr_stacks_size = size; }
+    pthread_mutex_unlock(&nr_stacks_lock);
+    if (!kept) munmap((char *)ptr - nr_page, size + nr_page);
 }
 
 /* An actor's task: its block, once. When it returns, its worker frees the actor. */

@@ -177,6 +177,20 @@ Each stage ends with every example and test passing and the benchmarks run.
   `nr_blocking_begin`. With spares started only for the last free worker,
   actors that don't block would run on one core while the others' reads
   last, and indefinitely if those reads hang.
+- **Cheaper calls** (possible, not started). A `call` to an actor and back
+  is ~190 ns on one worker and ~450 ns on all; running the woken task on
+  the caller's worker (stealable, see Where things stand) would make it
+  ~320 ns. Most of the 190 ns is the call's own work, not threads:
+  a reply mailbox made and freed per call, with an entry in `nr_calls`;
+  two messages boxed and malloc'd; atomic count changes; `nr_lock` taken
+  about six times; two coroutine switches; and the answer unboxed. Ways
+  down, toward ~100 ns (Go's channels and Erlang's messages are 100-200 ns):
+  - one reply mailbox per actor, reused, with the waiting call marked in
+    the mailbox instead of `nr_calls`;
+  - the lock taken once per operation: send and suspend as one step, and
+    a call's setup with its send;
+  - message structs from a free list instead of malloc.
+  Not profiled: profile first, to see which of these is worth most.
 
 ## Where things stand (2026-12-03)
 
@@ -512,6 +526,12 @@ Each stage ends with every example and test passing and the benchmarks run.
   actor reading a cached 4 KB file per call, beside an actor that is always
   ready, on one worker: 20,001 threads started before, 2 now; 0.48-0.62 s
   before, 0.27-0.42 s now, half the CPU time.
+- Stacks are reused: an ended actor's stack, guard page and all, goes to a
+  pool of up to 64, and the next actor takes it instead of mapping one. The
+  pages it touched stay with it. examples/mailboxes (100,000 actors one
+  after another) went from 790 ms to 61 ms. Many actors alive at once still
+  map a stack each; stackless actors, which would fix that, are written up
+  in docs/continuations.md.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

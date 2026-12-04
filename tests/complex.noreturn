@@ -1,0 +1,74 @@
+# complex.noreturn: std/complex, and a Mandelbrot point that escapes and one
+# that doesn't.
+
+import "console" console
+import "complex" Complex
+
+let z Complex
+z set 1.0 2.0
+let w Complex
+w set 3.0 -1.0
+let sum z
+sum add w
+let difference z
+difference sub w
+let product z
+product mul w
+let quotient product
+quotient div w                 # back to z
+let squared z
+squared square
+let same z
+same mul z                     # the receiver as its own argument
+let conjugate z
+conjugate conj
+let negated z
+negated neg
+let scaled z
+scaled scale 0.5
+let line String
+line append sum append " " append difference append " " append product append " " append quotient
+line append " " append squared append " " append same append " " append conjugate append " " append negated append " " append scaled
+send console line
+
+let n 0.0
+n norm w
+let m 0.0
+let three Complex
+three set 3.0 4.0
+m modulus three
+let a 0.0
+let up Complex
+up set 0.0 1.0
+a argument up
+let line String
+line append n append " " append m append " " append a append " " append three
+send console line
+
+# Iterations of z := z² + c until |z| > 2, at most 100.
+Int define escape [ k c Complex |
+    let z Complex
+    k := 0
+    loop [
+        let more Bool < k 100
+        unless more [ stop ]
+        let size 0.0
+        size norm z
+        let out Bool > size 4.0
+        if out [ stop ]
+        z square
+        z add c
+        k + 1
+    ]
+]
+let inside Complex
+inside set -0.5 0.5
+let outside Complex
+outside set 1.0 1.0
+let i 0
+i escape inside
+let o 0
+o escape outside
+let line String
+line append "inside " append i append ", outside " append o
+send console line

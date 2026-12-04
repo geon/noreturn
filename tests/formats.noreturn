@@ -1,6 +1,6 @@
 # formats.noreturn: append by each class's format, decided when compiling. A
 # record of an array of records (the prelude's Record and Array formats), a
-# format using a top-level value (copied when the format statement runs), and
+# format using a top-level value (as it is when the format runs: mm), and
 # the program's own format for Int. A class's last format is used everywhere,
 # by appends before it too.
 

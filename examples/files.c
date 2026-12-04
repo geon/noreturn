@@ -2294,6 +2294,7 @@ typedef struct NrTask {
     void *env;
     NrBody body;
     NrDrop drop;
+    void *shared;  /* the actor's copy of the top-level values methods read */
     int queued;
     struct NrTask *next;  /* run queue */
 } NrTask;
@@ -2420,6 +2421,17 @@ NR_FN int64_t nr_actor_address(void) {
     if (nr_current) return nr_current->addr;
     if (nr_main_address < 0) nr_main_address = nr_new_address();
     return nr_main_address;
+}
+
+/* The running actor's copy of the top-level values its methods read, set by
+ * the generated code as the actor starts; NULL for the main program, which
+ * reads the values themselves. */
+NR_FN void *nr_actor_shared(void) {
+    return nr_current ? nr_current->shared : NULL;
+}
+
+NR_FN void nr_set_actor_shared(void *shared) {
+    nr_current->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own. */
@@ -2793,6 +2805,7 @@ static int64_t nr_file_job(int64_t requester, int reading, const NrString *path,
     return (int64_t)(intptr_t)j;
 }
 
+typedef struct NrShared NrShared;
 typedef struct { int64_t f_from; int64_t f_until; int64_t f_step; } nr_R_Range;
 typedef struct { int64_t f_job; } nr_R_Done_m2;
 typedef struct { NrString * f_path; } nr_R_ReadFile_m3;
@@ -2804,15 +2817,24 @@ NR_FN inline void nr_R_WriteFile_m3_retain(nr_R_WriteFile_m3 v) { NrString_retai
 NR_FN inline void nr_R_WriteFile_m3_release(nr_R_WriteFile_m3 v) { NrString_release(v.f_path); NrString_release(v.f_text); }
 NR_FN inline void nr_R_WriteFile_m3_assign(nr_R_WriteFile_m3 *p, nr_R_WriteFile_m3 v) { nr_R_WriteFile_m3_retain(v); nr_R_WriteFile_m3_release(*p); *p = v; }
 NR_ARRAY_OF(nr_A_Strings, NrString *, NrString_retain, NrString_release)
-typedef struct { int64_t state; } nr_env4;
-typedef struct { int64_t state; int64_t t1; } nr_env8;
+typedef struct { int64_t state; NrShared *shared; } nr_env4;
+typedef struct { int64_t state; int64_t t1; NrShared *shared; } nr_env8;
+struct NrShared { char unused; int64_t g1_console; int64_t g2_pool; int64_t g3_files; };
+static NrShared nr_shared_main;
+NR_FN NrShared *nr_shared(void) {
+    NrShared *s = nr_actor_shared();
+    return s ? s : &nr_shared_main;
+}
+NR_FN NrShared *nr_shared_copy(void) {
+    NrShared *c = nr_alloc(sizeof *c);
+    *c = *nr_shared();
+    return c;
+}
+NR_FN void nr_shared_free(NrShared *s) {
+    free(s);
+}
 enum { NR_CLS_Nil, NR_CLS_Int, NR_CLS_Done_m2, NR_CLS_ReadFile_m3, NR_CLS_WriteFile_m3, NR_CLS_String, NR_CLS_Bool };
 
-static int64_t nr_x1_console;
-static int64_t nr_x2_pool;
-static int64_t nr_x3_pool;
-static int64_t nr_x3_server;
-static int64_t nr_x3_files;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -3597,14 +3619,13 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
-    int64_t v_console = -1; (void)v_console;
+    nr_shared_main.g1_console = -1;
     /* line 10 */
-    v_console = -1;
+    nr_shared_main.g1_console = -1;
     /* line 11 */
     {
-        v_console = nr_console();
+        nr_shared_main.g1_console = nr_console();
     }
-    nr_x1_console = v_console;
 }
 
 NR_FN NrBox *nr_in_Object_of__Int__Nil(NrBox *b, const char *fmt) {
@@ -3715,22 +3736,24 @@ NR_FN void nr_block3(int64_t *self) {
 
 static void nr_run5(void *env) {
     nr_env4 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block3(&e->state);
 }
 
 static void nr_drop6(void *env) {
     nr_env4 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
 static void nr_module2(void) {
-    int64_t v_pool = -1; (void)v_pool;
+    nr_shared_main.g2_pool = -1;
     /* line 90 */
-    v_pool = -1;
+    nr_shared_main.g2_pool = -1;
     { nr_env4 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
-    nr_run(&v_pool, t1, nr_run5, nr_drop6); }
-    nr_x2_pool = v_pool;
+        t1->shared = nr_shared_copy();
+    nr_run(&nr_shared_main.g2_pool, t1, nr_run5, nr_drop6); }
 }
 
 NR_FN NrBox *nr_in_Object_of__Done_m2__ReadFile_m3__WriteFile_m3(NrBox *b, const char *fmt) {
@@ -3854,34 +3877,34 @@ NR_FN void nr_block7(int64_t *self, int64_t v_pool) {
 
 static void nr_run9(void *env) {
     nr_env8 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block7(&e->state, e->t1);
 }
 
 static void nr_drop10(void *env) {
     nr_env8 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
 static void nr_module3(void) {
     int64_t v_pool = -1; (void)v_pool;
     int64_t v_server = -1; (void)v_server;
-    int64_t v_files = -1; (void)v_files;
-    v_pool = nr_x2_pool;
+    nr_shared_main.g3_files = -1;
+    v_pool = nr_shared_main.g2_pool;
     /* line 120 */
     v_server = -1;
     int64_t t1 = v_pool;
     { nr_env8 *t2 = nr_alloc(sizeof *t2);
         t2->state = 0LL;
         t2->t1 = t1;
+        t2->shared = nr_shared_copy();
     nr_run(&v_server, t2, nr_run9, nr_drop10); }
     /* line 161 */
-    v_files = -1;
+    nr_shared_main.g3_files = -1;
     /* line 162 */
     int64_t t3 = v_server;
-    v_files = t3;
-    nr_x3_pool = v_pool;
-    nr_x3_server = v_server;
-    nr_x3_files = v_files;
+    nr_shared_main.g3_files = t3;
 }
 
 static void nr_main(void) {
@@ -3899,8 +3922,8 @@ static void nr_main(void) {
     nr_R_WriteFile_m3 v_write = ((nr_R_WriteFile_m3){NULL, NULL}); (void)v_write;
     nr_R_ReadFile_m3 v_read = ((nr_R_ReadFile_m3){NULL}); (void)v_read;
     NrBox * v_answer = NULL; (void)v_answer;
-    v_console = nr_x1_console;
-    v_files = nr_x3_files;
+    v_console = nr_shared_main.g1_console;
+    v_files = nr_shared_main.g3_files;
     /* line 7 */
     NrString_assign(&v_path, NR_LIT("/tmp/noreturn-files-example.txt", 31));
     /* line 9 */

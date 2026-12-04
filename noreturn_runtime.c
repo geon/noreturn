@@ -258,6 +258,7 @@ typedef struct NrTask {
     void *env;
     NrBody body;
     NrDrop drop;
+    void *shared;  /* the actor's copy of the top-level values methods read */
     int queued;
     struct NrTask *next;  /* run queue */
 } NrTask;
@@ -384,6 +385,17 @@ NR_FN int64_t nr_actor_address(void) {
     if (nr_current) return nr_current->addr;
     if (nr_main_address < 0) nr_main_address = nr_new_address();
     return nr_main_address;
+}
+
+/* The running actor's copy of the top-level values its methods read, set by
+ * the generated code as the actor starts; NULL for the main program, which
+ * reads the values themselves. */
+NR_FN void *nr_actor_shared(void) {
+    return nr_current ? nr_current->shared : NULL;
+}
+
+NR_FN void nr_set_actor_shared(void *shared) {
+    nr_current->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own. */

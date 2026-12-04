@@ -1,2 +1,2 @@
-{name: square, corners: [(#1 cm, #0), (#0 cm, #0)], closed: false, area: 2.5} [] (#1 cm, #0)
-#42 (#1 cm, #0)
+{name: square, corners: [(#1 mm, #0), (#0 mm, #0)], closed: false, area: 2.5} [] (#1 mm, #0)
+#42 (#1 mm, #0)

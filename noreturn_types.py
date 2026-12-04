@@ -37,12 +37,18 @@ class Scope:
         self.parent = parent
         self.cls = cls  # a method's receiver class: what its class parameters mean
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
+        # A module's top-level values that methods and formats read, or other
+        # modules import: the back end makes them globals.
+        self.shared = set()
 
     def lookup(self, name):
-        s = self
+        s, method = self, False
         while s:
             if name in s.vars:
+                if method and s.parent is None:
+                    s.shared.add(name)
                 return s.vars[name]
+            method = method or s.cls is not None
             s = s.parent
         return None
 
@@ -507,6 +513,7 @@ class Checker:
             for name, alias in pairs:
                 if not name[0].isupper():
                     scope.vars[alias] = self.scopes[exporter].vars.get(name, OBJECT)
+                    self.scopes[exporter].shared.add(name)
             return
         if kind == "control":
             for m in s.msgs:

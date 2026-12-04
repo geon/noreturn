@@ -387,6 +387,29 @@ Each stage ends with every example and test passing and the benchmarks run.
   their check, and the special member names. `for` still knows a Range by
   name (`inherits(t, "Range")`) and loops in C; `nr_range_len` takes three
   Ints. Benchmarks unchanged.
+- Top-level values read by methods and formats, or imported by other
+  modules, are C globals (`nr_g<module>_<name>`): the checker's
+  `Scope.lookup` marks a module scope's `shared` names when a lookup from a
+  method or format scope reaches them, and an import marks the exporter's.
+  A method sees them as they are when it runs (it used to see them as they
+  were when its `define` ran), copying and retaining each as it starts, so a
+  value can't be freed under it while it waits, and what it changes is its
+  own. Other top-level values stay C locals: making every one a global made
+  Bounce 30% slower. Gone: `Emitter.captures`, the `nr_c_` copies made at
+  `define` and `format` statements, and the `nr_x` exports copied as a
+  module ends. tests/formats and tests/modules now show the new rule
+  (`mm`, `12`). A format first needed for a box, after the top levels are
+  generated, may not read a top-level value no one else reads (not_yet).
+  Benchmarks unchanged; ASan and UBSan clean on every test and example.
+- Snapshot per actor, the first step towards running actors on a thread
+  pool: the shared top-level values are members of a generated `NrShared`
+  struct. The main program owns `nr_shared_main`; `run` gives each new
+  actor a retained copy of its starter's (`nr_shared_copy`, stored in its
+  environment, set as the task's `shared` as it starts, freed by its drop
+  function), and a method copies from `nr_shared()`, the running actor's. So
+  no two actors read one value, and nothing a method sees changes while it
+  runs. tests/modules shows an actor started before a change, one after,
+  and the main program. Benchmarks unchanged; ASan and UBSan clean.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

@@ -2294,6 +2294,7 @@ typedef struct NrTask {
     void *env;
     NrBody body;
     NrDrop drop;
+    void *shared;  /* the actor's copy of the top-level values methods read */
     int queued;
     struct NrTask *next;  /* run queue */
 } NrTask;
@@ -2420,6 +2421,17 @@ NR_FN int64_t nr_actor_address(void) {
     if (nr_current) return nr_current->addr;
     if (nr_main_address < 0) nr_main_address = nr_new_address();
     return nr_main_address;
+}
+
+/* The running actor's copy of the top-level values its methods read, set by
+ * the generated code as the actor starts; NULL for the main program, which
+ * reads the values themselves. */
+NR_FN void *nr_actor_shared(void) {
+    return nr_current ? nr_current->shared : NULL;
+}
+
+NR_FN void nr_set_actor_shared(void *shared) {
+    nr_current->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own. */
@@ -2682,6 +2694,7 @@ NR_FN int64_t nr_console(void) {
 }
 
 
+typedef struct NrShared NrShared;
 typedef struct { int64_t f_from; int64_t f_until; int64_t f_step; } nr_R_Range;
 NR_ARRAY(nr_A_Pile, int64_t)
 NR_ARRAY_OF(nr_A_Piles, nr_A_Pile *, nr_A_Pile_retain, nr_A_Pile_release)
@@ -2689,9 +2702,22 @@ typedef struct { nr_A_Piles * f_piles; int64_t f_moves; uint8_t f_valid; } nr_R_
 NR_FN inline void nr_R_Towers_retain(nr_R_Towers v) { nr_A_Piles_retain(v.f_piles); }
 NR_FN inline void nr_R_Towers_release(nr_R_Towers v) { nr_A_Piles_release(v.f_piles); }
 NR_FN inline void nr_R_Towers_assign(nr_R_Towers *p, nr_R_Towers v) { nr_R_Towers_retain(v); nr_R_Towers_release(*p); *p = v; }
+struct NrShared { char unused; int64_t g1_console; };
+static NrShared nr_shared_main;
+NR_FN NrShared *nr_shared(void) {
+    NrShared *s = nr_actor_shared();
+    return s ? s : &nr_shared_main;
+}
+NR_FN NrShared *nr_shared_copy(void) {
+    NrShared *c = nr_alloc(sizeof *c);
+    *c = *nr_shared();
+    return c;
+}
+NR_FN void nr_shared_free(NrShared *s) {
+    free(s);
+}
 enum { NR_CLS_Nil, NR_CLS_String };
 
-static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -3388,14 +3414,13 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
-    int64_t v_console = -1; (void)v_console;
+    nr_shared_main.g1_console = -1;
     /* line 10 */
-    v_console = -1;
+    nr_shared_main.g1_console = -1;
     /* line 11 */
     {
-        v_console = nr_console();
+        nr_shared_main.g1_console = nr_console();
     }
-    nr_x1_console = v_console;
 }
 
 static void nr_main(void) {
@@ -3409,7 +3434,7 @@ static void nr_main(void) {
     int64_t v_disk = 0; (void)v_disk;
     uint8_t v_wrong = 0; (void)v_wrong;
     NrString * v_line = NULL; (void)v_line;
-    v_console = nr_x1_console;
+    v_console = nr_shared_main.g1_console;
     /* line 42 */
     v_iterations = 300LL;
     /* line 43 */

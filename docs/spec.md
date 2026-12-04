@@ -250,7 +250,11 @@ semantics, since messages are copies, but adds nothing to the language.
 
 ## Modules
 
-A file is a module. `import "path" Name other as alias` brings in its top-level
+A method or format sees the top-level values of its file as they are when it
+runs in the main program, which owns them. An actor gets a copy of them when
+`run` starts it (its starter's copy, if an actor starts it), and its methods
+read that, so actors never share them. A method takes its own copy as it
+starts. A file is a module. `import "path" Name other as alias` brings in its top-level
 classes and values. Methods and formats belong to classes, so they come along
 with the class. A module runs once, before the files that import it.
 

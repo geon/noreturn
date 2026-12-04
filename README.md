@@ -254,7 +254,7 @@ Object define fold [ total source f Block |
 
 A method defined on `Object` is understood by every class. An error that a call causes in another file's method is reported at the call, with the method's line. A block written where a message runs it, like `filter`'s, gets its classes from the message; declaring them is allowed, and must agree.
 
-Blocks capture outer variables by value.
+Blocks capture outer variables by value, when they are made. A method sees the top-level values it uses as they are when it runs, in the main program. An actor gets its own copy of them when it is started, so its methods see them as they were then, and no actor reads what another is changing. Like a parameter, what a method changes is its own copy.
 
 A method takes a block with a `Block` parameter, and runs it on a value with `do`. Whatever follows the block in the statement is passed to it:
 

@@ -2294,6 +2294,7 @@ typedef struct NrTask {
     void *env;
     NrBody body;
     NrDrop drop;
+    void *shared;  /* the actor's copy of the top-level values methods read */
     int queued;
     struct NrTask *next;  /* run queue */
 } NrTask;
@@ -2420,6 +2421,17 @@ NR_FN int64_t nr_actor_address(void) {
     if (nr_current) return nr_current->addr;
     if (nr_main_address < 0) nr_main_address = nr_new_address();
     return nr_main_address;
+}
+
+/* The running actor's copy of the top-level values its methods read, set by
+ * the generated code as the actor starts; NULL for the main program, which
+ * reads the values themselves. */
+NR_FN void *nr_actor_shared(void) {
+    return nr_current ? nr_current->shared : NULL;
+}
+
+NR_FN void nr_set_actor_shared(void *shared) {
+    nr_current->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own. */
@@ -2682,12 +2694,25 @@ NR_FN int64_t nr_console(void) {
 }
 
 
+typedef struct NrShared NrShared;
 typedef struct { int64_t f_from; int64_t f_until; int64_t f_step; } nr_R_Range;
-typedef struct { int64_t state; } nr_env4;
+typedef struct { int64_t state; NrShared *shared; } nr_env4;
+struct NrShared { char unused; int64_t g1_console; int64_t g2_console; };
+static NrShared nr_shared_main;
+NR_FN NrShared *nr_shared(void) {
+    NrShared *s = nr_actor_shared();
+    return s ? s : &nr_shared_main;
+}
+NR_FN NrShared *nr_shared_copy(void) {
+    NrShared *c = nr_alloc(sizeof *c);
+    *c = *nr_shared();
+    return c;
+}
+NR_FN void nr_shared_free(NrShared *s) {
+    free(s);
+}
 enum { NR_CLS_Nil, NR_CLS_String, NR_CLS_Int };
 
-static int64_t nr_c_nr_m_Int_report_console;
-static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -3264,6 +3289,7 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
 
 NR_FN void nr_m_Int_report(int64_t *self) {
     NrString * v_line = NULL; (void)v_line;
+    int64_t v_console = nr_shared()->g2_console;
     /* line 31 */
     NrString_assign(&v_line, NULL);
     /* line 32 */
@@ -3272,7 +3298,7 @@ NR_FN void nr_m_Int_report(int64_t *self) {
     nr_f_Int(&v_line, t1);
     /* line 35 */
     NrBox *t2 = nr_box_String(v_line);
-    nr_send(nr_c_nr_m_Int_report_console, t2);
+    nr_send(v_console, t2);
     nr_Object_release(t2);
     NrString_release(v_line);
 }
@@ -3295,14 +3321,13 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
-    int64_t v_console = -1; (void)v_console;
+    nr_shared_main.g1_console = -1;
     /* line 10 */
-    v_console = -1;
+    nr_shared_main.g1_console = -1;
     /* line 11 */
     {
-        v_console = nr_console();
+        nr_shared_main.g1_console = nr_console();
     }
-    nr_x1_console = v_console;
 }
 
 NR_FN void nr_block3(int64_t *self) {
@@ -3338,26 +3363,29 @@ NR_FN void nr_block3(int64_t *self) {
 
 static void nr_run5(void *env) {
     nr_env4 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block3(&e->state);
 }
 
 static void nr_drop6(void *env) {
     nr_env4 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
 static void nr_main(void) {
-    int64_t v_console = -1; (void)v_console;
+    nr_shared_main.g2_console = -1;
     int64_t v_counter = -1; (void)v_counter;
     NrBox * v_total = NULL; (void)v_total;
     NrString * v_line = NULL; (void)v_line;
     int64_t v_answer = 0; (void)v_answer;
     int64_t v_fetched = 0; (void)v_fetched;
-    v_console = nr_x1_console;
+    nr_shared_main.g2_console = nr_shared_main.g1_console;
     /* line 8 */
     v_counter = -1;
     { nr_env4 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
+        t1->shared = nr_shared_copy();
     nr_run(&v_counter, t1, nr_run5, nr_drop6); }
     /* line 18 */
     NrBox *t2 = nr_box_Int(5LL);
@@ -3387,9 +3415,8 @@ static void nr_main(void) {
     nr_Object_release(t7);
     /* line 27 */
     NrBox *t8 = nr_box_String(v_line);
-    nr_send(v_console, t8);
+    nr_send(nr_shared_main.g2_console, t8);
     nr_Object_release(t8);
-    nr_c_nr_m_Int_report_console = v_console;
     /* line 37 */
     v_answer = 42LL;
     /* line 38 */
@@ -3412,7 +3439,7 @@ static void nr_main(void) {
     nr_f_Int(&v_line, t12);
     /* line 50 */
     NrBox *t13 = nr_box_String(v_line);
-    nr_send(v_console, t13);
+    nr_send(nr_shared_main.g2_console, t13);
     nr_Object_release(t13);
     nr_finish();
     nr_Object_release(v_total);

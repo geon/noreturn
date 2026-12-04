@@ -2294,6 +2294,7 @@ typedef struct NrTask {
     void *env;
     NrBody body;
     NrDrop drop;
+    void *shared;  /* the actor's copy of the top-level values methods read */
     int queued;
     struct NrTask *next;  /* run queue */
 } NrTask;
@@ -2420,6 +2421,17 @@ NR_FN int64_t nr_actor_address(void) {
     if (nr_current) return nr_current->addr;
     if (nr_main_address < 0) nr_main_address = nr_new_address();
     return nr_main_address;
+}
+
+/* The running actor's copy of the top-level values its methods read, set by
+ * the generated code as the actor starts; NULL for the main program, which
+ * reads the values themselves. */
+NR_FN void *nr_actor_shared(void) {
+    return nr_current ? nr_current->shared : NULL;
+}
+
+NR_FN void nr_set_actor_shared(void *shared) {
+    nr_current->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own. */
@@ -2682,15 +2694,29 @@ NR_FN int64_t nr_console(void) {
 }
 
 
+typedef struct NrShared NrShared;
 typedef struct { int64_t f_from; int64_t f_until; int64_t f_step; } nr_R_Range;
-typedef struct { int64_t state; } nr_env4;
-typedef struct { int64_t state; int64_t t3; } nr_env8;
-typedef struct { int64_t state; int64_t t5; int64_t t6; } nr_env12;
-typedef struct { int64_t state; } nr_env16;
-typedef struct { int64_t state; } nr_env20;
+typedef struct { int64_t state; NrShared *shared; } nr_env4;
+typedef struct { int64_t state; int64_t t3; NrShared *shared; } nr_env8;
+typedef struct { int64_t state; int64_t t5; int64_t t6; NrShared *shared; } nr_env12;
+typedef struct { int64_t state; NrShared *shared; } nr_env16;
+typedef struct { int64_t state; NrShared *shared; } nr_env20;
+struct NrShared { char unused; int64_t g1_console; };
+static NrShared nr_shared_main;
+NR_FN NrShared *nr_shared(void) {
+    NrShared *s = nr_actor_shared();
+    return s ? s : &nr_shared_main;
+}
+NR_FN NrShared *nr_shared_copy(void) {
+    NrShared *c = nr_alloc(sizeof *c);
+    *c = *nr_shared();
+    return c;
+}
+NR_FN void nr_shared_free(NrShared *s) {
+    free(s);
+}
 enum { NR_CLS_Nil, NR_CLS_Int, NR_CLS_String };
 
-static int64_t nr_x1_console;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -3295,14 +3321,13 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
-    int64_t v_console = -1; (void)v_console;
+    nr_shared_main.g1_console = -1;
     /* line 10 */
-    v_console = -1;
+    nr_shared_main.g1_console = -1;
     /* line 11 */
     {
-        v_console = nr_console();
+        nr_shared_main.g1_console = nr_console();
     }
-    nr_x1_console = v_console;
 }
 
 NR_FN void nr_block3(int64_t *self) {
@@ -3347,11 +3372,13 @@ NR_FN void nr_block3(int64_t *self) {
 
 static void nr_run5(void *env) {
     nr_env4 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block3(&e->state);
 }
 
 static void nr_drop6(void *env) {
     nr_env4 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -3372,11 +3399,13 @@ NR_FN void nr_block7(int64_t *self, int64_t v_keeper) {
 
 static void nr_run9(void *env) {
     nr_env8 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block7(&e->state, e->t3);
 }
 
 static void nr_drop10(void *env) {
     nr_env8 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -3399,11 +3428,13 @@ NR_FN void nr_block11(int64_t *self, int64_t v_keeper, int64_t v_console) {
 
 static void nr_run13(void *env) {
     nr_env12 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block11(&e->state, e->t5, e->t6);
 }
 
 static void nr_drop14(void *env) {
     nr_env12 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -3425,11 +3456,13 @@ NR_FN void nr_block15(int64_t *self) {
 
 static void nr_run17(void *env) {
     nr_env16 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block15(&e->state);
 }
 
 static void nr_drop18(void *env) {
     nr_env16 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -3446,11 +3479,13 @@ NR_FN void nr_block19(int64_t *self) {
 
 static void nr_run21(void *env) {
     nr_env20 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block19(&e->state);
 }
 
 static void nr_drop22(void *env) {
     nr_env20 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -3465,12 +3500,13 @@ static void nr_main(void) {
     NrBox * v_answer = NULL; (void)v_answer;
     int64_t v_probe = -1; (void)v_probe;
     NrString * v_line = NULL; (void)v_line;
-    v_console = nr_x1_console;
+    v_console = nr_shared_main.g1_console;
     /* line 8 */
     v_keeper = -1;
     int64_t t1 = v_console;
     { nr_env4 *t2 = nr_alloc(sizeof *t2);
         t2->state = t1;
+        t2->shared = nr_shared_copy();
     nr_run(&v_keeper, t2, nr_run5, nr_drop6); }
     /* line 26 */
     v_register = -1;
@@ -3478,6 +3514,7 @@ static void nr_main(void) {
     { nr_env8 *t4 = nr_alloc(sizeof *t4);
         t4->state = 0LL;
         t4->t3 = t3;
+        t4->shared = nr_shared_copy();
     nr_run(&v_register, t4, nr_run9, nr_drop10); }
     /* line 30 */
     v_asker = -1;
@@ -3487,6 +3524,7 @@ static void nr_main(void) {
         t7->state = 0LL;
         t7->t5 = t5;
         t7->t6 = t6;
+        t7->shared = nr_shared_copy();
     nr_run(&v_asker, t7, nr_run13, nr_drop14); }
     /* line 38 */
     v_rounds = ((nr_R_Range){0, 0, 1LL});
@@ -3500,6 +3538,7 @@ static void nr_main(void) {
             int64_t t11 = v_k;
             { nr_env16 *t12 = nr_alloc(sizeof *t12);
                 t12->state = t11;
+                t12->shared = nr_shared_copy();
             nr_run(&v_worker, t12, nr_run17, nr_drop18); }
             /* line 44 */
             NrBox *t13 = nr_box_Int(0LL);
@@ -3513,6 +3552,7 @@ static void nr_main(void) {
     v_probe = -1;
     { nr_env20 *t15 = nr_alloc(sizeof *t15);
         t15->state = 0LL;
+        t15->shared = nr_shared_copy();
     nr_run(&v_probe, t15, nr_run21, nr_drop22); }
     /* line 47 */
     NrString_assign(&v_line, NULL);

@@ -2294,6 +2294,7 @@ typedef struct NrTask {
     void *env;
     NrBody body;
     NrDrop drop;
+    void *shared;  /* the actor's copy of the top-level values methods read */
     int queued;
     struct NrTask *next;  /* run queue */
 } NrTask;
@@ -2420,6 +2421,17 @@ NR_FN int64_t nr_actor_address(void) {
     if (nr_current) return nr_current->addr;
     if (nr_main_address < 0) nr_main_address = nr_new_address();
     return nr_main_address;
+}
+
+/* The running actor's copy of the top-level values its methods read, set by
+ * the generated code as the actor starts; NULL for the main program, which
+ * reads the values themselves. */
+NR_FN void *nr_actor_shared(void) {
+    return nr_current ? nr_current->shared : NULL;
+}
+
+NR_FN void nr_set_actor_shared(void *shared) {
+    nr_current->shared = shared;
 }
 
 /* Any value, as append writes it, on a line of its own. */
@@ -2777,6 +2789,7 @@ static void nr_socket_write_free(int64_t job) {
     free(w);
 }
 
+typedef struct NrShared NrShared;
 typedef struct { int64_t f_from; int64_t f_until; int64_t f_step; } nr_R_Range;
 typedef struct { int64_t f_job; } nr_R_Done_m2;
 typedef struct { char nr_empty; } nr_R_Attach_m3;
@@ -2789,20 +2802,29 @@ NR_FN inline void nr_R_ConnectionState_m3_assign(nr_R_ConnectionState_m3 *p, nr_
 typedef struct { int64_t f_fd; int64_t f_listener; } nr_R_Acceptor_m3;
 NR_ARRAY(nr_A_Connections, int64_t)
 typedef struct { int64_t f_connection; } nr_R_Leave;
-typedef struct { int64_t state; } nr_env8;
-typedef struct { nr_R_ConnectionState_m3 state; } nr_env14;
-typedef struct { nr_R_Acceptor_m3 state; } nr_env17;
-typedef struct { int64_t state; } nr_env20;
-typedef struct { nr_A_Connections * state; } nr_env24;
-typedef struct { int64_t state; int64_t t8; } nr_env29;
-typedef struct { int64_t state; int64_t t2; } nr_env32;
+typedef struct { int64_t state; NrShared *shared; } nr_env8;
+typedef struct { nr_R_ConnectionState_m3 state; NrShared *shared; } nr_env14;
+typedef struct { nr_R_Acceptor_m3 state; NrShared *shared; } nr_env17;
+typedef struct { int64_t state; NrShared *shared; } nr_env20;
+typedef struct { nr_A_Connections * state; NrShared *shared; } nr_env24;
+typedef struct { int64_t state; int64_t t8; NrShared *shared; } nr_env29;
+typedef struct { int64_t state; int64_t t2; NrShared *shared; } nr_env32;
+struct NrShared { char unused; int64_t g1_console; int64_t g2_pool; int64_t g3_pool; int64_t g3_network; };
+static NrShared nr_shared_main;
+NR_FN NrShared *nr_shared(void) {
+    NrShared *s = nr_actor_shared();
+    return s ? s : &nr_shared_main;
+}
+NR_FN NrShared *nr_shared_copy(void) {
+    NrShared *c = nr_alloc(sizeof *c);
+    *c = *nr_shared();
+    return c;
+}
+NR_FN void nr_shared_free(NrShared *s) {
+    free(s);
+}
 enum { NR_CLS_Nil, NR_CLS_String, NR_CLS_Int, NR_CLS_Attach_m3, NR_CLS_Close_m3, NR_CLS_Done_m2, NR_CLS_Listen_m3, NR_CLS_Address, NR_CLS_Leave };
 
-static int64_t nr_c_nr_m_ConnectionState_m3_flush_pool;
-static int64_t nr_x1_console;
-static int64_t nr_x2_pool;
-static int64_t nr_x3_pool;
-static int64_t nr_x3_network;
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -3612,6 +3634,7 @@ NR_FN void nr_m_ConnectionState_m3_flush(nr_R_ConnectionState_m3 *self) {
     int64_t v_fd = 0; (void)v_fd;
     NrString * v_text = NULL; (void)v_text;
     int64_t v_job = 0; (void)v_job;
+    int64_t v_pool = nr_shared()->g3_pool;
     /* line 147 */
     v_busy = (*self).f_writing;
     /* line 148 */
@@ -3646,7 +3669,7 @@ NR_FN void nr_m_ConnectionState_m3_flush(nr_R_ConnectionState_m3 *self) {
         }
         /* line 157 */
         NrBox *t6 = nr_box_Int(v_job);
-        nr_send(nr_c_nr_m_ConnectionState_m3_flush_pool, t6);
+        nr_send(v_pool, t6);
         nr_Object_release(t6);
     }
     NrString_release(v_text);
@@ -3896,14 +3919,13 @@ static void nr_module0(void) {
 }
 
 static void nr_module1(void) {
-    int64_t v_console = -1; (void)v_console;
+    nr_shared_main.g1_console = -1;
     /* line 10 */
-    v_console = -1;
+    nr_shared_main.g1_console = -1;
     /* line 11 */
     {
-        v_console = nr_console();
+        nr_shared_main.g1_console = nr_console();
     }
-    nr_x1_console = v_console;
 }
 
 NR_FN NrBox *nr_in_Object_of__Int__Nil(NrBox *b, const char *fmt) {
@@ -4014,22 +4036,24 @@ NR_FN void nr_block7(int64_t *self) {
 
 static void nr_run9(void *env) {
     nr_env8 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block7(&e->state);
 }
 
 static void nr_drop10(void *env) {
     nr_env8 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
 static void nr_module2(void) {
-    int64_t v_pool = -1; (void)v_pool;
+    nr_shared_main.g2_pool = -1;
     /* line 90 */
-    v_pool = -1;
+    nr_shared_main.g2_pool = -1;
     { nr_env8 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
-    nr_run(&v_pool, t1, nr_run9, nr_drop10); }
-    nr_x2_pool = v_pool;
+        t1->shared = nr_shared_copy();
+    nr_run(&nr_shared_main.g2_pool, t1, nr_run9, nr_drop10); }
 }
 
 NR_FN void nr_block13(nr_R_ConnectionState_m3 *self) {
@@ -4039,12 +4063,14 @@ NR_FN void nr_block13(nr_R_ConnectionState_m3 *self) {
 
 static void nr_run15(void *env) {
     nr_env14 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block13(&e->state);
 }
 
 static void nr_drop16(void *env) {
     nr_env14 *e = env;
     nr_R_ConnectionState_m3_release(e->state);
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -4096,6 +4122,7 @@ NR_FN void nr_block12(nr_R_Acceptor_m3 *self) {
             nr_R_ConnectionState_m3 t8 = v_state;
             { nr_env14 *t9 = nr_alloc(sizeof *t9);
                 t9->state = t8; nr_R_ConnectionState_m3_retain(t8);
+                t9->shared = nr_shared_copy();
             nr_run(&v_inbox, t9, nr_run15, nr_drop16); }
             /* line 286 */
             {
@@ -4118,11 +4145,13 @@ NR_FN void nr_block12(nr_R_Acceptor_m3 *self) {
 
 static void nr_run18(void *env) {
     nr_env17 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block12(&e->state);
 }
 
 static void nr_drop19(void *env) {
     nr_env17 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -4192,6 +4221,7 @@ NR_FN void nr_block11(int64_t *self) {
         nr_R_Acceptor_m3 t10 = v_state;
         { nr_env17 *t11 = nr_alloc(sizeof *t11);
             t11->state = t10;
+            t11->shared = nr_shared_copy();
         nr_run(&v_acceptor, t11, nr_run18, nr_drop19); }
         /* line 293 */
         {
@@ -4202,26 +4232,26 @@ NR_FN void nr_block11(int64_t *self) {
 
 static void nr_run21(void *env) {
     nr_env20 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block11(&e->state);
 }
 
 static void nr_drop22(void *env) {
     nr_env20 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
 static void nr_module3(void) {
-    int64_t v_pool = -1; (void)v_pool;
-    int64_t v_network = -1; (void)v_network;
-    v_pool = nr_x2_pool;
-    nr_c_nr_m_ConnectionState_m3_flush_pool = v_pool;
+    nr_shared_main.g3_pool = -1;
+    nr_shared_main.g3_network = -1;
+    nr_shared_main.g3_pool = nr_shared_main.g2_pool;
     /* line 247 */
-    v_network = -1;
+    nr_shared_main.g3_network = -1;
     { nr_env20 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
-    nr_run(&v_network, t1, nr_run21, nr_drop22); }
-    nr_x3_pool = v_pool;
-    nr_x3_network = v_network;
+        t1->shared = nr_shared_copy();
+    nr_run(&nr_shared_main.g3_network, t1, nr_run21, nr_drop22); }
 }
 
 NR_FN NrBox *nr_in_Object_of__Connection_m3__Leave__String(NrBox *b, const char *fmt) {
@@ -4279,12 +4309,14 @@ NR_FN void nr_block23(nr_A_Connections * *self) {
 
 static void nr_run25(void *env) {
     nr_env24 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block23(&e->state);
 }
 
 static void nr_drop26(void *env) {
     nr_env24 *e = env;
     nr_A_Connections_release(e->state);
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -4429,11 +4461,13 @@ NR_FN void nr_block28(int64_t *self, int64_t v_room) {
 
 static void nr_run30(void *env) {
     nr_env29 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block28(&e->state, e->t8);
 }
 
 static void nr_drop31(void *env) {
     nr_env29 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -4464,6 +4498,7 @@ NR_FN void nr_block27(int64_t *self, int64_t v_room) {
                 { nr_env29 *t9 = nr_alloc(sizeof *t9);
                     t9->state = t7;
                     t9->t8 = t8;
+                    t9->shared = nr_shared_copy();
                 nr_run(&v_session, t9, nr_run30, nr_drop31); }
             } else if (t5 == NR_CLS_Nil) {
                 nr_Object_release(t4);
@@ -4475,11 +4510,13 @@ NR_FN void nr_block27(int64_t *self, int64_t v_room) {
 
 static void nr_run33(void *env) {
     nr_env32 *e = env;
+    nr_set_actor_shared(e->shared);
     nr_block27(&e->state, e->t2);
 }
 
 static void nr_drop34(void *env) {
     nr_env32 *e = env;
+    nr_shared_free(e->shared);
     free(e);
 }
 
@@ -4489,12 +4526,13 @@ static void nr_main(void) {
     int64_t v_room = -1; (void)v_room;
     int64_t v_lobby = -1; (void)v_lobby;
     nr_R_Listen_m3 v_listen = ((nr_R_Listen_m3){0, -1}); (void)v_listen;
-    v_console = nr_x1_console;
-    v_network = nr_x3_network;
+    v_console = nr_shared_main.g1_console;
+    v_network = nr_shared_main.g3_network;
     /* line 27 */
     v_room = -1;
     { nr_env24 *t1 = nr_alloc(sizeof *t1);
         t1->state = NULL; nr_A_Connections_retain(NULL);
+        t1->shared = nr_shared_copy();
     nr_run(&v_room, t1, nr_run25, nr_drop26); }
     /* line 38 */
     v_lobby = -1;
@@ -4502,6 +4540,7 @@ static void nr_main(void) {
     { nr_env32 *t3 = nr_alloc(sizeof *t3);
         t3->state = 0LL;
         t3->t2 = t2;
+        t3->shared = nr_shared_copy();
     nr_run(&v_lobby, t3, nr_run33, nr_drop34); }
     /* line 80 */
     v_listen = ((nr_R_Listen_m3){0, -1});

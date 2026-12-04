@@ -2337,6 +2337,11 @@ static int64_t nr_nmailboxes, nr_capmailboxes;
 static int64_t *nr_free_slots, nr_nfree, nr_capfree;
 static NrTask *nr_runq_head, *nr_runq_tail;
 static int nr_running;                 /* tasks on a worker right now */
+static int nr_target;   /* workers to keep free to run tasks: one per processor */
+static int nr_workers;  /* worker threads, spares included */
+static int nr_blocked;  /* workers whose task is in a blocking call */
+static int nr_idle;     /* workers waiting for a task */
+#define NR_SPARE_WORKERS 256
 static int64_t nr_main_waits = -1;     /* the mailbox the main program waits on */
 static _Thread_local NrTask *nr_current; /* the worker's task; NULL elsewhere */
 
@@ -2376,11 +2381,14 @@ static int64_t nr_new_address(void) {
     return gen << 32 | slot;
 }
 
+static void nr_add_spare(void);
+
 static void nr_runq_push(NrTask *t) {
     t->next = NULL;
     if (nr_runq_tail) nr_runq_tail->next = t; else nr_runq_head = t;
     nr_runq_tail = t;
     pthread_cond_signal(&nr_work);
+    nr_add_spare();
 }
 
 static NrTask *nr_runq_pop(void) {
@@ -2533,11 +2541,18 @@ static void nr_actor_main(mco_coro *co) {
     t->body(t->env);
 }
 
-/* A thread of the runtime's own: a stack for the fault handler, and only the
- * faults it handles; other signals go to the main program's thread. */
+static _Thread_local void *nr_altstack;  /* the thread's fault stack, if it is ours */
+
+/* A thread of the runtime's own: a stack for the fault handler, unless the
+ * thread has one (sanitizers make their own), and only the faults it
+ * handles; other signals go to the main program's thread. */
 static void nr_thread_signals(void) {
-    stack_t ss = {.ss_sp = nr_alloc(64 * 1024), .ss_size = 64 * 1024};
-    sigaltstack(&ss, NULL);
+    stack_t cur;
+    if (sigaltstack(NULL, &cur) == 0 && (cur.ss_flags & SS_DISABLE)) {
+        nr_altstack = nr_alloc(64 * 1024);
+        stack_t ss = {.ss_sp = nr_altstack, .ss_size = 64 * 1024};
+        sigaltstack(&ss, NULL);
+    }
     sigset_t most;
     sigfillset(&most);
     sigdelset(&most, SIGSEGV);
@@ -2553,14 +2568,21 @@ static void nr_thread(void *(*fn)(void *)) {
 
 /* Takes ready tasks and runs each until it yields. A task that waits on a
  * mailbox is its waiter only from here, once it has stopped running, so no
- * other worker can resume it before. */
+ * other worker can resume it before. A worker that finds more workers free
+ * to run tasks than nr_target, once blocked calls have returned, ends. */
 static void *nr_worker(void *unused) {
     (void)unused;
     nr_thread_signals();
     pthread_mutex_lock(&nr_lock);
     for (;;) {
-        NrTask *t;
-        while (!(t = nr_runq_pop())) pthread_cond_wait(&nr_work, &nr_lock);
+        if (nr_workers - nr_blocked > nr_target) break;
+        NrTask *t = nr_runq_pop();
+        if (!t) {
+            nr_idle++;
+            pthread_cond_wait(&nr_work, &nr_lock);
+            nr_idle--;
+            continue;
+        }
         nr_running++;
         pthread_mutex_unlock(&nr_lock);
         nr_current = t;
@@ -2575,6 +2597,14 @@ static void *nr_worker(void *unused) {
         else NR_MAILBOX(t->wait)->waiter = t;
         if (nr_is_quiet()) pthread_cond_broadcast(&nr_quiet);
     }
+    nr_workers--;
+    if (nr_runq_head) pthread_cond_signal(&nr_work);  /* in case the signal was this one's */
+    pthread_mutex_unlock(&nr_lock);
+    if (nr_altstack) {
+        stack_t off = {.ss_flags = SS_DISABLE};
+        sigaltstack(&off, NULL);
+        free(nr_altstack);
+    }
     return NULL;
 }
 
@@ -2583,7 +2613,40 @@ static void nr_start_workers(void) {
     const char *env = getenv("NR_THREADS");
     long n = env ? atol(env) : sysconf(_SC_NPROCESSORS_ONLN);
     if (n < 1) n = 1;
+    pthread_mutex_lock(&nr_lock);
+    nr_target = nr_workers = (int)n;
+    pthread_mutex_unlock(&nr_lock);
     for (long k = 0; k < n; k++) nr_thread(nr_worker);
+}
+
+/* Work is queued, no worker is idle to take it, and fewer than nr_target
+ * workers are free to, as some are blocked: start a spare, up to
+ * NR_SPARE_WORKERS of them. With nr_lock held. */
+static void nr_add_spare(void) {
+    if (nr_runq_head && !nr_idle && nr_workers - nr_blocked < nr_target
+        && nr_workers < nr_target + NR_SPARE_WORKERS) {
+        nr_workers++;
+        nr_thread(nr_worker);
+    }
+}
+
+/* Around a call that may block for long, such as reading a file: the
+ * running task's worker steps aside meanwhile, and a spare runs the other
+ * tasks. On the main program's thread, nothing. */
+NR_FN void nr_blocking_begin(void) {
+    if (!nr_self()) return;
+    pthread_mutex_lock(&nr_lock);
+    nr_blocked++;
+    nr_add_spare();
+    pthread_mutex_unlock(&nr_lock);
+}
+
+NR_FN void nr_blocking_end(void) {
+    if (!nr_self()) return;
+    pthread_mutex_lock(&nr_lock);
+    nr_blocked--;
+    if (nr_workers - nr_blocked > nr_target) pthread_cond_broadcast(&nr_work);  /* a spare too many: idle ones end */
+    pthread_mutex_unlock(&nr_lock);
 }
 static pthread_once_t nr_workers_once = PTHREAD_ONCE_INIT;
 
@@ -2833,18 +2896,23 @@ NR_FN int64_t nr_console(void) {
 }
 
 
-/* The file's bytes into *text; 0 if it can't be read. */
+/* The file's bytes into *text; 0 if it can't be read. A disk may be
+   slow, so its worker steps aside meanwhile. */
 static int nr_read_file(const NrString *path, NrString **text) {
     char *p = nr_c_path(path);
+    nr_blocking_begin();
     FILE *f = fopen(p, "rb");
     free(p);
-    if (!f) return 0;
     NrString *got = NULL;
-    char buf[65536];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
-    int ok = !ferror(f);
-    fclose(f);
+    int ok = 0;
+    if (f) {
+        char buf[65536];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
+        ok = !ferror(f);
+        fclose(f);
+    }
+    nr_blocking_end();
     if (ok) NrString_assign(text, got);
     NrString_release(got);
     return ok;
@@ -2853,12 +2921,17 @@ static int nr_read_file(const NrString *path, NrString **text) {
 /* Replaces the file with text; 0 if it can't be written. */
 static int nr_write_file(const NrString *path, const NrString *text) {
     char *p = nr_c_path(path);
+    nr_blocking_begin();
     FILE *f = fopen(p, "wb");
     free(p);
-    if (!f) return 0;
-    long n = NrString_len(text);
-    int ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
-    return fclose(f) == 0 && ok;
+    int ok = 0;
+    if (f) {
+        long n = NrString_len(text);
+        ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
+        ok = fclose(f) == 0 && ok;
+    }
+    nr_blocking_end();
+    return ok;
 }
 
 typedef struct NrShared NrShared;
@@ -4697,7 +4770,7 @@ NR_FN void nr_m_Response_m3_sendTo(nr_R_Response_m3 *self, int64_t v_connection)
 
 NR_FN void nr_m_String_readFile(NrString * *self, NrString * v_path) {
     NrString_retain(v_path);
-    /* line 55 */
+    /* line 65 */
     {
         nr_read_file(v_path, &(*self));
     }
@@ -4707,7 +4780,7 @@ NR_FN void nr_m_String_readFile(NrString * *self, NrString * v_path) {
 NR_FN void nr_m_Bool_writeFile(uint8_t *self, NrString * v_path, NrString * v_text) {
     NrString_retain(v_path);
     NrString_retain(v_text);
-    /* line 57 */
+    /* line 67 */
     {
         (*self) = nr_write_file(v_path, v_text);
     }
@@ -5203,24 +5276,24 @@ NR_FN void nr_block40(nr_R_ReadFile_m4 *self, int64_t v_requester) {
     NrString * v_path = NULL; (void)v_path;
     NrString * v_contents = NULL; (void)v_contents;
     uint8_t v_ok = 0; (void)v_ok;
-    /* line 71 */
+    /* line 81 */
     NrString_assign(&v_path, (*self).f_path);
-    /* line 72 */
+    /* line 82 */
     NrString_assign(&v_contents, NULL);
-    /* line 73 */
+    /* line 83 */
     v_ok = 0;
-    /* line 74 */
+    /* line 84 */
     {
         v_ok = nr_read_file(v_path, &v_contents);
     }
-    /* line 75 */
+    /* line 85 */
     if (v_ok) {
-        /* line 75 */
+        /* line 85 */
         NrBox *t1 = nr_box_String(v_contents);
         nr_send(v_requester, t1);
         nr_Object_release(t1);
     } else {
-        /* line 75 */
+        /* line 85 */
         nr_send(v_requester, NULL);
     }
     NrString_release(v_path);
@@ -5244,17 +5317,17 @@ NR_FN void nr_block44(nr_R_WriteFile_m4 *self, int64_t v_requester) {
     NrString * v_path = NULL; (void)v_path;
     NrString * v_text = NULL; (void)v_text;
     uint8_t v_ok = 0; (void)v_ok;
-    /* line 80 */
+    /* line 90 */
     NrString_assign(&v_path, (*self).f_path);
-    /* line 81 */
+    /* line 91 */
     NrString_assign(&v_text, (*self).f_text);
-    /* line 82 */
+    /* line 92 */
     v_ok = 0;
-    /* line 83 */
+    /* line 93 */
     {
         v_ok = nr_write_file(v_path, v_text);
     }
-    /* line 84 */
+    /* line 94 */
     NrBox *t1 = nr_box_Bool(v_ok);
     nr_send(v_requester, t1);
     nr_Object_release(t1);
@@ -5283,25 +5356,25 @@ NR_FN void nr_block39(int64_t *self) {
     nr_R_WriteFile_m4 v_w = ((nr_R_WriteFile_m4){NULL, NULL}); (void)v_w;
     int64_t v_reader = -1; (void)v_reader;
     int64_t v_writer = -1; (void)v_writer;
-    /* line 65 */
+    /* line 75 */
     for (;;) {
-        /* line 66 */
+        /* line 76 */
         { int64_t t2; NrBox *t1 = nr_receive(&t2);
             v_sender = t2;
             NrBox *t3 = nr_in_Object_of__ReadFile_m4__WriteFile_m4(t1, "receive message: it holds Object of ReadFile WriteFile, cannot hold %s");
             nr_Object_assign(&v_message, t3);
             nr_Object_release(t1);
             }
-        /* line 67 */
+        /* line 77 */
         v_requester = v_sender;
-        /* line 68 */
+        /* line 78 */
         { NrBox *t4 = v_message; nr_Object_retain(t4);
             int t5 = nr_class_of(t4);
             if (t5 == NR_CLS_ReadFile_m4) {
                 nr_R_ReadFile_m4 t6 = nr_unbox_ReadFile_m4(t4, "match: expected ReadFile, got %s");
                 nr_R_ReadFile_m4_assign(&v_r, t6);
                 nr_Object_release(t4);
-                /* line 70 */
+                /* line 80 */
                 v_reader = -1;
                 nr_R_ReadFile_m4 t7 = v_r;
                 int64_t t8 = v_requester;
@@ -5314,7 +5387,7 @@ NR_FN void nr_block39(int64_t *self) {
                 nr_R_WriteFile_m4 t10 = nr_unbox_WriteFile_m4(t4, "match: expected WriteFile, got %s");
                 nr_R_WriteFile_m4_assign(&v_w, t10);
                 nr_Object_release(t4);
-                /* line 79 */
+                /* line 89 */
                 v_writer = -1;
                 nr_R_WriteFile_m4 t11 = v_w;
                 int64_t t12 = v_requester;
@@ -5345,7 +5418,7 @@ static void nr_drop50(void *env) {
 
 static void nr_module4(void) {
     int64_t v_files = -1; (void)v_files;
-    /* line 64 */
+    /* line 74 */
     v_files = -1;
     { nr_env48 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;

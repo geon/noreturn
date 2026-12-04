@@ -452,8 +452,20 @@ Each stage ends with every example and test passing and the benchmarks run.
   POLLIN | POLLOUT)`, which replaces the fd's one watch (0 forgets it;
   `nr_watch` and `nr_unwatch` are built on it). So a client that stops
   reading holds no thread: checked with one worker, a client that never
-  reads, and two that each read 4 MB. A blocking file read still holds its
-  actor's worker while it lasts.
+  reads, and two that each read 4 MB.
+- Spare workers: C text wraps a call that may block for long in
+  `nr_blocking_begin()` / `nr_blocking_end()` (std/files does, around each
+  file's open, reads or writes and close). While a worker's task is in one,
+  the worker doesn't count as free: if work is queued, no worker is idle and
+  fewer than `nr_target` (the processor count) are free, a spare thread
+  starts, up to 256 of them. A worker that finds more than `nr_target` free
+  ends, at the top of its loop; `nr_blocking_end` wakes idle ones to check.
+  Nothing detects blocking: an unwrapped call holds its worker as before.
+  Checked with two workers and twenty actors blocked opening a FIFO: another
+  actor still answers, 20 spares run meanwhile, and the threads are back to
+  two workers after. A blocked thread costs about 32 KB (16 KB of stack
+  touched, measured, and the kernel's stack). A thread keeps the fault stack
+  a sanitizer gave it, rather than replacing it with one ASan can't free.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

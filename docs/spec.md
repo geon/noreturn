@@ -250,7 +250,8 @@ side by side and beside the main program. Since messages are copies and
 actors share no values, nothing an actor holds changes while it runs.
 Messages from one sender to one address arrive in the order they were sent;
 between senders there is no order. A system call that blocks, such as
-reading a file, holds up its actor's thread until it returns.
+reading a file, holds up only its actor: the library marks it, and while it
+lasts a spare thread runs the other actors.
 
 ## Modules
 

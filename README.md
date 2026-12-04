@@ -432,7 +432,7 @@ String define readFile [ contents path String |
 
 C text works with the C types the compiler gives each class (`int64_t` for an Int, `NrString *` for a String) and the runtime's functions, so it must keep their rules: a String is replaced with `NrString_assign`, never changed in place while it may be shared. The checker can't see into it. A program's own files can't use it.
 
-`declare` followed by C text, at the top level, puts the C at file scope instead, ahead of every function the program compiles to: includes, types and functions for the library's C text to use, in import order. `std/files.noreturn` declares its C functions for reading and writing files this way.
+`declare` followed by C text, at the top level, puts the C at file scope instead, ahead of every function the program compiles to: includes, types and functions for the library's C text to use, in import order. `std/files.noreturn` declares its C functions for reading and writing files this way. C text that makes a call which may block for long, such as reading a file, wraps it in `nr_blocking_begin()` and `nr_blocking_end()`: meanwhile its worker thread steps aside, and if other actors are waiting to run, a spare thread (up to 256) runs them. Spares end once the blocked calls return.
 
 ## Modules
 

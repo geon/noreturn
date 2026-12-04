@@ -23,18 +23,23 @@
 # Relative paths start from the working directory.
 
 declare `
-    /* The file's bytes into *text; 0 if it can't be read. */
+    /* The file's bytes into *text; 0 if it can't be read. A disk may be
+       slow, so its worker steps aside meanwhile. */
     static int nr_read_file(const NrString *path, NrString **text) {
         char *p = nr_c_path(path);
+        nr_blocking_begin();
         FILE *f = fopen(p, "rb");
         free(p);
-        if (!f) return 0;
         NrString *got = NULL;
-        char buf[65536];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
-        int ok = !ferror(f);
-        fclose(f);
+        int ok = 0;
+        if (f) {
+            char buf[65536];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
+            ok = !ferror(f);
+            fclose(f);
+        }
+        nr_blocking_end();
         if (ok) NrString_assign(text, got);
         NrString_release(got);
         return ok;
@@ -43,12 +48,17 @@ declare `
     /* Replaces the file with text; 0 if it can't be written. */
     static int nr_write_file(const NrString *path, const NrString *text) {
         char *p = nr_c_path(path);
+        nr_blocking_begin();
         FILE *f = fopen(p, "wb");
         free(p);
-        if (!f) return 0;
-        long n = NrString_len(text);
-        int ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
-        return fclose(f) == 0 && ok;
+        int ok = 0;
+        if (f) {
+            long n = NrString_len(text);
+            ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
+            ok = fclose(f) == 0 && ok;
+        }
+        nr_blocking_end();
+        return ok;
     }
 `
 

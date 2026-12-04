@@ -2720,7 +2720,10 @@ NR_FN void nr_m_Float_abs(double *self);
 NR_FN void nr_m_Float_neg(double *self);
 NR_FN void nr_m_Float_min(double *self, double v_other);
 NR_FN void nr_m_Float_max(double *self, double v_other);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items);
+NR_FN void nr_f_Float(NrString * *self, double v_x);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_module2(void);
@@ -3367,6 +3370,20 @@ NR_FN void nr_m_Float_max(double *self, double v_other) {
     }
 }
 
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
 NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items) {
     int64_t v_index = 0; (void)v_index;
     uint8_t v_more = 0; (void)v_more;
@@ -3404,7 +3421,7 @@ NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items) {
         }
         /* line 54 */
         int64_t t6 = nr_A_Ints_at(v_items, v_index);
-        nr_str_append_int(self, t6);
+        nr_f_Int(self, t6);
         /* line 55 */
         v_index += 1LL;
     }
@@ -3413,6 +3430,12 @@ NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items) {
     NrString_retain(t7);
     nr_m_String_appendString(self, t7);
     NrString_release(t7);
+}
+
+NR_FN void nr_f_Float(NrString * *self, double v_x) {
+    /* line 36 */
+    double t1 = v_x;
+    nr_m_String_appendFloat(self, t1);
 }
 
 static void nr_module0(void) {
@@ -3467,13 +3490,13 @@ static void nr_main(void) {
     /* line 13 */
     nr_str_append(&v_line, "abs -7 ", 7);
     int64_t t1 = v_a;
-    nr_str_append_int(&v_line, t1);
+    nr_f_Int(&v_line, t1);
     nr_str_append(&v_line, ", abs 7 ", 8);
     int64_t t2 = v_b;
-    nr_str_append_int(&v_line, t2);
+    nr_f_Int(&v_line, t2);
     nr_str_append(&v_line, ", neg 5 ", 8);
     int64_t t3 = v_c;
-    nr_str_append_int(&v_line, t3);
+    nr_f_Int(&v_line, t3);
     /* line 14 */
     NrBox *t4 = nr_box_String(v_line);
     nr_send(v_console, t4);
@@ -3495,13 +3518,13 @@ static void nr_main(void) {
     /* line 23 */
     nr_str_append(&v_line, "min 3 9 ", 8);
     int64_t t5 = v_lo;
-    nr_str_append_int(&v_line, t5);
+    nr_f_Int(&v_line, t5);
     nr_str_append(&v_line, ", min 9 3 ", 10);
     int64_t t6 = v_lo2;
-    nr_str_append_int(&v_line, t6);
+    nr_f_Int(&v_line, t6);
     nr_str_append(&v_line, ", max 3 9 ", 10);
     int64_t t7 = v_hi;
-    nr_str_append_int(&v_line, t7);
+    nr_f_Int(&v_line, t7);
     /* line 24 */
     NrBox *t8 = nr_box_String(v_line);
     nr_send(v_console, t8);
@@ -3547,17 +3570,17 @@ static void nr_main(void) {
     /* line 44 */
     nr_str_append(&v_line, "abs -2.5 ", 9);
     double t11 = v_x;
-    nr_str_append_float(&v_line, t11);
+    nr_f_Float(&v_line, t11);
     nr_str_append(&v_line, ", neg 2.5 ", 10);
     double t12 = v_y;
-    nr_str_append_float(&v_line, t12);
+    nr_f_Float(&v_line, t12);
     /* line 45 */
     nr_str_append(&v_line, ", min 1.5 -0.5 ", 15);
     double t13 = v_small;
-    nr_str_append_float(&v_line, t13);
+    nr_f_Float(&v_line, t13);
     nr_str_append(&v_line, ", max 1.5 2.25 ", 15);
     double t14 = v_large;
-    nr_str_append_float(&v_line, t14);
+    nr_f_Float(&v_line, t14);
     /* line 46 */
     NrBox *t15 = nr_box_String(v_line);
     nr_send(v_console, t15);
@@ -3580,10 +3603,10 @@ static void nr_main(void) {
     /* line 56 */
     nr_str_append(&v_line, "abs nan ", 8);
     double t17 = v_nanAbs;
-    nr_str_append_float(&v_line, t17);
+    nr_f_Float(&v_line, t17);
     nr_str_append(&v_line, ", 1.0 min nan ", 14);
     double t18 = v_kept;
-    nr_str_append_float(&v_line, t18);
+    nr_f_Float(&v_line, t18);
     /* line 57 */
     NrBox *t19 = nr_box_String(v_line);
     nr_send(v_console, t19);
@@ -3597,7 +3620,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     }
 }

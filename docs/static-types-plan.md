@@ -365,6 +365,17 @@ Each stage ends with every example and test passing and the benchmarks run.
   in another file's method body is re-raised at the call
   ("find: ... (at prelude.noreturn, line 129)"); this answers the "errors in
   generic code" open question for calls into libraries.
+- Formats are checked when needed, like methods: `Checker.need_format` checks
+  a class's format at the first append (or appendFields field) of it and
+  keeps the scope in `format_scopes`; a format no append reaches is still
+  checked on its own class. The emitter starts from those, so they are
+  generated before the top levels, which copy what formats use at their
+  `format` statements. Only a class appended solely from a box is compiled
+  later (`ensure_format`, from nr_append_Object), and may not use top-level
+  values. Gone: `appended`, `recording`, `check_formats`' loop,
+  `formats_made`, `DIRECT_APPEND` and `custom_formats`: an Int, String and
+  the like are written by their prelude formats too, which C inlines
+  (no `nr_f_` symbol is left in a built Headers); no measurable change.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

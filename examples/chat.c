@@ -2835,6 +2835,7 @@ NR_FN void nr_m_ConnectionState_m3_flush(nr_R_ConnectionState_m3 *self);
 NR_FN void nr_m_ConnectionState_m3_close(nr_R_ConnectionState_m3 *self);
 NR_FN NrBox *nr_in_Object_of__Attach_m3__Close_m3__Done_m2__Int__Nil__String(NrBox *b, const char *fmt);
 NR_FN void nr_m_ConnectionState_m3_serve(nr_R_ConnectionState_m3 *self);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
 static void nr_module0(void);
 static void nr_module1(void);
 NR_FN NrBox *nr_in_Object_of__Int__Nil(NrBox *b, const char *fmt);
@@ -2865,9 +2866,11 @@ NR_FN void nr_block27(int64_t *self, int64_t v_room);
 static void nr_run33(void *env);
 static void nr_drop34(void *env);
 static void nr_main(void);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 NR_FN void nr_f_Attach_m3(NrString * *self, const nr_R_Attach_m3 *pv_r);
 NR_FN void nr_f_Close_m3(NrString * *self, const nr_R_Close_m3 *pv_r);
 NR_FN void nr_f_Done_m2(NrString * *self, const nr_R_Done_m2 *pv_r);
+NR_FN void nr_f_Address(NrString * *self, int64_t v_a);
 NR_FN void nr_f_Listen_m3(NrString * *self, const nr_R_Listen_m3 *pv_r);
 NR_FN void nr_f_Leave(NrString * *self, const nr_R_Leave *pv_r);
 static void nr_append_Object(NrString **s, NrBox *b);
@@ -3756,7 +3759,7 @@ NR_FN void nr_m_ConnectionState_m3_serve(nr_R_ConnectionState_m3 *self) {
                     NrString * t15 = v_text;
                     { NrString * *t16 = &(self)->f_outgoing;
                         NrString_retain(t15);
-                        nr_str_append_str(t16, t15);
+                        nr_f_String(t16, t15);
                         NrString_release(t15);
                     }
                     /* line 210 */
@@ -3853,6 +3856,14 @@ NR_FN void nr_m_ConnectionState_m3_serve(nr_R_ConnectionState_m3 *self) {
     nr_Object_release(v_message);
     NrString_release(v_text);
     NrString_release(v_buffer);
+}
+
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
 }
 
 static void nr_module0(void) {
@@ -4307,7 +4318,7 @@ NR_FN void nr_block28(int64_t *self, int64_t v_room) {
             nr_str_append(&v_hello, "welcome to the room, ", 21);
             NrString * t10 = v_name;
             NrString_retain(t10);
-            nr_str_append_str(&v_hello, t10);
+            nr_f_String(&v_hello, t10);
             NrString_release(t10);
             nr_str_append(&v_hello, "\n", 1);
             /* line 53 */
@@ -4335,12 +4346,12 @@ NR_FN void nr_block28(int64_t *self, int64_t v_room) {
                         /* line 60 */
                         NrString * t18 = v_name;
                         NrString_retain(t18);
-                        nr_str_append_str(&v_said, t18);
+                        nr_f_String(&v_said, t18);
                         NrString_release(t18);
                         nr_str_append(&v_said, ": ", 2);
                         NrString * t19 = v_text;
                         NrString_retain(t19);
-                        nr_str_append_str(&v_said, t19);
+                        nr_f_String(&v_said, t19);
                         NrString_release(t19);
                         nr_str_append(&v_said, "\n", 1);
                         /* line 61 */
@@ -4370,7 +4381,7 @@ NR_FN void nr_block28(int64_t *self, int64_t v_room) {
             /* line 70 */
             NrString * t24 = v_name;
             NrString_retain(t24);
-            nr_str_append_str(&v_bye, t24);
+            nr_f_String(&v_bye, t24);
             NrString_release(t24);
             nr_str_append(&v_bye, " left\n", 6);
             /* line 71 */
@@ -4488,6 +4499,12 @@ static void nr_main(void) {
     nr_finish();
 }
 
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
 NR_FN void nr_f_Attach_m3(NrString * *self, const nr_R_Attach_m3 *pv_r) {
     /* line 30 */
     nr_R_Attach_m3 t1 = (*pv_r);
@@ -4509,8 +4526,14 @@ NR_FN void nr_f_Done_m2(NrString * *self, const nr_R_Done_m2 *pv_r) {
     nr_R_Done_m2 t1 = (*pv_r);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "job: ", 5);
-    nr_str_append_int(self, t1.f_job);
+    nr_f_Int(self, t1.f_job);
     nr_str_append(self, "}", 1);
+}
+
+NR_FN void nr_f_Address(NrString * *self, int64_t v_a) {
+    /* line 44 */
+    int64_t t1 = v_a;
+    nr_m_String_appendAddress(self, t1);
 }
 
 NR_FN void nr_f_Listen_m3(NrString * *self, const nr_R_Listen_m3 *pv_r) {
@@ -4518,9 +4541,9 @@ NR_FN void nr_f_Listen_m3(NrString * *self, const nr_R_Listen_m3 *pv_r) {
     nr_R_Listen_m3 t1 = (*pv_r);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "port: ", 6);
-    nr_str_append_int(self, t1.f_port);
+    nr_f_Int(self, t1.f_port);
     nr_str_append(self, ", listener: ", 12);
-    nr_str_append_address(self, t1.f_listener);
+    nr_f_Address(self, t1.f_listener);
     nr_str_append(self, "}", 1);
 }
 
@@ -4529,7 +4552,7 @@ NR_FN void nr_f_Leave(NrString * *self, const nr_R_Leave *pv_r) {
     nr_R_Leave t1 = (*pv_r);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "connection: ", 12);
-    nr_str_append_address(self, t1.f_connection);
+    nr_f_Address(self, t1.f_connection);
     nr_str_append(self, "}", 1);
 }
 
@@ -4537,10 +4560,10 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Int: {
-        nr_str_append_int(s, (*(int64_t *)NR_PAYLOAD(b)));
+        nr_f_Int(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Attach_m3: {
         nr_f_Attach_m3(s, &(*(nr_R_Attach_m3 *)NR_PAYLOAD(b)));
@@ -4555,7 +4578,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
         nr_f_Listen_m3(s, &(*(nr_R_Listen_m3 *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Address: {
-        nr_str_append_address(s, (*(int64_t *)NR_PAYLOAD(b)));
+        nr_f_Address(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Leave: {
         nr_f_Leave(s, &(*(nr_R_Leave *)NR_PAYLOAD(b)));

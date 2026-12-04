@@ -2713,6 +2713,9 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Int_nextRandom(int64_t *self);
 NR_FN void nr_m_Ball_bounce(nr_R_Ball *self);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
+NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_main(void);
@@ -3366,6 +3369,37 @@ NR_FN void nr_m_Ball_bounce(nr_R_Ball *self) {
     }
 }
 
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
+NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b) {
+    /* line 39 */
+    if (v_b) {
+        /* line 39 */
+        NrString * t1 = NR_LIT("true", 4);
+        NrString_retain(t1);
+        nr_m_String_appendString(self, t1);
+        NrString_release(t1);
+    } else {
+        /* line 39 */
+        NrString * t2 = NR_LIT("false", 5);
+        NrString_retain(t2);
+        nr_m_String_appendString(self, t2);
+        NrString_release(t2);
+    }
+}
+
 static void nr_module0(void) {
 }
 
@@ -3511,10 +3545,10 @@ static void nr_main(void) {
     /* line 86 */
     nr_str_append(&v_line, "Bounce: ", 8);
     int64_t t31 = v_iterations;
-    nr_str_append_int(&v_line, t31);
+    nr_f_Int(&v_line, t31);
     nr_str_append(&v_line, " runs, all bounced 1331 times: ", 31);
     uint8_t t32 = v_allCorrect;
-    nr_str_append_bool(&v_line, t32);
+    nr_f_Bool(&v_line, t32);
     /* line 87 */
     NrBox *t33 = nr_box_String(v_line);
     nr_send(v_console, t33);
@@ -3528,7 +3562,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     }
 }

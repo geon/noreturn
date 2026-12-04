@@ -2839,6 +2839,9 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_String_readFile(NrString * *self, NrString * v_path);
 NR_FN void nr_m_Bool_writeFile(uint8_t *self, NrString * v_path, NrString * v_text);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
+NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
@@ -3483,6 +3486,37 @@ NR_FN void nr_m_Bool_writeFile(uint8_t *self, NrString * v_path, NrString * v_te
     NrString_release(v_text);
 }
 
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
+}
+
+NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b) {
+    /* line 39 */
+    if (v_b) {
+        /* line 39 */
+        NrString * t1 = NR_LIT("true", 4);
+        NrString_retain(t1);
+        nr_m_String_appendString(self, t1);
+        NrString_release(t1);
+    } else {
+        /* line 39 */
+        NrString * t2 = NR_LIT("false", 5);
+        NrString_retain(t2);
+        nr_m_String_appendString(self, t2);
+        NrString_release(t2);
+    }
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
 NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
     int64_t v_index = 0; (void)v_index;
     uint8_t v_more = 0; (void)v_more;
@@ -3521,7 +3555,7 @@ NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
         /* line 54 */
         NrString * t6 = nr_A_Strings_at(v_items, v_index);
         NrString_retain(t6);
-        nr_str_append_str(self, t6);
+        nr_f_String(self, t6);
         NrString_release(t6);
         /* line 55 */
         v_index += 1LL;
@@ -3859,7 +3893,7 @@ static void nr_main(void) {
     /* line 14 */
     nr_str_append(&v_line, "written: ", 9);
     uint8_t t3 = v_written;
-    nr_str_append_bool(&v_line, t3);
+    nr_f_Bool(&v_line, t3);
     /* line 15 */
     NrBox *t4 = nr_box_String(v_line);
     nr_send(v_console, t4);
@@ -3886,7 +3920,7 @@ static void nr_main(void) {
     /* line 22 */
     nr_str_append(&v_line, "read ", 5);
     int64_t t8 = NrString_len(v_contents);
-    nr_str_append_int(&v_line, t8);
+    nr_f_Int(&v_line, t8);
     nr_str_append(&v_line, " bytes: ", 8);
     nr_A_Strings * t9 = v_parts;
     nr_A_Strings_retain(t9);
@@ -3913,7 +3947,7 @@ static void nr_main(void) {
     nr_str_append(&v_line, "after replacing: ", 17);
     NrString * t14 = v_again;
     NrString_retain(t14);
-    nr_str_append_str(&v_line, t14);
+    nr_f_String(&v_line, t14);
     NrString_release(t14);
     /* line 31 */
     NrBox *t15 = nr_box_String(v_line);
@@ -3934,7 +3968,7 @@ static void nr_main(void) {
     nr_str_append(&v_line, "missing file: ", 14);
     NrString * t17 = v_missing;
     NrString_retain(t17);
-    nr_str_append_str(&v_line, t17);
+    nr_f_String(&v_line, t17);
     NrString_release(t17);
     /* line 39 */
     NrBox *t18 = nr_box_String(v_line);
@@ -3951,7 +3985,7 @@ static void nr_main(void) {
     /* line 44 */
     nr_str_append(&v_line, "write into a missing directory: ", 32);
     uint8_t t21 = v_failed;
-    nr_str_append_bool(&v_line, t21);
+    nr_f_Bool(&v_line, t21);
     /* line 45 */
     NrBox *t22 = nr_box_String(v_line);
     nr_send(v_console, t22);
@@ -4008,11 +4042,11 @@ static void nr_main(void) {
     /* line 59 */
     nr_str_append(&v_line, "files actor: written ", 21);
     uint8_t t37 = v_written;
-    nr_str_append_bool(&v_line, t37);
+    nr_f_Bool(&v_line, t37);
     nr_str_append(&v_line, ", read ", 7);
     NrString * t38 = v_contents;
     NrString_retain(t38);
-    nr_str_append_str(&v_line, t38);
+    nr_f_String(&v_line, t38);
     NrString_release(t38);
     /* line 60 */
     NrBox *t39 = nr_box_String(v_line);
@@ -4065,7 +4099,7 @@ NR_FN void nr_f_Done_m2(NrString * *self, const nr_R_Done_m2 *pv_r) {
     nr_R_Done_m2 t1 = (*pv_r);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "job: ", 5);
-    nr_str_append_int(self, t1.f_job);
+    nr_f_Int(self, t1.f_job);
     nr_str_append(self, "}", 1);
 }
 
@@ -4075,7 +4109,7 @@ NR_FN void nr_f_ReadFile_m3(NrString * *self, const nr_R_ReadFile_m3 *pv_r) {
     nr_R_ReadFile_m3_retain(t1);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "path: ", 6);
-    nr_str_append_str(self, t1.f_path);
+    nr_f_String(self, t1.f_path);
     nr_str_append(self, "}", 1);
     nr_R_ReadFile_m3_release(t1);
 }
@@ -4086,9 +4120,9 @@ NR_FN void nr_f_WriteFile_m3(NrString * *self, const nr_R_WriteFile_m3 *pv_r) {
     nr_R_WriteFile_m3_retain(t1);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "path: ", 6);
-    nr_str_append_str(self, t1.f_path);
+    nr_f_String(self, t1.f_path);
     nr_str_append(self, ", text: ", 8);
-    nr_str_append_str(self, t1.f_text);
+    nr_f_String(self, t1.f_text);
     nr_str_append(self, "}", 1);
     nr_R_WriteFile_m3_release(t1);
 }
@@ -4097,7 +4131,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_Int: {
-        nr_str_append_int(s, (*(int64_t *)NR_PAYLOAD(b)));
+        nr_f_Int(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Done_m2: {
         nr_f_Done_m2(s, &(*(nr_R_Done_m2 *)NR_PAYLOAD(b)));
@@ -4109,10 +4143,10 @@ static void nr_append_Object(NrString **s, NrBox *b) {
         nr_f_WriteFile_m3(s, &(*(nr_R_WriteFile_m3 *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Bool: {
-        nr_str_append_bool(s, (*(uint8_t *)NR_PAYLOAD(b)));
+        nr_f_Bool(s, (*(uint8_t *)NR_PAYLOAD(b)));
         break; }
     }
 }

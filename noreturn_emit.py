@@ -35,9 +35,6 @@ from noreturnc import BUILTINS, OPS, CompileError, c_string, let_targets
 from noreturn_types import block_key, is_block, use_key
 from noreturn_types import C_NAME_RE, Scope, c_names
 
-# The classes the runtime writes itself while they keep the prelude's format.
-DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
-                 "String": "nr_str_append_str", "Address": "nr_str_append_address"}
 # The messages that take a block, and what the block's receiver is.
 
 # The C type of each built-in class the back end knows.
@@ -101,14 +98,13 @@ class Emitter:
         self.globals = []    # C declarations of exported values and methods' captures
         self.exports = {}    # module index -> its top-level locals, as nr_x<index>_<name>
         self.captures = {}   # a method version's C function -> [(name, class)] it copies at its define
-        # Classes whose format the program replaced: append would have to run it.
-        prelude = {id(m.args[0]) for s in comp.modules[0].stmts for m in s.msgs if m.name == "format"}
-        self.custom_formats = {c for c, block in self.classes.formats if id(block) not in prelude}
         # (id of the method's block, class, use_keys of what it is given) -> C function
         self.method_names = {}
         self.block_frames = {}  # a block's key -> the Frame of its C function
-        self.formats = {}  # class -> (format block, its scope for the class, C function)
-        self.formats_made = False  # after this, a format is generated as soon as it is needed
+        # class -> (format block, its scope for the class, C function): those the
+        # checker checked, and those a box's append needs.
+        self.formats = {cls: (block, scope, f"nr_f_{cls}")
+                        for cls, (block, scope) in self.checker.format_scopes.items()}
         self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
         self.appends = {}  # class -> C lines writing a box of it, for nr_append_Object
         self.equals = set()  # classes whose nr_eq_<class> is generated
@@ -244,25 +240,7 @@ class Emitter:
 
     # -- the program
 
-    def check_formats(self):
-        """Check the format of every class code appends, once per class, until
-        the formats themselves append nothing new."""
-        checker = self.checker
-        done = set()
-        while checker.appended.keys() - done:
-            cls = min(checker.appended.keys() - done)
-            done.add(cls)
-            if self.classes.is_address(cls):
-                continue
-            if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls == "Nil" or self.dyn(cls):
-                continue
-            block = checker.format_for(cls)
-            if block is None:
-                raise not_yet(checker.appended[cls], f"append of {self.display(cls)}")
-            self.formats[cls] = (block, checker.check_format(block, cls), f"nr_f_{cls}")
-
     def generate(self, runtime):
-        self.check_formats()
         self.gather_classes()
         # Methods and formats first: the top levels copy what they capture at
         # their define and format statements.
@@ -274,7 +252,6 @@ class Emitter:
         for cls, (block, scope, fn) in list(self.formats.items()):
             params, stmts = block.val
             Frame(self, fn, scope, params[0], params[1:], stmts, cls="String").generate()
-        self.formats_made = True
         last = len(self.comp.modules) - 1
         for k, module in enumerate(self.comp.modules):
             fn = "nr_main" if k == last else f"nr_module{k}"
@@ -300,21 +277,24 @@ class Emitter:
         out.append(f"int main(void) {{ nr_start(); {calls} nr_main(); return 0; }}")
         return "\n".join(out) + "\n"
 
-    # -- made when needed: formats, and method versions an Object dispatch calls
+    # -- made when needed: formats only boxes need, and blocks
 
     def ensure_format(self, cls, line):
-        """The format append runs for cls, checked and compiled if it isn't yet."""
+        """The format append runs for cls. One the checker didn't reach is for a
+        class only ever appended from a box: checked and compiled now, after
+        the top levels, so it can't use their values."""
         cls = self.plain(cls)
-        if (cls in DIRECT_APPEND and cls not in self.custom_formats) or cls in self.formats:
+        if cls in self.formats:
             return
-        block = self.checker.format_for(cls)
-        if block is None:
-            raise not_yet(line, f"append of {self.display(cls)}")
+        self.checker.need_format(cls, line)
+        block, scope = self.checker.format_scopes[cls]
         fn = f"nr_f_{cls}"
-        self.formats[cls] = (block, self.checker.check_format(block, cls), fn)
-        if self.formats_made:
-            params, stmts = block.val
-            Frame(self, fn, self.formats[cls][1], params[0], params[1:], stmts, cls="String").generate()
+        self.formats[cls] = (block, scope, fn)
+        params, stmts = block.val
+        frame = Frame(self, fn, scope, params[0], params[1:], stmts, cls="String")
+        frame.generate()
+        if frame.captures:
+            raise not_yet(line, f"a format that uses top-level values, for {self.display(cls)} in a box")
 
     def block_frame(self, t, line):
         """The Frame of a block's C function, generated the first time it is
@@ -938,9 +918,6 @@ class Frame:
         t = self.em.plain(t)
         if t == "String literal":
             self.append_literal(p, c.val, depth)
-            return
-        if t in DIRECT_APPEND and t not in self.em.custom_formats:
-            self.emit(f"{DIRECT_APPEND[t]}({p}, {c});", depth)
             return
         if t == "Nil":
             self.append_literal(p, "nil", depth)

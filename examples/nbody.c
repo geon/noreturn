@@ -2715,6 +2715,9 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Body_init(nr_R_Body *self, double v_x, double v_y, double v_z, double v_vx, double v_vy, double v_vz, double v_mass);
 NR_FN void nr_m_Bodies_advance(nr_A_Bodies * *self, double v_dt);
 NR_FN void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
+NR_FN void nr_f_Float(NrString * *self, double v_x);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_main(void);
@@ -3603,6 +3606,26 @@ NR_FN void nr_m_Floats_energy(nr_A_Floats * *self, nr_A_Bodies * v_bodies) {
         } }
 }
 
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
+NR_FN void nr_f_Float(NrString * *self, double v_x) {
+    /* line 36 */
+    double t1 = v_x;
+    nr_m_String_appendFloat(self, t1);
+}
+
 static void nr_module0(void) {
 }
 
@@ -3766,10 +3789,10 @@ static void nr_main(void) {
     /* line 180 */
     nr_str_append(&v_line, "NBody: ", 7);
     int64_t t32 = v_steps;
-    nr_str_append_int(&v_line, t32);
+    nr_f_Int(&v_line, t32);
     nr_str_append(&v_line, " steps, energy ", 15);
     double t33 = nr_A_Floats_at(v_e, 0LL);
-    nr_str_append_float(&v_line, t33);
+    nr_f_Float(&v_line, t33);
     /* line 181 */
     NrBox *t34 = nr_box_String(v_line);
     nr_send(v_console, t34);
@@ -3784,7 +3807,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     }
 }

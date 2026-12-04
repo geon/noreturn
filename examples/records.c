@@ -2721,12 +2721,15 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Point_translate(nr_R_Point *self, int64_t v_dx, int64_t v_dy);
 NR_FN void nr_m_Point3_translate(nr_R_Point3 *self, int64_t v_dx, int64_t v_dy);
-NR_FN void nr_f_Line(NrString * *self, const nr_R_Line *pv_r);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
 NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_r);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 NR_FN void nr_f_Point3(NrString * *self, const nr_R_Point3 *pv_r);
 NR_FN void nr_f_Points(NrString * *self, nr_A_Points * v_items);
-NR_FN void nr_f_Tally(NrString * *self, const nr_R_Tally *pv_r);
+NR_FN void nr_f_Line(NrString * *self, const nr_R_Line *pv_r);
+NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b);
 NR_FN void nr_f_Things(NrString * *self, nr_A_Things * v_items);
+NR_FN void nr_f_Tally(NrString * *self, const nr_R_Tally *pv_r);
 static void nr_module0(void);
 static void nr_module1(void);
 NR_FN int nr_eq_Point(const nr_R_Point *a, const nr_R_Point *b);
@@ -3278,19 +3281,12 @@ NR_FN void nr_m_Point3_translate(nr_R_Point3 *self, int64_t v_dx, int64_t v_dy) 
     }
 }
 
-NR_FN void nr_f_Line(NrString * *self, const nr_R_Line *pv_r) {
-    /* line 30 */
-    nr_R_Line t1 = (*pv_r);
-    nr_R_Line_retain(t1);
-    nr_str_append(self, "{", 1);
-    nr_str_append(self, "start: ", 7);
-    nr_f_Point(self, &t1.f_start);
-    nr_str_append(self, ", end: ", 7);
-    nr_f_Point(self, &t1.f_end);
-    nr_str_append(self, ", label: ", 9);
-    nr_str_append_str(self, t1.f_label);
-    nr_str_append(self, "}", 1);
-    nr_R_Line_release(t1);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
 }
 
 NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_r) {
@@ -3298,10 +3294,16 @@ NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_r) {
     nr_R_Point t1 = (*pv_r);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "x: ", 3);
-    nr_str_append_int(self, t1.f_x);
+    nr_f_Int(self, t1.f_x);
     nr_str_append(self, ", y: ", 5);
-    nr_str_append_int(self, t1.f_y);
+    nr_f_Int(self, t1.f_y);
     nr_str_append(self, "}", 1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
 }
 
 NR_FN void nr_f_Point3(NrString * *self, const nr_R_Point3 *pv_r) {
@@ -3309,11 +3311,11 @@ NR_FN void nr_f_Point3(NrString * *self, const nr_R_Point3 *pv_r) {
     nr_R_Point3 t1 = (*pv_r);
     nr_str_append(self, "{", 1);
     nr_str_append(self, "x: ", 3);
-    nr_str_append_int(self, t1.f_x);
+    nr_f_Int(self, t1.f_x);
     nr_str_append(self, ", y: ", 5);
-    nr_str_append_int(self, t1.f_y);
+    nr_f_Int(self, t1.f_y);
     nr_str_append(self, ", z: ", 5);
-    nr_str_append_int(self, t1.f_z);
+    nr_f_Int(self, t1.f_z);
     nr_str_append(self, "}", 1);
 }
 
@@ -3365,15 +3367,36 @@ NR_FN void nr_f_Points(NrString * *self, nr_A_Points * v_items) {
     NrString_release(t7);
 }
 
-NR_FN void nr_f_Tally(NrString * *self, const nr_R_Tally *pv_r) {
+NR_FN void nr_f_Line(NrString * *self, const nr_R_Line *pv_r) {
     /* line 30 */
-    nr_R_Tally t1 = (*pv_r);
+    nr_R_Line t1 = (*pv_r);
+    nr_R_Line_retain(t1);
     nr_str_append(self, "{", 1);
-    nr_str_append(self, "count: ", 7);
-    nr_str_append_int(self, t1.f_count);
-    nr_str_append(self, ", sum: ", 7);
-    nr_str_append_int(self, t1.f_sum);
+    nr_str_append(self, "start: ", 7);
+    nr_f_Point(self, &t1.f_start);
+    nr_str_append(self, ", end: ", 7);
+    nr_f_Point(self, &t1.f_end);
+    nr_str_append(self, ", label: ", 9);
+    nr_f_String(self, t1.f_label);
     nr_str_append(self, "}", 1);
+    nr_R_Line_release(t1);
+}
+
+NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b) {
+    /* line 39 */
+    if (v_b) {
+        /* line 39 */
+        NrString * t1 = NR_LIT("true", 4);
+        NrString_retain(t1);
+        nr_m_String_appendString(self, t1);
+        NrString_release(t1);
+    } else {
+        /* line 39 */
+        NrString * t2 = NR_LIT("false", 5);
+        NrString_retain(t2);
+        nr_m_String_appendString(self, t2);
+        NrString_release(t2);
+    }
 }
 
 NR_FN void nr_f_Things(NrString * *self, nr_A_Things * v_items) {
@@ -3424,6 +3447,17 @@ NR_FN void nr_f_Things(NrString * *self, nr_A_Things * v_items) {
     NrString_retain(t7);
     nr_m_String_appendString(self, t7);
     NrString_release(t7);
+}
+
+NR_FN void nr_f_Tally(NrString * *self, const nr_R_Tally *pv_r) {
+    /* line 30 */
+    nr_R_Tally t1 = (*pv_r);
+    nr_str_append(self, "{", 1);
+    nr_str_append(self, "count: ", 7);
+    nr_f_Int(self, t1.f_count);
+    nr_str_append(self, ", sum: ", 7);
+    nr_f_Int(self, t1.f_sum);
+    nr_str_append(self, "}", 1);
 }
 
 static void nr_module0(void) {
@@ -3623,7 +3657,7 @@ static void nr_main(void) {
     nr_R_Line_release(t21);
     nr_str_append(&v_line, ", end.x ", 8);
     int64_t t22 = v_l.f_end.f_x;
-    nr_str_append_int(&v_line, t22);
+    nr_f_Int(&v_line, t22);
     /* line 65 */
     NrBox *t23 = nr_box_String(v_line);
     nr_send(v_console, t23);
@@ -3655,7 +3689,7 @@ static void nr_main(void) {
     /* line 76 */
     nr_str_append(&v_line, "a == q: ", 8);
     uint8_t t28 = v_same;
-    nr_str_append_bool(&v_line, t28);
+    nr_f_Bool(&v_line, t28);
     /* line 77 */
     NrBox *t29 = nr_box_String(v_line);
     nr_send(v_console, t29);
@@ -3716,7 +3750,7 @@ static void nr_main(void) {
     nr_A_Things_release(t43);
     nr_str_append(&v_line, ", things.0 is Point: ", 21);
     uint8_t t44 = v_isPoint;
-    nr_str_append_bool(&v_line, t44);
+    nr_f_Bool(&v_line, t44);
     /* line 96 */
     NrBox *t45 = nr_box_String(v_line);
     nr_send(v_console, t45);
@@ -3748,13 +3782,13 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Point: {
         nr_f_Point(s, &(*(nr_R_Point *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Int: {
-        nr_str_append_int(s, (*(int64_t *)NR_PAYLOAD(b)));
+        nr_f_Int(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     }
 }

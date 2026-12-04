@@ -2713,6 +2713,8 @@ NR_FN void nr_m_Bool_isSpace(uint8_t *self, int64_t v_byte);
 NR_FN void nr_m_String_trim(NrString * *self);
 NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 static void nr_module0(void);
 static void nr_module1(void);
 NR_FN void nr_block3(int64_t *self);
@@ -2728,6 +2730,7 @@ NR_FN void nr_block15(int64_t *self, int64_t v_console);
 static void nr_run17(void *env);
 static void nr_drop18(void *env);
 static void nr_main(void);
+NR_FN void nr_f_Address(NrString * *self, int64_t v_a);
 static void nr_append_Object(NrString **s, NrBox *b);
 NR_FN NrBox *nr_box_Int(int64_t v);
 NR_FN int64_t nr_unbox_Int(NrBox *b, const char *fmt);
@@ -3246,6 +3249,20 @@ NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
     NrString_release(v_text);
 }
 
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
 static void nr_module0(void) {
 }
 
@@ -3373,7 +3390,7 @@ NR_FN void nr_block11(int64_t *self, int64_t v_console) {
         /* line 43 */
         nr_str_append(&v_line, "spin ", 5);
         int64_t t4 = (*self);
-        nr_str_append_int(&v_line, t4);
+        nr_f_Int(&v_line, t4);
         /* line 44 */
         NrBox *t5 = nr_box_String(v_line);
         nr_send(v_console, t5);
@@ -3509,17 +3526,23 @@ static void nr_main(void) {
     NrString_release(v_line);
 }
 
+NR_FN void nr_f_Address(NrString * *self, int64_t v_a) {
+    /* line 44 */
+    int64_t t1 = v_a;
+    nr_m_String_appendAddress(self, t1);
+}
+
 static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_Int: {
-        nr_str_append_int(s, (*(int64_t *)NR_PAYLOAD(b)));
+        nr_f_Int(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_Address: {
-        nr_str_append_address(s, (*(int64_t *)NR_PAYLOAD(b)));
+        nr_f_Address(s, (*(int64_t *)NR_PAYLOAD(b)));
         break; }
     }
 }

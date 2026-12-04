@@ -2719,9 +2719,11 @@ NR_FN void nr_m_String_trim(NrString * *self);
 NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_m_Point_m2_translate(nr_R_Point_m2 *self, int64_t v_dx, int64_t v_dy);
-NR_FN void nr_f_Board(NrString * *self, const nr_R_Board *pv_r);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
 NR_FN void nr_f_Point_m2(NrString * *self, const nr_R_Point_m2 *pv_p);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 NR_FN void nr_f_Points_m2(NrString * *self, nr_A_Points_m2 * v_items);
+NR_FN void nr_f_Board(NrString * *self, const nr_R_Board *pv_r);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_module2(void);
@@ -3259,24 +3261,29 @@ NR_FN void nr_m_Point_m2_translate(nr_R_Point_m2 *self, int64_t v_dx, int64_t v_
     }
 }
 
-NR_FN void nr_f_Board(NrString * *self, const nr_R_Board *pv_r) {
-    /* line 30 */
-    nr_R_Board t1 = (*pv_r);
-    nr_str_append(self, "{", 1);
-    nr_str_append(self, "cells: ", 7);
-    nr_str_append_int(self, t1.f_cells);
-    nr_str_append(self, "}", 1);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
 }
 
 NR_FN void nr_f_Point_m2(NrString * *self, const nr_R_Point_m2 *pv_p) {
     /* line 14 */
     nr_str_append(self, "(", 1);
     int64_t t1 = (*pv_p).f_x;
-    nr_str_append_int(self, t1);
+    nr_f_Int(self, t1);
     nr_str_append(self, ", ", 2);
     int64_t t2 = (*pv_p).f_y;
-    nr_str_append_int(self, t2);
+    nr_f_Int(self, t2);
     nr_str_append(self, ")", 1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
 }
 
 NR_FN void nr_f_Points_m2(NrString * *self, nr_A_Points_m2 * v_items) {
@@ -3325,6 +3332,15 @@ NR_FN void nr_f_Points_m2(NrString * *self, nr_A_Points_m2 * v_items) {
     NrString_retain(t7);
     nr_m_String_appendString(self, t7);
     NrString_release(t7);
+}
+
+NR_FN void nr_f_Board(NrString * *self, const nr_R_Board *pv_r) {
+    /* line 30 */
+    nr_R_Board t1 = (*pv_r);
+    nr_str_append(self, "{", 1);
+    nr_str_append(self, "cells: ", 7);
+    nr_f_Int(self, t1.f_cells);
+    nr_str_append(self, "}", 1);
 }
 
 static void nr_module0(void) {
@@ -3385,7 +3401,7 @@ NR_FN void nr_block3(int64_t *self, int64_t v_console) {
         nr_f_Point_m2(&v_line, &t6);
         nr_str_append(&v_line, ", total ", 8);
         int64_t t7 = (*self);
-        nr_str_append_int(&v_line, t7);
+        nr_f_Int(&v_line, t7);
         /* line 14 */
         NrBox *t8 = nr_box_String(v_line);
         nr_send(v_console, t8);
@@ -3508,7 +3524,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
         nr_f_Point_m2(s, &(*(nr_R_Point_m2 *)NR_PAYLOAD(b)));
         break; }
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     }
 }

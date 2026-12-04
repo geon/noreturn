@@ -2728,12 +2728,14 @@ NR_FN void nr_m_Ints_pushTwice(nr_A_Ints * *self, int64_t v_a, int64_t v_b);
 NR_FN void nr_m_Strings_pushTwice(nr_A_Strings * *self, NrString * v_a, NrString * v_b);
 NR_FN void nr_m_Entries_pushTwice(nr_A_Entries * *self, const nr_R_Entry *pv_a, const nr_R_Entry *pv_b);
 NR_FN void nr_m_Ints_fill(nr_A_Ints * *self, int64_t v_count, int64_t v_value);
-NR_FN void nr_f_Entries(NrString * *self, nr_A_Entries * v_items);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t);
 NR_FN void nr_f_Entry(NrString * *self, const nr_R_Entry *pv_pair);
-NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items);
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_pair);
 NR_FN void nr_f_Score(NrString * *self, const nr_R_Score *pv_pair);
+NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items);
 NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items);
+NR_FN void nr_f_Entries(NrString * *self, nr_A_Entries * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_main(void);
@@ -3343,54 +3345,12 @@ NR_FN void nr_m_Ints_fill(nr_A_Ints * *self, int64_t v_count, int64_t v_value) {
         } }
 }
 
-NR_FN void nr_f_Entries(NrString * *self, nr_A_Entries * v_items) {
-    int64_t v_index = 0; (void)v_index;
-    uint8_t v_more = 0; (void)v_more;
-    uint8_t v_later = 0; (void)v_later;
-    /* line 47 */
-    NrString * t1 = NR_LIT("[", 1);
+NR_FN void nr_f_String(NrString * *self, NrString * v_t) {
+    /* line 42 */
+    NrString * t1 = v_t;
     NrString_retain(t1);
     nr_m_String_appendString(self, t1);
     NrString_release(t1);
-    /* line 48 */
-    v_index = 0LL;
-    /* line 49 */
-    for (;;) {
-        /* line 50 */
-        v_more = 0;
-        int64_t t2 = v_index;
-        int64_t t3 = nr_A_Entries_len(v_items);
-        v_more = t2 < t3;
-        /* line 51 */
-        if (!(v_more)) {
-            /* line 51 */
-            break;
-        }
-        /* line 52 */
-        v_later = 0;
-        int64_t t4 = v_index;
-        v_later = t4 > 0LL;
-        /* line 53 */
-        if ((v_later)) {
-            /* line 53 */
-            NrString * t5 = NR_LIT(", ", 2);
-            NrString_retain(t5);
-            nr_m_String_appendString(self, t5);
-            NrString_release(t5);
-        }
-        /* line 54 */
-        nr_R_Entry t6 = nr_A_Entries_at(v_items, v_index);
-        nr_R_Entry_retain(t6);
-        nr_f_Entry(self, &t6);
-        nr_R_Entry_release(t6);
-        /* line 55 */
-        v_index += 1LL;
-    }
-    /* line 57 */
-    NrString * t7 = NR_LIT("]", 1);
-    NrString_retain(t7);
-    nr_m_String_appendString(self, t7);
-    NrString_release(t7);
 }
 
 NR_FN void nr_f_Entry(NrString * *self, const nr_R_Entry *pv_pair) {
@@ -3398,11 +3358,41 @@ NR_FN void nr_f_Entry(NrString * *self, const nr_R_Entry *pv_pair) {
     nr_str_append(self, "(", 1);
     NrString * t1 = (*pv_pair).f_first;
     NrString_retain(t1);
-    nr_str_append_str(self, t1);
+    nr_f_String(self, t1);
     NrString_release(t1);
     nr_str_append(self, ", ", 2);
     int64_t t2 = (*pv_pair).f_second;
-    nr_str_append_int(self, t2);
+    nr_f_Int(self, t2);
+    nr_str_append(self, ")", 1);
+}
+
+NR_FN void nr_f_Int(NrString * *self, int64_t v_n) {
+    /* line 34 */
+    int64_t t1 = v_n;
+    nr_m_String_appendDecimal(self, t1);
+}
+
+NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_pair) {
+    /* line 17 */
+    nr_str_append(self, "(", 1);
+    int64_t t1 = (*pv_pair).f_first;
+    nr_f_Int(self, t1);
+    nr_str_append(self, ", ", 2);
+    int64_t t2 = (*pv_pair).f_second;
+    nr_f_Int(self, t2);
+    nr_str_append(self, ")", 1);
+}
+
+NR_FN void nr_f_Score(NrString * *self, const nr_R_Score *pv_pair) {
+    /* line 17 */
+    nr_str_append(self, "(", 1);
+    NrString * t1 = (*pv_pair).f_first;
+    NrString_retain(t1);
+    nr_f_String(self, t1);
+    NrString_release(t1);
+    nr_str_append(self, ", ", 2);
+    int64_t t2 = (*pv_pair).f_second;
+    nr_f_Int(self, t2);
     nr_str_append(self, ")", 1);
 }
 
@@ -3443,7 +3433,7 @@ NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items) {
         }
         /* line 54 */
         int64_t t6 = nr_A_Ints_at(v_items, v_index);
-        nr_str_append_int(self, t6);
+        nr_f_Int(self, t6);
         /* line 55 */
         v_index += 1LL;
     }
@@ -3452,30 +3442,6 @@ NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items) {
     NrString_retain(t7);
     nr_m_String_appendString(self, t7);
     NrString_release(t7);
-}
-
-NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_pair) {
-    /* line 17 */
-    nr_str_append(self, "(", 1);
-    int64_t t1 = (*pv_pair).f_first;
-    nr_str_append_int(self, t1);
-    nr_str_append(self, ", ", 2);
-    int64_t t2 = (*pv_pair).f_second;
-    nr_str_append_int(self, t2);
-    nr_str_append(self, ")", 1);
-}
-
-NR_FN void nr_f_Score(NrString * *self, const nr_R_Score *pv_pair) {
-    /* line 17 */
-    nr_str_append(self, "(", 1);
-    NrString * t1 = (*pv_pair).f_first;
-    NrString_retain(t1);
-    nr_str_append_str(self, t1);
-    NrString_release(t1);
-    nr_str_append(self, ", ", 2);
-    int64_t t2 = (*pv_pair).f_second;
-    nr_str_append_int(self, t2);
-    nr_str_append(self, ")", 1);
 }
 
 NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
@@ -3516,8 +3482,58 @@ NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
         /* line 54 */
         NrString * t6 = nr_A_Strings_at(v_items, v_index);
         NrString_retain(t6);
-        nr_str_append_str(self, t6);
+        nr_f_String(self, t6);
         NrString_release(t6);
+        /* line 55 */
+        v_index += 1LL;
+    }
+    /* line 57 */
+    NrString * t7 = NR_LIT("]", 1);
+    NrString_retain(t7);
+    nr_m_String_appendString(self, t7);
+    NrString_release(t7);
+}
+
+NR_FN void nr_f_Entries(NrString * *self, nr_A_Entries * v_items) {
+    int64_t v_index = 0; (void)v_index;
+    uint8_t v_more = 0; (void)v_more;
+    uint8_t v_later = 0; (void)v_later;
+    /* line 47 */
+    NrString * t1 = NR_LIT("[", 1);
+    NrString_retain(t1);
+    nr_m_String_appendString(self, t1);
+    NrString_release(t1);
+    /* line 48 */
+    v_index = 0LL;
+    /* line 49 */
+    for (;;) {
+        /* line 50 */
+        v_more = 0;
+        int64_t t2 = v_index;
+        int64_t t3 = nr_A_Entries_len(v_items);
+        v_more = t2 < t3;
+        /* line 51 */
+        if (!(v_more)) {
+            /* line 51 */
+            break;
+        }
+        /* line 52 */
+        v_later = 0;
+        int64_t t4 = v_index;
+        v_later = t4 > 0LL;
+        /* line 53 */
+        if ((v_later)) {
+            /* line 53 */
+            NrString * t5 = NR_LIT(", ", 2);
+            NrString_retain(t5);
+            nr_m_String_appendString(self, t5);
+            NrString_release(t5);
+        }
+        /* line 54 */
+        nr_R_Entry t6 = nr_A_Entries_at(v_items, v_index);
+        nr_R_Entry_retain(t6);
+        nr_f_Entry(self, &t6);
+        nr_R_Entry_release(t6);
         /* line 55 */
         v_index += 1LL;
     }
@@ -3657,7 +3673,7 @@ static void nr_append_Object(NrString **s, NrBox *b) {
     switch (nr_class_of(b)) {
     case NR_CLS_Nil: nr_str_append(s, "nil", 3); break;
     case NR_CLS_String: {
-        nr_str_append_str(s, (*(NrString * *)NR_PAYLOAD(b)));
+        nr_f_String(s, (*(NrString * *)NR_PAYLOAD(b)));
         break; }
     }
 }

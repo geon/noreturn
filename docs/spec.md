@@ -149,14 +149,14 @@ Brackets make one of two things, told apart by parameters:
   receiver.
 
 A block passed directly to a message takes its parameter classes from that
-message: `numbers map [ n | n * 2 ]`. Declared classes must agree with it.
+message: `ns collect numbers [ n k | n := k * 2 ]`. Declared classes must agree with it.
 
 A method takes a block with a parameter declared `Block`, and runs it with
 `do`: `x do f a b` runs f on x, with a and b, everything after f in the
 statement. The block's parameter classes are those of x, a and b. A method
 is compiled once per block it is given, `do` is a direct C call, and the
 copies the block uses travel as extra C arguments. A block goes down only:
-to `do`, to a `Block` parameter, to `each`, `map` and the like, and into
+to `do`, to a `Block` parameter, to `collect`, `fold` and `find`, and into
 the blocks written inside the method it was given to. It is never stored in
 a variable, a field, an array or a box, and never sent, so it can't outlive
 the call it was given to. A block run with two sets of classes in one place

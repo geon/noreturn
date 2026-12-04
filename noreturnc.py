@@ -53,10 +53,8 @@ BUILTINS = {
     "+": 1, "-": 1, "*": 1, "/": 1, "%": 1,  # + - * /: Ints or Floats; %: Ints
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "!": 0, "&&": 1, "||": 1,
-    "push": 1, "pop": 0, "put": 2, "swap": 2, "filter": 1,  # pop: drop the last element
-    # Stepping through a source, an array or a Range:
-    "each": 1,     # source each [ element | ... ]: on a copy of each element
-    "map": 1,      # items map [ element | ... ]: change every element in place
+    "push": 1, "pop": 0, "put": 2, "swap": 2,  # pop: drop the last element
+    # Stepping through a source, an array or a Range (each, map and filter are prelude methods):
     "collect": 2,  # items collect source [ item element | ... ]: one new item per element
     "fold": 2,     # total fold source [ total element | ... ]: the receiver takes in each element
     "find": 2,     # found find source [ answer element | ... ]: the first element answering true

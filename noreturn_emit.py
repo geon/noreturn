@@ -6,10 +6,10 @@ their elements, and a method is one C function per class it was checked for,
 called directly. What it doesn't cover yet is a compile error ("not supported
 yet: ...").
 
-A block with parameters, passed to each, map, collect, fold, find or filter,
-is a C function: its receiver, its parameters, then the values it uses from
-where it is written, copied when the block is made. The message is a C loop
-calling it.
+A block with parameters is a C function: its receiver, its parameters, then
+the values it uses from where it is written, copied when the block is made.
+collect, fold and find are C loops calling it; a method given a block is a
+version of its own, and do calls it.
 
 `append x` calls the format of x's class, decided when compiling: the class's
 last `format`, or its nearest ancestor's. A format is compiled once per class
@@ -40,7 +40,7 @@ from noreturn_types import C_NAME_RE, Scope, c_names
 DIRECT_APPEND = {"Int": "nr_str_append_int", "Float": "nr_str_append_float", "Bool": "nr_str_append_bool",
                  "String": "nr_str_append_str", "Address": "nr_str_append_address"}
 # The messages that take a block, and what the block's receiver is.
-BLOCK_MESSAGES = ("each", "map", "collect", "fold", "find", "filter")
+BLOCK_MESSAGES = ("collect", "fold", "find")
 
 # The C type of each built-in class the back end knows.
 C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t", "Range": "NrRange",
@@ -682,8 +682,15 @@ class Frame:
                 args = self.args(m, depth)
                 p, t = self.path_ref(root, segs, s.line)
                 pe = self.temp()
-                self.emit(f"{{ {self.em.ctype(t, s.line)} *{pe} = {p};", depth)
-                self.send(pe, t, m, args, depth + 1)
+                byte = self.classes.holds_bytes(self.em.checker.path_type(root, segs[:-1], self.scope, s.line))
+                self.emit(f"{{ {'uint8_t' if byte else self.em.ctype(t, s.line)} *{pe} = {p};", depth)
+                if byte:  # changed as an Int, checked as it goes back
+                    e = self.temp()
+                    self.emit(f"int64_t {e} = *{pe};", depth + 1)
+                    self.send(f"&{e}", "Int", m, args, depth + 1)
+                    self.emit(f"*{pe} = nr_byte({e}, {c_string(m.name)});", depth + 1)
+                else:
+                    self.send(pe, t, m, args, depth + 1)
                 self.emit("}", depth)
 
     def copy_to(self, target, t, c, depth):
@@ -1003,16 +1010,13 @@ class Frame:
             self.emit(r, depth)
 
     def gen_block_loop(self, p, t, m, args, depth):
-        """A message with a block: a C loop over the source, calling the block's
+        """collect, fold and find: a C loop over the source, calling the block's
         function directly. The source is held for the loop, so the block, or the
         message, changing the variable it came from leaves the loop's copy alone."""
         name = m.name
         x = p[1:] if p.startswith("&") else f"(*{p})"
         fn, caps = args[-1][0][:2]
-        if name in ("collect", "fold", "find"):
-            src, st = args[0]
-        else:  # each, map, filter: the receiver is the source
-            src, st = x, t
+        src, st = args[0]
         elem = self.classes.source_element(st)
         if elem is None or elem == "Object":
             raise not_yet(m.line, f"{name} over {self.em.display(st)}")
@@ -1021,17 +1025,7 @@ class Frame:
             el = [] if element is None else [f"&{element}" if self.classes.is_record(elem) else element]
             return f"{fn}({', '.join([recv] + el + caps)});"
 
-        if name == "map":
-            arr, k = self.em.array(t), self.temp()
-            self.emit(f"{arr}_unique({p});", depth)
-            if self.classes.holds_bytes(t):  # each Byte as an Int, checked as it is stored back
-                e = self.temp()
-                self.emit(f"for (long {k} = 0; {k} < {arr}_len({x}); {k}++) {{ int64_t {e} = {x}->data[{k}]; "
-                          f"{call(f'&{e}')} {x}->data[{k}] = nr_byte({e}, \"map\"); }}", depth)
-                return
-            self.emit(f"for (long {k} = 0; {k} < {arr}_len({x}); {k}++) {call(f'&{x}->data[{k}]')}", depth)
-            return
-        h, n, k, el, kept = self.temp(), self.temp(), self.temp(), self.temp(), self.temp()
+        h, n, k, el = self.temp(), self.temp(), self.temp(), self.temp()
         ec = self.em.ctype(elem, m.line)
         if st == "Range":
             self.emit(f"{{ NrRange {h} = {src}; long {n} = nr_range_len({h}); int64_t {el} = {h}.from;", depth)
@@ -1042,26 +1036,18 @@ class Frame:
             loop = f"for (long {k} = 0; {k} < {arr}_len({h}); {k}++) {{"
         else:
             raise not_yet(m.line, f"{name} over {self.em.display(st)}")
-        if name == "filter":  # the elements kept, in a new array
-            self.emit(f"{self.em.ctype(t, m.line)} {kept} = NULL;", depth + 1)
         self.emit(loop, depth + 1)
         if st != "Range":
             self.emit(f"{ec} {el} = {h}->data[{k}];", depth + 2)
         managed = self.em.managed(elem)
         d = depth + 2
-        if name == "each":  # on a copy of each element
-            e = self.temp()
-            self.emit(f"{ec} {e} = {el};" + (f" {managed}_retain({e});" if managed else ""), d)
-            self.emit(call(f"&{e}"), d)
-            if managed:
-                self.emit(f"{managed}_release({e});", d)
-        elif name == "fold":
+        if name == "fold":
             self.emit(call(p, el), d)
         elif name == "find":
             ans = self.temp()
             self.emit(f"uint8_t {ans} = 0; {call(f'&{ans}', el)}", d)
             self.emit(f"if ({ans}) {{ {f'{managed}_assign({p}, {el});' if managed else f'{x} = {el};'} break; }}", d)
-        elif name == "collect":  # a fresh item per element, filled in by the block
+        else:  # collect: a fresh item per element, filled in by the block
             it, ic = self.classes.element(t), self.temp()
             item_managed = self.em.managed(it)
             self.emit(f"{self.em.ctype(it, m.line)} {ic} = {self.em.prototype(it, m.line)};", d)
@@ -1069,14 +1055,7 @@ class Frame:
             pushed = f"nr_byte({ic}, \"collect\")" if self.classes.holds_bytes(t) else ic
             self.emit(f"{self.em.array(t)}_push({p}, {pushed});"
                       + (f" {item_managed}_release({ic});" if item_managed else ""), d)
-        else:  # filter: the elements the block answers true for
-            ans = self.temp()
-            self.emit(f"uint8_t {ans} = 0; {call(f'&{ans}', el)}", d)
-            self.emit(f"if ({ans}) {self.em.array(t)}_push(&{kept}, {el});", d)
         self.emit("}", depth + 1)
-        if name == "filter":
-            arr = self.em.array(t)
-            self.emit(f"{arr}_assign({p}, {kept}); {arr}_release({kept});", depth + 1)
         if self.classes.is_array(st):
             self.emit(f"{self.em.array(st)}_release({h});", depth + 1)
         self.emit("}", depth)

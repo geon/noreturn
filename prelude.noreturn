@@ -57,6 +57,51 @@ Array format [ text items |
     text appendString "]"
 ]
 
+# ---- Stepping through arrays and Ranges with a block. ----
+
+# `items each [ element | ... ]`: the block on a copy of each element.
+Array define each [ items f Block |
+    for element items [ element do f ]
+]
+Range define each [ r f Block |
+    for i r [ i do f ]
+]
+
+# `items map [ element | ... ]`: the block changes every element in place.
+Array define map [ items f Block |
+    let index 0
+    loop [
+        let more Bool < index items.length
+        unless more [ stop ]
+        items.index do f
+        index + 1
+    ]
+]
+
+# `items filter [ keep element | ... ]`: keep the elements the block answers
+# true for, in order. The kept ones move to the front, then the rest is dropped.
+Array define filter [ items f Block |
+    let index 0
+    let kept 0
+    loop [
+        let more Bool < index items.length
+        unless more [ stop ]
+        let element items.index
+        let keep Bool
+        keep do f element
+        if keep [
+            items put kept element
+            kept + 1
+        ]
+        index + 1
+    ]
+    loop [
+        let extra Bool > items.length kept
+        unless extra [ stop ]
+        items pop
+    ]
+]
+
 # ---- Strings: text over Array of Byte. Positions count bytes. ----
 
 # `position indexOfFrom text needle start`: where needle first occurs in text,

@@ -478,7 +478,7 @@ class Checker:
             t = self.type_of(value, scope)
             if is_block(t):
                 raise CompileError(s.line, f"let {name}: a block is not kept; it goes to do, to a Block "
-                                           "parameter, or to each, map and the like")
+                                           "parameter, or to collect, fold and find")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, t):
                 raise CompileError(s.line, f"let {name}: it holds {name_of(old)}, cannot hold {name_of(t)}")
@@ -491,9 +491,6 @@ class Checker:
         else:
             _, root, segs = s.target
             t = self.path_type(root, segs, scope, s.line)
-            if segs[-1] != "length" and self.classes.holds_bytes(self.path_type(root, segs[:-1], scope, s.line)):
-                raise CompileError(s.line, f"{root}.{'.'.join(map(str, segs))}: a Byte is changed with put, "
-                                           f"as in: {root} put {segs[-1]} value")
         for m in s.msgs:
             self.check_msg(t, m, scope)
 
@@ -570,7 +567,10 @@ class Checker:
         if len(params) != len(param_types):
             def count(n):
                 return f"{n} parameter{'' if n == 1 else 's'}"
-            raise CompileError(line, f"{what}: the block needs {count(len(param_types))}, it has {len(params)}")
+            # Reported at the block: the message running it may be in a library.
+            given = " ".join(name_of(t) for t in param_types)
+            raise CompileError(arg.line, f"the block needs {count(len(param_types))}, it has {len(params)}: "
+                                         f"{what} runs it with {given}")
         # Where a message gives the block its classes, a declared class must say the same.
         for p, declared, given in zip(params, arg.param_classes or [], param_types):
             if declared and declared != name_of(given):
@@ -728,11 +728,11 @@ class Checker:
             return
         args = [self.type_of(a, scope) for a in m.args]
         # A block goes to a method's Block parameter, or to a message that runs it.
-        runs = {"do": 0, "run": 1, "each": 0, "map": 0, "filter": 0, "collect": 1, "fold": 1, "find": 1}
+        runs = {"do": 0, "run": 1, "collect": 1, "fold": 1, "find": 1}
         for k, at in enumerate(args):
             if is_block(at) and name in BUILTINS and runs.get(name) != k:
                 raise CompileError(line, f"{name}: a block goes only to do, to a Block parameter, "
-                                         "or to each, map and the like")
+                                         "or to collect, fold and find")
         if name != ":=":
             self.opaque(t, line, name)
         if name == ":=":
@@ -779,11 +779,6 @@ class Checker:
             self.expect_address(t, line, "run receiver")
             # The block is the actor's: what it receives is what the address takes.
             self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t))
-        elif name == "each":
-            elem = self.classes.source_element(t)
-            if elem is None:
-                raise CompileError(line, f"each: the receiver must be an array or a Range, got {name_of(t)}")
-            self.check_function(args[0], [elem], line, "each")
         elif name in ("from", "until", "by"):
             if not (self.classes.dynamic(t) or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
@@ -809,7 +804,7 @@ class Checker:
                 self.check_function(args[1], [item, elem], line, "collect")
             else:
                 self.check_function(args[1], [t, elem], line, "fold")
-        elif name in ("push", "pop", "put", "swap", "filter", "map"):
+        elif name in ("push", "pop", "put", "swap"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")
             elem = self.classes.element(t)
@@ -820,13 +815,9 @@ class Checker:
             elif name == "put":
                 self.expect("Int", args[0], line, "put index")
                 self.expect(elem, args[1], line, f"put into {t}")
-            elif name == "swap":
+            else:
                 self.expect("Int", args[0], line, "swap")
                 self.expect("Int", args[1], line, "swap")
-            elif name == "filter":
-                self.check_function(args[0], ["Bool", elem], line, "filter")
-            else:
-                self.check_function(args[0], [elem], line, "map")
         elif name == "append":
             self.expect("String", t, line, "append")
             if self.recording and isinstance(args[0], str):

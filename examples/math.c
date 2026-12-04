@@ -2705,6 +2705,8 @@ NR_FN void nr_m_Float_round(double *self);
 NR_FN void nr_m_Float_truncate(double *self);
 NR_FN void nr_m_Float_fromInt(double *self, int64_t v_n);
 NR_FN void nr_m_Int_fromFloat(int64_t *self, double v_x);
+NR_FN void nr_block2(int64_t *self);
+NR_FN void nr_m_Ints_map_1(nr_A_Ints * *self);
 NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_needle, int64_t v_start);
 NR_FN void nr_m_Int_indexOf(int64_t *self, NrString * v_text, NrString * v_needle);
 NR_FN void nr_m_Bool_isSpace(uint8_t *self, int64_t v_byte);
@@ -2722,7 +2724,6 @@ NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
 static void nr_module2(void);
-NR_FN void nr_block1(int64_t *self);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
 NR_FN NrBox *nr_box_String(NrString * v);
@@ -2809,6 +2810,38 @@ NR_FN void nr_m_Int_fromFloat(int64_t *self, double v_x) {
     }
 }
 
+NR_FN void nr_block2(int64_t *self) {
+    /* line 30 */
+    nr_m_Int_max(self, 0LL);
+    nr_m_Int_min(self, 100LL);
+}
+
+NR_FN void nr_m_Ints_map_1(nr_A_Ints * *self) {
+    int64_t v_index = 0; (void)v_index;
+    uint8_t v_more = 0; (void)v_more;
+    /* line 72 */
+    v_index = 0LL;
+    /* line 73 */
+    for (;;) {
+        /* line 74 */
+        v_more = 0;
+        int64_t t1 = v_index;
+        int64_t t2 = nr_A_Ints_len((*self));
+        v_more = t1 < t2;
+        /* line 75 */
+        if (!(v_more)) {
+            /* line 75 */
+            break;
+        }
+        /* line 76 */
+        { int64_t *t3 = nr_A_Ints_ref(self, v_index);
+            nr_block2(t3);
+        }
+        /* line 77 */
+        v_index += 1LL;
+    }
+}
+
 NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_needle, int64_t v_start) {
     int64_t v_at = 0; (void)v_at;
     int64_t v_room = 0; (void)v_room;
@@ -2817,73 +2850,73 @@ NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_n
     int64_t v_k = 0; (void)v_k;
     uint8_t v_more = 0; (void)v_more;
     int64_t v_i = 0; (void)v_i;
-    /* line 65 */
+    /* line 110 */
     v_at = v_start;
-    /* line 66 */
+    /* line 111 */
     for (;;) {
-        /* line 67 */
+        /* line 112 */
         v_room = v_at;
-        /* line 68 */
+        /* line 113 */
         int64_t t1 = NrString_len(v_needle);
         v_room += t1;
-        /* line 69 */
+        /* line 114 */
         v_fits = 0;
         int64_t t2 = v_room;
         int64_t t3 = NrString_len(v_text);
         v_fits = t2 <= t3;
-        /* line 70 */
+        /* line 115 */
         if (!(v_fits)) {
-            /* line 70 */
+            /* line 115 */
             break;
         }
-        /* line 71 */
+        /* line 116 */
         v_same = 1;
-        /* line 72 */
+        /* line 117 */
         v_k = 0LL;
-        /* line 73 */
+        /* line 118 */
         for (;;) {
-            /* line 74 */
+            /* line 119 */
             v_more = 0;
             int64_t t4 = v_k;
             int64_t t5 = NrString_len(v_needle);
             v_more = t4 < t5;
-            /* line 75 */
+            /* line 120 */
             if (!(v_more)) {
-                /* line 75 */
+                /* line 120 */
                 break;
             }
-            /* line 76 */
+            /* line 121 */
             v_i = v_at;
-            /* line 77 */
+            /* line 122 */
             int64_t t6 = v_k;
             v_i += t6;
-            /* line 78 */
+            /* line 123 */
             int64_t t7 = NrString_at(v_text, v_i);
             int64_t t8 = NrString_at(v_needle, v_k);
             v_same = t7 == t8;
-            /* line 79 */
+            /* line 124 */
             if (!(v_same)) {
-                /* line 79 */
+                /* line 124 */
                 break;
             }
-            /* line 80 */
+            /* line 125 */
             v_k += 1LL;
         }
-        /* line 82 */
+        /* line 127 */
         if ((v_same)) {
-            /* line 82 */
+            /* line 127 */
             int64_t t9 = v_at;
             (*self) = t9;
-            /* line 82 */
+            /* line 127 */
             break;
         }
-        /* line 83 */
+        /* line 128 */
         v_at += 1LL;
     }
 }
 
 NR_FN void nr_m_Int_indexOf(int64_t *self, NrString * v_text, NrString * v_needle) {
-    /* line 89 */
+    /* line 134 */
     NrString * t1 = v_text;
     NrString * t2 = v_needle;
     nr_m_Int_indexOfFrom(self, t1, t2, 0LL);
@@ -2891,26 +2924,26 @@ NR_FN void nr_m_Int_indexOf(int64_t *self, NrString * v_text, NrString * v_needl
 
 NR_FN void nr_m_Bool_isSpace(uint8_t *self, int64_t v_byte) {
     uint8_t v_other = 0; (void)v_other;
-    /* line 136 */
+    /* line 181 */
     int64_t t1 = v_byte;
     (*self) = t1 == 32LL;
-    /* line 137 */
+    /* line 182 */
     v_other = 0;
     int64_t t2 = v_byte;
     v_other = t2 == 9LL;
-    /* line 138 */
+    /* line 183 */
     uint8_t t3 = v_other;
     (*self) = (*self) || t3;
-    /* line 139 */
+    /* line 184 */
     int64_t t4 = v_byte;
     v_other = t4 == 13LL;
-    /* line 140 */
+    /* line 185 */
     uint8_t t5 = v_other;
     (*self) = (*self) || t5;
-    /* line 141 */
+    /* line 186 */
     int64_t t6 = v_byte;
     v_other = t6 == 10LL;
-    /* line 142 */
+    /* line 187 */
     uint8_t t7 = v_other;
     (*self) = (*self) || t7;
 }
@@ -2929,120 +2962,120 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text) {
     uint8_t v_over = 0; (void)v_over;
     uint8_t v_positive = 0; (void)v_positive;
     uint8_t v_tooBig = 0; (void)v_tooBig;
-    /* line 177 */
+    /* line 222 */
     v_k = 0LL;
-    /* line 178 */
+    /* line 223 */
     v_negative = 0;
     int64_t t1 = NrString_len(v_text);
     v_negative = t1 > 0LL;
-    /* line 179 */
+    /* line 224 */
     if ((v_negative)) {
-        /* line 179 */
+        /* line 224 */
         int64_t t2 = NrString_at(v_text, 0LL);
         v_negative = t2 == 45LL;
     }
-    /* line 180 */
+    /* line 225 */
     if ((v_negative)) {
-        /* line 180 */
+        /* line 225 */
         v_k = 1LL;
     }
-    /* line 181 */
+    /* line 226 */
     v_ok = 0;
     int64_t t3 = v_k;
     int64_t t4 = NrString_len(v_text);
     v_ok = t3 < t4;
-    /* line 183 */
+    /* line 228 */
     v_value = 0LL;
-    /* line 184 */
+    /* line 229 */
     for (;;) {
-        /* line 185 */
+        /* line 230 */
         v_more = 0;
         int64_t t5 = v_k;
         int64_t t6 = NrString_len(v_text);
         v_more = t5 < t6;
-        /* line 186 */
+        /* line 231 */
         if (!(v_more)) {
-            /* line 186 */
+            /* line 231 */
             break;
         }
-        /* line 187 */
+        /* line 232 */
         v_digit = NrString_at(v_text, v_k);
-        /* line 188 */
+        /* line 233 */
         v_digit -= 48LL;
-        /* line 189 */
+        /* line 234 */
         v_wrong = 0;
         int64_t t7 = v_digit;
         v_wrong = t7 < 0LL;
-        /* line 190 */
+        /* line 235 */
         v_high = 0;
         int64_t t8 = v_digit;
         v_high = t8 > 9LL;
-        /* line 191 */
+        /* line 236 */
         uint8_t t9 = v_high;
         v_wrong = v_wrong || t9;
-        /* line 192 */
+        /* line 237 */
         v_edge = 0;
         int64_t t10 = v_value;
         v_edge = t10 == -922337203685477580LL;
-        /* line 193 */
+        /* line 238 */
         v_big = 0;
         int64_t t11 = v_digit;
         v_big = t11 > 8LL;
-        /* line 194 */
+        /* line 239 */
         uint8_t t12 = v_big;
         v_edge = v_edge && t12;
-        /* line 195 */
+        /* line 240 */
         v_over = 0;
         int64_t t13 = v_value;
         v_over = t13 < -922337203685477580LL;
-        /* line 196 */
+        /* line 241 */
         uint8_t t14 = v_edge;
         v_over = v_over || t14;
-        /* line 197 */
+        /* line 242 */
         uint8_t t15 = v_over;
         v_wrong = v_wrong || t15;
-        /* line 198 */
+        /* line 243 */
         if ((v_wrong)) {
-            /* line 198 */
+            /* line 243 */
             v_ok = 0;
-            /* line 198 */
+            /* line 243 */
             break;
         }
-        /* line 199 */
+        /* line 244 */
         v_value *= 10LL;
-        /* line 200 */
+        /* line 245 */
         int64_t t16 = v_digit;
         v_value -= t16;
-        /* line 201 */
+        /* line 246 */
         v_k += 1LL;
     }
-    /* line 203 */
+    /* line 248 */
     v_positive = v_negative;
-    /* line 204 */
+    /* line 249 */
     v_positive = !v_positive;
-    /* line 205 */
+    /* line 250 */
     v_tooBig = 0;
     int64_t t17 = v_value;
     v_tooBig = t17 < -9223372036854775807LL;
-    /* line 206 */
+    /* line 251 */
     uint8_t t18 = v_positive;
     v_tooBig = v_tooBig && t18;
-    /* line 207 */
+    /* line 252 */
     if ((v_tooBig)) {
-        /* line 207 */
+        /* line 252 */
         v_ok = 0;
     }
-    /* line 208 */
+    /* line 253 */
     uint8_t t19 = v_ok;
     v_positive = v_positive && t19;
-    /* line 209 */
+    /* line 254 */
     if ((v_positive)) {
-        /* line 209 */
+        /* line 254 */
         v_value *= -1LL;
     }
-    /* line 210 */
+    /* line 255 */
     if ((v_ok)) {
-        /* line 210 */
+        /* line 255 */
         int64_t t20 = v_value;
         (*self) = t20;
     }
@@ -3050,7 +3083,7 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text) {
 
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
     NrString_retain(v_text);
-    /* line 216 */
+    /* line 261 */
     {
         char buf[64];
         long n = NrString_len(v_text);
@@ -3226,12 +3259,6 @@ static void nr_module1(void) {
 static void nr_module2(void) {
 }
 
-NR_FN void nr_block1(int64_t *self) {
-    /* line 30 */
-    nr_m_Int_max(self, 0LL);
-    nr_m_Int_min(self, 100LL);
-}
-
 static void nr_main(void) {
     int64_t v_console = -1; (void)v_console;
     int64_t v_a = 0; (void)v_a;
@@ -3313,20 +3340,19 @@ static void nr_main(void) {
     nr_A_Ints_push(&v_readings, 42LL);
     nr_A_Ints_push(&v_readings, 250LL);
     /* line 30 */
-    nr_A_Ints_unique(&v_readings);
-    for (long t9 = 0; t9 < nr_A_Ints_len(v_readings); t9++) nr_block1(&v_readings->data[t9]);
+    nr_m_Ints_map_1(&v_readings);
     /* line 31 */
     NrString_assign(&v_line, NULL);
     /* line 32 */
     nr_str_append(&v_line, "clamped ", 8);
-    nr_A_Ints * t10 = v_readings;
-    nr_A_Ints_retain(t10);
-    nr_f_Ints(&v_line, t10);
-    nr_A_Ints_release(t10);
+    nr_A_Ints * t9 = v_readings;
+    nr_A_Ints_retain(t9);
+    nr_f_Ints(&v_line, t9);
+    nr_A_Ints_release(t9);
     /* line 33 */
-    NrBox *t11 = nr_box_String(v_line);
-    nr_send(v_console, t11);
-    nr_Object_release(t11);
+    NrBox *t10 = nr_box_String(v_line);
+    nr_send(v_console, t10);
+    nr_Object_release(t10);
     /* line 35 */
     v_x = -2.5;
     /* line 36 */
@@ -3347,22 +3373,22 @@ static void nr_main(void) {
     NrString_assign(&v_line, NULL);
     /* line 44 */
     nr_str_append(&v_line, "abs -2.5 ", 9);
-    double t12 = v_x;
-    nr_str_append_float(&v_line, t12);
+    double t11 = v_x;
+    nr_str_append_float(&v_line, t11);
     nr_str_append(&v_line, ", neg 2.5 ", 10);
-    double t13 = v_y;
-    nr_str_append_float(&v_line, t13);
+    double t12 = v_y;
+    nr_str_append_float(&v_line, t12);
     /* line 45 */
     nr_str_append(&v_line, ", min 1.5 -0.5 ", 15);
-    double t14 = v_small;
-    nr_str_append_float(&v_line, t14);
+    double t13 = v_small;
+    nr_str_append_float(&v_line, t13);
     nr_str_append(&v_line, ", max 1.5 2.25 ", 15);
-    double t15 = v_large;
-    nr_str_append_float(&v_line, t15);
+    double t14 = v_large;
+    nr_str_append_float(&v_line, t14);
     /* line 46 */
-    NrBox *t16 = nr_box_String(v_line);
-    nr_send(v_console, t16);
-    nr_Object_release(t16);
+    NrBox *t15 = nr_box_String(v_line);
+    nr_send(v_console, t15);
+    nr_Object_release(t15);
     /* line 49 */
     v_nan = 0.0;
     /* line 50 */
@@ -3374,21 +3400,21 @@ static void nr_main(void) {
     /* line 53 */
     v_kept = 1.0;
     /* line 54 */
-    double t17 = v_nan;
-    nr_m_Float_min(&v_kept, t17);
+    double t16 = v_nan;
+    nr_m_Float_min(&v_kept, t16);
     /* line 55 */
     NrString_assign(&v_line, NULL);
     /* line 56 */
     nr_str_append(&v_line, "abs nan ", 8);
-    double t18 = v_nanAbs;
-    nr_str_append_float(&v_line, t18);
+    double t17 = v_nanAbs;
+    nr_str_append_float(&v_line, t17);
     nr_str_append(&v_line, ", 1.0 min nan ", 14);
-    double t19 = v_kept;
-    nr_str_append_float(&v_line, t19);
+    double t18 = v_kept;
+    nr_str_append_float(&v_line, t18);
     /* line 57 */
-    NrBox *t20 = nr_box_String(v_line);
-    nr_send(v_console, t20);
-    nr_Object_release(t20);
+    NrBox *t19 = nr_box_String(v_line);
+    nr_send(v_console, t19);
+    nr_Object_release(t19);
     nr_finish();
     NrString_release(v_line);
     nr_A_Ints_release(v_readings);

@@ -164,7 +164,7 @@ let disks Range from 13 until -1 by -1    # 13 down to 0
 let squares Ints collect ten [ s i | s := i * i ]
 ```
 
-When the block is written in place and the classes are proven, these compile to C loops that call the block directly. See `examples/pipelines.noreturn`.
+`each`, `map` and `filter` are prelude methods, written with `do` (see Blocks and methods); `collect`, `fold` and `find` are built in, since their source can be any array. All of them call the block directly, with no closure. See `examples/pipelines.noreturn`.
 
 A block with parameters can change only its receiver. When a loop has to change several variables as it goes, `for` runs a body once per element of a source, and the body can change anything around it:
 
@@ -195,7 +195,7 @@ space isSpace text.0              # a space, a tab, a carriage return or a newli
 
 These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is taken out with `match` before it is passed. `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
-A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A path can't change a Byte in place: write `text put 0 72`, not `text.0 := 72`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
+A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A message to a Byte through a path changes it as an Int and checks it as it goes back: `text.0 := 72`, `text.1 - 32`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
 
 ## Formatting
 

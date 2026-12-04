@@ -334,6 +334,15 @@ Each stage ends with every example and test passing and the benchmarks run.
   and a block run with two sets of classes in one place. `ensure_method` is
   gone: every version is named when classes are gathered.
   `tests/blocks.noreturn` covers it.
+- `each`, `map` and `filter` are prelude methods with a Block parameter
+  (Array's, and Range's `each`); `collect`, `fold` and `find` stay built in,
+  since their source is any array and a parameter can't say that yet.
+  `map` runs the block on `items.index` in place. A message to a Byte through
+  a path is now allowed: the emitter changes an int64 copy and stores it
+  back through `nr_byte`, so `text.0 := 72` works and String needs no `map`
+  of its own. A block's wrong parameter count is reported at the block, with
+  what runs it. Against the builtins: String map 3x slower when elements
+  were copied out and put back, the same or faster in place.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

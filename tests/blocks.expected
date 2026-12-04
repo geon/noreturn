@@ -8,3 +8,4 @@ times 3
 times 2
 times 1
 [10, 21, 32] 0 99
+77 abab {x: 100, y: 0, tags: []}{x: 100, y: 0, tags: []} 1 [0]

@@ -149,10 +149,6 @@ Each stage ends with every example and test passing and the benchmarks run.
   still needs `let joiner Address; joiner := message`. A message that unboxes
   only if the class matches, and answers whether it did (like Swift's
   `if let`), would remove the redundancy without flow analysis. Deferred.
-- **Class parameters inside method bodies** (`let spare Item`). Stage 1 allows
-  them only in field and method parameter declarations; with one version per
-  class they can work in bodies too, once the new back end compiles each
-  version on its own.
 - **Errors in generic code** surface per binding. Keep the messages pointing at
   both the generic code and the binding that broke it.
 - **Large records copied often by `let`.** If that shows up, the compiler
@@ -355,6 +351,20 @@ Each stage ends with every example and test passing and the benchmarks run.
   passed the checker and crashed the emitter, and a box could be stepped
   through with `for`. Untested but reachable: == on two Objects, `append nil`,
   `is` on a value of a known class, a block changing a record it uses.
+- Parameters typed by use: a method parameter without a class takes the
+  class it is given, like a Block parameter. check_method keys a version by
+  receiver class and what those parameters are given (`use_key`: a block's
+  `block_key`, else the class), and the emitter's `gen_call` finds it from
+  the checker's types of the arguments. Methods with such parameters are
+  checked only per call. Class parameters work in method bodies
+  (`Checker.class_named`, from `Scope.cls`; a Byte binding reads as Int), and
+  String binds Array's Item to Byte. Methods may be defined on Object (not a
+  closed one), so every class inherits them. `collect` (on Array), `fold` and
+  `find` (on Object) moved to the prelude; `gen_block_loop`, `BLOCK_MESSAGES`
+  and their checks are gone. No speed change on a micro-benchmark. An error
+  in another file's method body is re-raised at the call
+  ("find: ... (at prelude.noreturn, line 129)"); this answers the "errors in
+  generic code" open question for calls into libraries.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

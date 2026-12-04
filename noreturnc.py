@@ -54,10 +54,6 @@ BUILTINS = {
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "!": 0, "&&": 1, "||": 1,
     "push": 1, "pop": 0, "put": 2, "swap": 2,  # pop: drop the last element
-    # Stepping through a source, an array or a Range (each, map and filter are prelude methods):
-    "collect": 2,  # items collect source [ item element | ... ]: one new item per element
-    "fold": 2,     # total fold source [ total element | ... ]: the receiver takes in each element
-    "find": 2,     # found find source [ answer element | ... ]: the first element answering true
     # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
     #   let r Range from 2 until 10 by 2     2, 4, 6, 8
     "from": 1, "until": 1, "by": 1,
@@ -104,6 +100,7 @@ class Loc(int):
 class CompileError(Exception):
     def __init__(self, line, msg):
         self.file = getattr(line, "file", None)  # None: the file being compiled
+        self.line = line
         self.msg = msg
         super().__init__(f"line {line}: {msg}")
 

@@ -2703,19 +2703,52 @@ NR_FN void nr_m_Float_round(double *self);
 NR_FN void nr_m_Float_truncate(double *self);
 NR_FN void nr_m_Float_fromInt(double *self, int64_t v_n);
 NR_FN void nr_m_Int_fromFloat(int64_t *self, double v_x);
-NR_FN void nr_block6(int64_t *self, int64_t v_console);
+NR_FN void nr_block21(int64_t *self, int64_t v_console);
 NR_FN void nr_m_Range_each_1(NrRange *self, int64_t bk_f_console);
-NR_FN void nr_block7(int64_t *self);
+NR_FN void nr_block22(int64_t *self);
 NR_FN void nr_m_Ints_map_2(nr_A_Ints * *self);
-NR_FN void nr_block8(nr_R_Point *self);
+NR_FN void nr_block23(nr_R_Point *self);
 NR_FN void nr_m_Points_map_3(nr_A_Points * *self);
-NR_FN void nr_block9(uint8_t *self, int64_t v_n, int64_t v_limit);
-NR_FN void nr_m_Ints_filter_4(nr_A_Ints * *self, int64_t bk_f_limit);
-NR_FN void nr_block10(uint8_t *self, const nr_R_Point *pv_p);
-NR_FN void nr_m_Points_filter_5(nr_A_Points * *self);
+NR_FN void nr_block24(int64_t *self);
+NR_FN void nr_m_String_map_4(NrString * *self);
+NR_FN void nr_block25(uint8_t *self, int64_t v_n, int64_t v_limit);
+NR_FN void nr_m_Ints_filter_5(nr_A_Ints * *self, int64_t bk_f_limit);
+NR_FN void nr_block26(uint8_t *self, const nr_R_Point *pv_p);
+NR_FN void nr_m_Points_filter_6(nr_A_Points * *self);
+NR_FN void nr_block27(int64_t *self, int64_t v_i);
+NR_FN void nr_m_Ints_collect_7(nr_A_Ints * *self, const NrRange *pv_source);
+NR_FN void nr_block28(int64_t *self, int64_t v_s);
+NR_FN void nr_m_Ints_collect_8(nr_A_Ints * *self, nr_A_Ints * v_source);
+NR_FN void nr_block29(NrString * *self, int64_t v_s);
+NR_FN void nr_m_Strings_collect_9(nr_A_Strings * *self, nr_A_Ints * v_source);
+NR_FN void nr_block30(nr_R_Point *self, int64_t v_i);
+NR_FN void nr_m_Points_collect_10(nr_A_Points * *self, const NrRange *pv_source);
+NR_FN void nr_block31(int64_t *self, const nr_R_Point *pv_p);
+NR_FN void nr_m_Ints_collect_11(nr_A_Ints * *self, nr_A_Points * v_source);
+NR_FN void nr_block32(int64_t *self, int64_t v_i);
+NR_FN void nr_m_Ints_collect_12(nr_A_Ints * *self, const NrRange *pv_source);
+NR_FN void nr_block33(int64_t *self, int64_t v_i);
+NR_FN void nr_m_Ints_collect_13(nr_A_Ints * *self, const NrRange *pv_source);
+NR_FN void nr_block34(int64_t *self, int64_t v_i);
+NR_FN void nr_m_Ints_collect_14(nr_A_Ints * *self, const NrRange *pv_source);
+NR_FN void nr_block35(int64_t *self, int64_t v_s);
+NR_FN void nr_m_Int_fold_15(int64_t *self, nr_A_Ints * v_source);
+NR_FN void nr_block36(int64_t *self, int64_t v_s);
+NR_FN void nr_m_Int_fold_16(int64_t *self, nr_A_Ints * v_source);
+NR_FN void nr_block37(NrString * *self, NrString * v_label);
+NR_FN void nr_m_String_fold_17(NrString * *self, nr_A_Strings * v_source);
+NR_FN void nr_block38(int64_t *self, int64_t v_i);
+NR_FN void nr_m_Int_fold_18(int64_t *self, const NrRange *pv_source);
+NR_FN void nr_block39(uint8_t *self, int64_t v_s);
+NR_FN void nr_m_Int_find_19(int64_t *self, nr_A_Ints * v_source);
+NR_FN void nr_block40(uint8_t *self, int64_t v_s);
+NR_FN void nr_m_Int_find_20(int64_t *self, nr_A_Ints * v_source);
 NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_needle, int64_t v_start);
 NR_FN void nr_m_Int_indexOf(int64_t *self, NrString * v_text, NrString * v_needle);
+NR_FN void nr_m_String_slice(NrString * *self, NrString * v_text, int64_t v_from, int64_t v_until);
+NR_FN void nr_m_String_toLowerCase(NrString * *self);
 NR_FN void nr_m_Bool_isSpace(uint8_t *self, int64_t v_byte);
+NR_FN void nr_m_String_trim(NrString * *self);
 NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text);
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text);
 NR_FN void nr_f_Ints(NrString * *self, nr_A_Ints * v_items);
@@ -2724,20 +2757,6 @@ NR_FN void nr_f_Point(NrString * *self, const nr_R_Point *pv_r);
 NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items);
 static void nr_module0(void);
 static void nr_module1(void);
-NR_FN void nr_block11(int64_t *self, int64_t v_i);
-NR_FN void nr_block12(int64_t *self, int64_t v_s);
-NR_FN void nr_block13(int64_t *self, int64_t v_s);
-NR_FN void nr_block14(int64_t *self, int64_t v_s);
-NR_FN void nr_block15(NrString * *self, int64_t v_s);
-NR_FN void nr_block16(NrString * *self, NrString * v_label);
-NR_FN void nr_block17(nr_R_Point *self, int64_t v_i);
-NR_FN void nr_block18(int64_t *self, const nr_R_Point *pv_p);
-NR_FN void nr_block19(uint8_t *self, int64_t v_s);
-NR_FN void nr_block20(uint8_t *self, int64_t v_s);
-NR_FN void nr_block21(int64_t *self, int64_t v_i);
-NR_FN void nr_block22(int64_t *self, int64_t v_i);
-NR_FN void nr_block23(int64_t *self, int64_t v_i);
-NR_FN void nr_block24(int64_t *self, int64_t v_i);
 static void nr_main(void);
 static void nr_append_Object(NrString **s, NrBox *b);
 NR_FN NrBox *nr_box_String(NrString * v);
@@ -2824,7 +2843,7 @@ NR_FN void nr_m_Int_fromFloat(int64_t *self, double v_x) {
     }
 }
 
-NR_FN void nr_block6(int64_t *self, int64_t v_console) {
+NR_FN void nr_block21(int64_t *self, int64_t v_console) {
     NrString * v_line = NULL; (void)v_line;
     /* line 102 */
     NrString_assign(&v_line, NULL);
@@ -2846,11 +2865,11 @@ NR_FN void nr_m_Range_each_1(NrRange *self, int64_t bk_f_console) {
         for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
             v_i = t3;
             /* line 67 */
-            nr_block6(&v_i, bk_f_console);
+            nr_block21(&v_i, bk_f_console);
         } }
 }
 
-NR_FN void nr_block7(int64_t *self) {
+NR_FN void nr_block22(int64_t *self) {
     /* line 31 */
     (*self) += 1000LL;
 }
@@ -2874,14 +2893,14 @@ NR_FN void nr_m_Ints_map_2(nr_A_Ints * *self) {
         }
         /* line 76 */
         { int64_t *t3 = nr_A_Ints_ref(self, v_index);
-            nr_block7(t3);
+            nr_block22(t3);
         }
         /* line 77 */
         v_index += 1LL;
     }
 }
 
-NR_FN void nr_block8(nr_R_Point *self) {
+NR_FN void nr_block23(nr_R_Point *self) {
     /* line 66 */
     { int64_t *t1 = &(self)->f_y;
         (*t1) += 100LL;
@@ -2907,21 +2926,70 @@ NR_FN void nr_m_Points_map_3(nr_A_Points * *self) {
         }
         /* line 76 */
         { nr_R_Point *t3 = nr_A_Points_ref(self, v_index);
-            nr_block8(t3);
+            nr_block23(t3);
         }
         /* line 77 */
         v_index += 1LL;
     }
 }
 
-NR_FN void nr_block9(uint8_t *self, int64_t v_n, int64_t v_limit) {
+NR_FN void nr_block24(int64_t *self) {
+    uint8_t v_upper = 0; (void)v_upper;
+    uint8_t v_letter = 0; (void)v_letter;
+    /* line 202 */
+    v_upper = 0;
+    int64_t t1 = (*self);
+    v_upper = t1 >= 65LL;
+    /* line 203 */
+    v_letter = 0;
+    int64_t t2 = (*self);
+    v_letter = t2 <= 90LL;
+    /* line 204 */
+    uint8_t t3 = v_letter;
+    v_upper = v_upper && t3;
+    /* line 205 */
+    if ((v_upper)) {
+        /* line 205 */
+        (*self) += 32LL;
+    }
+}
+
+NR_FN void nr_m_String_map_4(NrString * *self) {
+    int64_t v_index = 0; (void)v_index;
+    uint8_t v_more = 0; (void)v_more;
+    /* line 72 */
+    v_index = 0LL;
+    /* line 73 */
+    for (;;) {
+        /* line 74 */
+        v_more = 0;
+        int64_t t1 = v_index;
+        int64_t t2 = NrString_len((*self));
+        v_more = t1 < t2;
+        /* line 75 */
+        if (!(v_more)) {
+            /* line 75 */
+            break;
+        }
+        /* line 76 */
+        { uint8_t *t3 = NrString_ref(self, v_index);
+            int64_t t4 = *t3;
+            nr_block24(&t4);
+            *t3 = (uint8_t)t4;
+        }
+        /* line 77 */
+        v_index += 1LL;
+    }
+}
+
+NR_FN void nr_block25(uint8_t *self, int64_t v_n, int64_t v_limit) {
     /* line 30 */
     int64_t t1 = v_n;
     int64_t t2 = v_limit;
     (*self) = t1 < t2;
 }
 
-NR_FN void nr_m_Ints_filter_4(nr_A_Ints * *self, int64_t bk_f_limit) {
+NR_FN void nr_m_Ints_filter_5(nr_A_Ints * *self, int64_t bk_f_limit) {
     int64_t v_index = 0; (void)v_index;
     int64_t v_kept = 0; (void)v_kept;
     uint8_t v_more = 0; (void)v_more;
@@ -2950,7 +3018,7 @@ NR_FN void nr_m_Ints_filter_4(nr_A_Ints * *self, int64_t bk_f_limit) {
         v_keep = 0;
         /* line 91 */
         int64_t t3 = v_element;
-        nr_block9(&v_keep, t3, bk_f_limit);
+        nr_block25(&v_keep, t3, bk_f_limit);
         /* line 92 */
         if ((v_keep)) {
             /* line 93 */
@@ -2980,13 +3048,13 @@ NR_FN void nr_m_Ints_filter_4(nr_A_Ints * *self, int64_t bk_f_limit) {
     }
 }
 
-NR_FN void nr_block10(uint8_t *self, const nr_R_Point *pv_p) {
+NR_FN void nr_block26(uint8_t *self, const nr_R_Point *pv_p) {
     /* line 65 */
     int64_t t1 = (*pv_p).f_x;
     (*self) = t1 < 4LL;
 }
 
-NR_FN void nr_m_Points_filter_5(nr_A_Points * *self) {
+NR_FN void nr_m_Points_filter_6(nr_A_Points * *self) {
     int64_t v_index = 0; (void)v_index;
     int64_t v_kept = 0; (void)v_kept;
     uint8_t v_more = 0; (void)v_more;
@@ -3015,7 +3083,7 @@ NR_FN void nr_m_Points_filter_5(nr_A_Points * *self) {
         v_keep = 0;
         /* line 91 */
         nr_R_Point t3 = v_element;
-        nr_block10(&v_keep, &t3);
+        nr_block26(&v_keep, &t3);
         /* line 92 */
         if ((v_keep)) {
             /* line 93 */
@@ -3045,6 +3113,375 @@ NR_FN void nr_m_Points_filter_5(nr_A_Points * *self) {
     }
 }
 
+NR_FN void nr_block27(int64_t *self, int64_t v_i) {
+    /* line 21 */
+    int64_t t1 = v_i;
+    (*self) = t1;
+    int64_t t2 = v_i;
+    (*self) *= t2;
+}
+
+NR_FN void nr_m_Ints_collect_7(nr_A_Ints * *self, const NrRange *pv_source) {
+    int64_t v_element = 0; (void)v_element;
+    int64_t v_item = 0; (void)v_item;
+    /* line 110 */
+    { NrRange t1 = (*pv_source); long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_element = t3;
+            /* line 111 */
+            v_item = 0;
+            /* line 112 */
+            int64_t t4 = v_element;
+            nr_block27(&v_item, t4);
+            /* line 113 */
+            int64_t t5 = v_item;
+            nr_A_Ints_push(self, t5);
+        } }
+}
+
+NR_FN void nr_block28(int64_t *self, int64_t v_s) {
+    /* line 29 */
+    int64_t t1 = v_s;
+    (*self) = t1;
+}
+
+NR_FN void nr_m_Ints_collect_8(nr_A_Ints * *self, nr_A_Ints * v_source) {
+    int64_t v_element = 0; (void)v_element;
+    int64_t v_item = 0; (void)v_item;
+    /* line 110 */
+    { nr_A_Ints *t1 = v_source; nr_A_Ints_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Ints_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 111 */
+            v_item = 0;
+            /* line 112 */
+            int64_t t2 = v_element;
+            nr_block28(&v_item, t2);
+            /* line 113 */
+            int64_t t3 = v_item;
+            nr_A_Ints_push(self, t3);
+        }
+        nr_A_Ints_release(t1); }
+}
+
+NR_FN void nr_block29(NrString * *self, int64_t v_s) {
+    /* line 46 */
+    nr_str_append(self, "#", 1);
+    int64_t t1 = v_s;
+    nr_str_append_int(self, t1);
+}
+
+NR_FN void nr_m_Strings_collect_9(nr_A_Strings * *self, nr_A_Ints * v_source) {
+    int64_t v_element = 0; (void)v_element;
+    NrString * v_item = NULL; (void)v_item;
+    /* line 110 */
+    { nr_A_Ints *t1 = v_source; nr_A_Ints_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Ints_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 111 */
+            NrString_assign(&v_item, NULL);
+            /* line 112 */
+            int64_t t2 = v_element;
+            nr_block29(&v_item, t2);
+            /* line 113 */
+            NrString * t3 = v_item;
+            NrString_retain(t3);
+            nr_A_Strings_push(self, t3);
+            NrString_release(t3);
+        }
+        nr_A_Ints_release(t1); }
+    NrString_release(v_item);
+}
+
+NR_FN void nr_block30(nr_R_Point *self, int64_t v_i) {
+    /* line 61 */
+    int64_t t1 = v_i;
+    { int64_t *t2 = &(self)->f_x;
+        (*t2) = t1;
+    }
+    /* line 62 */
+    int64_t t3 = v_i;
+    { int64_t *t4 = &(self)->f_y;
+        (*t4) = t3;
+    }
+    { int64_t *t5 = &(self)->f_y;
+        (*t5) *= 2LL;
+    }
+}
+
+NR_FN void nr_m_Points_collect_10(nr_A_Points * *self, const NrRange *pv_source) {
+    int64_t v_element = 0; (void)v_element;
+    nr_R_Point v_item = ((nr_R_Point){0, 0}); (void)v_item;
+    /* line 110 */
+    { NrRange t1 = (*pv_source); long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_element = t3;
+            /* line 111 */
+            v_item = ((nr_R_Point){0, 0});
+            /* line 112 */
+            int64_t t4 = v_element;
+            nr_block30(&v_item, t4);
+            /* line 113 */
+            nr_R_Point t5 = v_item;
+            nr_A_Points_push(self, t5);
+        } }
+}
+
+NR_FN void nr_block31(int64_t *self, const nr_R_Point *pv_p) {
+    /* line 67 */
+    int64_t t1 = (*pv_p).f_y;
+    (*self) = t1;
+}
+
+NR_FN void nr_m_Ints_collect_11(nr_A_Ints * *self, nr_A_Points * v_source) {
+    nr_R_Point v_element = ((nr_R_Point){0, 0}); (void)v_element;
+    int64_t v_item = 0; (void)v_item;
+    /* line 110 */
+    { nr_A_Points *t1 = v_source; nr_A_Points_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Points_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 111 */
+            v_item = 0;
+            /* line 112 */
+            nr_R_Point t2 = v_element;
+            nr_block31(&v_item, &t2);
+            /* line 113 */
+            int64_t t3 = v_item;
+            nr_A_Ints_push(self, t3);
+        }
+        nr_A_Points_release(t1); }
+}
+
+NR_FN void nr_block32(int64_t *self, int64_t v_i) {
+    /* line 85 */
+    int64_t t1 = v_i;
+    (*self) = t1;
+}
+
+NR_FN void nr_m_Ints_collect_12(nr_A_Ints * *self, const NrRange *pv_source) {
+    int64_t v_element = 0; (void)v_element;
+    int64_t v_item = 0; (void)v_item;
+    /* line 110 */
+    { NrRange t1 = (*pv_source); long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_element = t3;
+            /* line 111 */
+            v_item = 0;
+            /* line 112 */
+            int64_t t4 = v_element;
+            nr_block32(&v_item, t4);
+            /* line 113 */
+            int64_t t5 = v_item;
+            nr_A_Ints_push(self, t5);
+        } }
+}
+
+NR_FN void nr_block33(int64_t *self, int64_t v_i) {
+    /* line 86 */
+    int64_t t1 = v_i;
+    (*self) = t1;
+}
+
+NR_FN void nr_m_Ints_collect_13(nr_A_Ints * *self, const NrRange *pv_source) {
+    int64_t v_element = 0; (void)v_element;
+    int64_t v_item = 0; (void)v_item;
+    /* line 110 */
+    { NrRange t1 = (*pv_source); long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_element = t3;
+            /* line 111 */
+            v_item = 0;
+            /* line 112 */
+            int64_t t4 = v_element;
+            nr_block33(&v_item, t4);
+            /* line 113 */
+            int64_t t5 = v_item;
+            nr_A_Ints_push(self, t5);
+        } }
+}
+
+NR_FN void nr_block34(int64_t *self, int64_t v_i) {
+    /* line 94 */
+    int64_t t1 = v_i;
+    (*self) = t1;
+}
+
+NR_FN void nr_m_Ints_collect_14(nr_A_Ints * *self, const NrRange *pv_source) {
+    int64_t v_element = 0; (void)v_element;
+    int64_t v_item = 0; (void)v_item;
+    /* line 110 */
+    { NrRange t1 = (*pv_source); long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_element = t3;
+            /* line 111 */
+            v_item = 0;
+            /* line 112 */
+            int64_t t4 = v_element;
+            nr_block34(&v_item, t4);
+            /* line 113 */
+            int64_t t5 = v_item;
+            nr_A_Ints_push(self, t5);
+        } }
+}
+
+NR_FN void nr_block35(int64_t *self, int64_t v_s) {
+    /* line 38 */
+    int64_t t1 = v_s;
+    (*self) += t1;
+}
+
+NR_FN void nr_m_Int_fold_15(int64_t *self, nr_A_Ints * v_source) {
+    int64_t v_element = 0; (void)v_element;
+    /* line 119 */
+    { nr_A_Ints *t1 = v_source; nr_A_Ints_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Ints_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 119 */
+            int64_t t2 = v_element;
+            nr_block35(self, t2);
+        }
+        nr_A_Ints_release(t1); }
+}
+
+NR_FN void nr_block36(int64_t *self, int64_t v_s) {
+    uint8_t v_larger = 0; (void)v_larger;
+    /* line 40 */
+    v_larger = 0;
+    int64_t t1 = v_s;
+    int64_t t2 = (*self);
+    v_larger = t1 > t2;
+    /* line 40 */
+    if ((v_larger)) {
+        /* line 40 */
+        int64_t t3 = v_s;
+        (*self) = t3;
+    }
+}
+
+NR_FN void nr_m_Int_fold_16(int64_t *self, nr_A_Ints * v_source) {
+    int64_t v_element = 0; (void)v_element;
+    /* line 119 */
+    { nr_A_Ints *t1 = v_source; nr_A_Ints_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Ints_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 119 */
+            int64_t t2 = v_element;
+            nr_block36(self, t2);
+        }
+        nr_A_Ints_release(t1); }
+}
+
+NR_FN void nr_block37(NrString * *self, NrString * v_label) {
+    uint8_t v_notFirst = 0; (void)v_notFirst;
+    /* line 53 */
+    v_notFirst = 0;
+    int64_t t1 = NrString_len((*self));
+    v_notFirst = t1 > 0LL;
+    /* line 54 */
+    if ((v_notFirst)) {
+        /* line 54 */
+        nr_str_append(self, ", ", 2);
+    }
+    /* line 55 */
+    NrString * t2 = v_label;
+    NrString_retain(t2);
+    nr_str_append_str(self, t2);
+    NrString_release(t2);
+}
+
+NR_FN void nr_m_String_fold_17(NrString * *self, nr_A_Strings * v_source) {
+    NrString * v_element = NULL; (void)v_element;
+    /* line 119 */
+    { nr_A_Strings *t1 = v_source; nr_A_Strings_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Strings_len(t1); kt1++) {
+            NrString_assign(&v_element, t1->data[kt1]);
+            /* line 119 */
+            NrString * t2 = v_element;
+            NrString_retain(t2);
+            nr_block37(self, t2);
+            NrString_release(t2);
+        }
+        nr_A_Strings_release(t1); }
+    NrString_release(v_element);
+}
+
+NR_FN void nr_block38(int64_t *self, int64_t v_i) {
+    /* line 92 */
+    (*self) += 1LL;
+}
+
+NR_FN void nr_m_Int_fold_18(int64_t *self, const NrRange *pv_source) {
+    int64_t v_element = 0; (void)v_element;
+    /* line 119 */
+    { NrRange t1 = (*pv_source); long t2 = nr_range_len(t1); int64_t t3 = t1.from;
+        for (long kt1 = 0; kt1 < t2; kt1++, t3 += t1.step) {
+            v_element = t3;
+            /* line 119 */
+            int64_t t4 = v_element;
+            nr_block38(self, t4);
+        } }
+}
+
+NR_FN void nr_block39(uint8_t *self, int64_t v_s) {
+    /* line 75 */
+    int64_t t1 = v_s;
+    (*self) = t1 > 40LL;
+}
+
+NR_FN void nr_m_Int_find_19(int64_t *self, nr_A_Ints * v_source) {
+    int64_t v_element = 0; (void)v_element;
+    uint8_t v_answer = 0; (void)v_answer;
+    /* line 125 */
+    { nr_A_Ints *t1 = v_source; nr_A_Ints_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Ints_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 126 */
+            v_answer = 0;
+            /* line 127 */
+            int64_t t2 = v_element;
+            nr_block39(&v_answer, t2);
+            /* line 128 */
+            if ((v_answer)) {
+                /* line 129 */
+                int64_t t3 = v_element;
+                (*self) = t3;
+                /* line 130 */
+                break;
+            }
+        }
+        nr_A_Ints_release(t1); }
+}
+
+NR_FN void nr_block40(uint8_t *self, int64_t v_s) {
+    /* line 77 */
+    int64_t t1 = v_s;
+    (*self) = t1 > 1000LL;
+}
+
+NR_FN void nr_m_Int_find_20(int64_t *self, nr_A_Ints * v_source) {
+    int64_t v_element = 0; (void)v_element;
+    uint8_t v_answer = 0; (void)v_answer;
+    /* line 125 */
+    { nr_A_Ints *t1 = v_source; nr_A_Ints_retain(t1);
+        for (long kt1 = 0; kt1 < nr_A_Ints_len(t1); kt1++) {
+            v_element = t1->data[kt1];
+            /* line 126 */
+            v_answer = 0;
+            /* line 127 */
+            int64_t t2 = v_element;
+            nr_block40(&v_answer, t2);
+            /* line 128 */
+            if ((v_answer)) {
+                /* line 129 */
+                int64_t t3 = v_element;
+                (*self) = t3;
+                /* line 130 */
+                break;
+            }
+        }
+        nr_A_Ints_release(t1); }
+}
+
 NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_needle, int64_t v_start) {
     int64_t v_at = 0; (void)v_at;
     int64_t v_room = 0; (void)v_room;
@@ -3053,102 +3490,226 @@ NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_n
     int64_t v_k = 0; (void)v_k;
     uint8_t v_more = 0; (void)v_more;
     int64_t v_i = 0; (void)v_i;
-    /* line 110 */
+    /* line 140 */
     v_at = v_start;
-    /* line 111 */
+    /* line 141 */
     for (;;) {
-        /* line 112 */
+        /* line 142 */
         v_room = v_at;
-        /* line 113 */
+        /* line 143 */
         int64_t t1 = NrString_len(v_needle);
         v_room += t1;
-        /* line 114 */
+        /* line 144 */
         v_fits = 0;
         int64_t t2 = v_room;
         int64_t t3 = NrString_len(v_text);
         v_fits = t2 <= t3;
-        /* line 115 */
+        /* line 145 */
         if (!(v_fits)) {
-            /* line 115 */
+            /* line 145 */
             break;
         }
-        /* line 116 */
+        /* line 146 */
         v_same = 1;
-        /* line 117 */
+        /* line 147 */
         v_k = 0LL;
-        /* line 118 */
+        /* line 148 */
         for (;;) {
-            /* line 119 */
+            /* line 149 */
             v_more = 0;
             int64_t t4 = v_k;
             int64_t t5 = NrString_len(v_needle);
             v_more = t4 < t5;
-            /* line 120 */
+            /* line 150 */
             if (!(v_more)) {
-                /* line 120 */
+                /* line 150 */
                 break;
             }
-            /* line 121 */
+            /* line 151 */
             v_i = v_at;
-            /* line 122 */
+            /* line 152 */
             int64_t t6 = v_k;
             v_i += t6;
-            /* line 123 */
+            /* line 153 */
             int64_t t7 = NrString_at(v_text, v_i);
             int64_t t8 = NrString_at(v_needle, v_k);
             v_same = t7 == t8;
-            /* line 124 */
+            /* line 154 */
             if (!(v_same)) {
-                /* line 124 */
+                /* line 154 */
                 break;
             }
-            /* line 125 */
+            /* line 155 */
             v_k += 1LL;
         }
-        /* line 127 */
+        /* line 157 */
         if ((v_same)) {
-            /* line 127 */
+            /* line 157 */
             int64_t t9 = v_at;
             (*self) = t9;
-            /* line 127 */
+            /* line 157 */
             break;
         }
-        /* line 128 */
+        /* line 158 */
         v_at += 1LL;
     }
 }
 
 NR_FN void nr_m_Int_indexOf(int64_t *self, NrString * v_text, NrString * v_needle) {
-    /* line 134 */
+    /* line 164 */
     NrString * t1 = v_text;
     NrString * t2 = v_needle;
     nr_m_Int_indexOfFrom(self, t1, t2, 0LL);
 }
 
+NR_FN void nr_m_String_slice(NrString * *self, NrString * v_text, int64_t v_from, int64_t v_until) {
+    int64_t v_k = 0; (void)v_k;
+    uint8_t v_more = 0; (void)v_more;
+    /* line 169 */
+    NrString_assign(self, NULL);
+    /* line 170 */
+    v_k = v_from;
+    /* line 171 */
+    for (;;) {
+        /* line 172 */
+        v_more = 0;
+        int64_t t1 = v_k;
+        int64_t t2 = v_until;
+        v_more = t1 < t2;
+        /* line 173 */
+        if (!(v_more)) {
+            /* line 173 */
+            break;
+        }
+        /* line 174 */
+        int64_t t3 = NrString_at(v_text, v_k);
+        NrString_push(self, (uint8_t)t3);
+        /* line 175 */
+        v_k += 1LL;
+    }
+}
+
+NR_FN void nr_m_String_toLowerCase(NrString * *self) {
+    /* line 201 */
+    nr_m_String_map_4(self);
+}
+
 NR_FN void nr_m_Bool_isSpace(uint8_t *self, int64_t v_byte) {
     uint8_t v_other = 0; (void)v_other;
-    /* line 181 */
+    /* line 211 */
     int64_t t1 = v_byte;
     (*self) = t1 == 32LL;
-    /* line 182 */
+    /* line 212 */
     v_other = 0;
     int64_t t2 = v_byte;
     v_other = t2 == 9LL;
-    /* line 183 */
+    /* line 213 */
     uint8_t t3 = v_other;
     (*self) = (*self) || t3;
-    /* line 184 */
+    /* line 214 */
     int64_t t4 = v_byte;
     v_other = t4 == 13LL;
-    /* line 185 */
+    /* line 215 */
     uint8_t t5 = v_other;
     (*self) = (*self) || t5;
-    /* line 186 */
+    /* line 216 */
     int64_t t6 = v_byte;
     v_other = t6 == 10LL;
-    /* line 187 */
+    /* line 217 */
     uint8_t t7 = v_other;
     (*self) = (*self) || t7;
+}
+
+NR_FN void nr_m_String_trim(NrString * *self) {
+    int64_t v_start = 0; (void)v_start;
+    int64_t v_end = 0; (void)v_end;
+    uint8_t v_more = 0; (void)v_more;
+    uint8_t v_space = 0; (void)v_space;
+    int64_t v_last = 0; (void)v_last;
+    uint8_t v_same = 0; (void)v_same;
+    uint8_t v_full = 0; (void)v_full;
+    NrString * v_whole = NULL; (void)v_whole;
+    /* line 222 */
+    v_start = 0LL;
+    /* line 223 */
+    v_end = NrString_len((*self));
+    /* line 224 */
+    for (;;) {
+        /* line 225 */
+        v_more = 0;
+        int64_t t1 = v_start;
+        int64_t t2 = v_end;
+        v_more = t1 < t2;
+        /* line 226 */
+        if (!(v_more)) {
+            /* line 226 */
+            break;
+        }
+        /* line 227 */
+        v_space = 0;
+        int64_t t3 = NrString_at((*self), v_start);
+        nr_m_Bool_isSpace(&v_space, t3);
+        /* line 228 */
+        if (!(v_space)) {
+            /* line 228 */
+            break;
+        }
+        /* line 229 */
+        v_start += 1LL;
+    }
+    /* line 231 */
+    for (;;) {
+        /* line 232 */
+        v_more = 0;
+        int64_t t4 = v_start;
+        int64_t t5 = v_end;
+        v_more = t4 < t5;
+        /* line 233 */
+        if (!(v_more)) {
+            /* line 233 */
+            break;
+        }
+        /* line 234 */
+        v_last = v_end;
+        /* line 235 */
+        v_last -= 1LL;
+        /* line 236 */
+        v_space = 0;
+        int64_t t6 = NrString_at((*self), v_last);
+        nr_m_Bool_isSpace(&v_space, t6);
+        /* line 237 */
+        if (!(v_space)) {
+            /* line 237 */
+            break;
+        }
+        /* line 238 */
+        v_end -= 1LL;
+    }
+    /* line 240 */
+    v_same = 0;
+    int64_t t7 = v_start;
+    v_same = t7 == 0LL;
+    /* line 241 */
+    v_full = 0;
+    int64_t t8 = v_end;
+    int64_t t9 = NrString_len((*self));
+    v_full = t8 == t9;
+    /* line 242 */
+    uint8_t t10 = v_full;
+    v_same = v_same && t10;
+    /* line 243 */
+    if (!(v_same)) {
+        /* line 244 */
+        NrString_assign(&v_whole, (*self));
+        /* line 245 */
+        NrString * t11 = v_whole;
+        int64_t t12 = v_start;
+        int64_t t13 = v_end;
+        NrString_retain(t11);
+        nr_m_String_slice(self, t11, t12, t13);
+        NrString_release(t11);
+    }
+    NrString_release(v_whole);
 }
 
 NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text) {
@@ -3165,120 +3726,120 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text) {
     uint8_t v_over = 0; (void)v_over;
     uint8_t v_positive = 0; (void)v_positive;
     uint8_t v_tooBig = 0; (void)v_tooBig;
-    /* line 222 */
+    /* line 252 */
     v_k = 0LL;
-    /* line 223 */
+    /* line 253 */
     v_negative = 0;
     int64_t t1 = NrString_len(v_text);
     v_negative = t1 > 0LL;
-    /* line 224 */
+    /* line 254 */
     if ((v_negative)) {
-        /* line 224 */
+        /* line 254 */
         int64_t t2 = NrString_at(v_text, 0LL);
         v_negative = t2 == 45LL;
     }
-    /* line 225 */
+    /* line 255 */
     if ((v_negative)) {
-        /* line 225 */
+        /* line 255 */
         v_k = 1LL;
     }
-    /* line 226 */
+    /* line 256 */
     v_ok = 0;
     int64_t t3 = v_k;
     int64_t t4 = NrString_len(v_text);
     v_ok = t3 < t4;
-    /* line 228 */
+    /* line 258 */
     v_value = 0LL;
-    /* line 229 */
+    /* line 259 */
     for (;;) {
-        /* line 230 */
+        /* line 260 */
         v_more = 0;
         int64_t t5 = v_k;
         int64_t t6 = NrString_len(v_text);
         v_more = t5 < t6;
-        /* line 231 */
+        /* line 261 */
         if (!(v_more)) {
-            /* line 231 */
+            /* line 261 */
             break;
         }
-        /* line 232 */
+        /* line 262 */
         v_digit = NrString_at(v_text, v_k);
-        /* line 233 */
+        /* line 263 */
         v_digit -= 48LL;
-        /* line 234 */
+        /* line 264 */
         v_wrong = 0;
         int64_t t7 = v_digit;
         v_wrong = t7 < 0LL;
-        /* line 235 */
+        /* line 265 */
         v_high = 0;
         int64_t t8 = v_digit;
         v_high = t8 > 9LL;
-        /* line 236 */
+        /* line 266 */
         uint8_t t9 = v_high;
         v_wrong = v_wrong || t9;
-        /* line 237 */
+        /* line 267 */
         v_edge = 0;
         int64_t t10 = v_value;
         v_edge = t10 == -922337203685477580LL;
-        /* line 238 */
+        /* line 268 */
         v_big = 0;
         int64_t t11 = v_digit;
         v_big = t11 > 8LL;
-        /* line 239 */
+        /* line 269 */
         uint8_t t12 = v_big;
         v_edge = v_edge && t12;
-        /* line 240 */
+        /* line 270 */
         v_over = 0;
         int64_t t13 = v_value;
         v_over = t13 < -922337203685477580LL;
-        /* line 241 */
+        /* line 271 */
         uint8_t t14 = v_edge;
         v_over = v_over || t14;
-        /* line 242 */
+        /* line 272 */
         uint8_t t15 = v_over;
         v_wrong = v_wrong || t15;
-        /* line 243 */
+        /* line 273 */
         if ((v_wrong)) {
-            /* line 243 */
+            /* line 273 */
             v_ok = 0;
-            /* line 243 */
+            /* line 273 */
             break;
         }
-        /* line 244 */
+        /* line 274 */
         v_value *= 10LL;
-        /* line 245 */
+        /* line 275 */
         int64_t t16 = v_digit;
         v_value -= t16;
-        /* line 246 */
+        /* line 276 */
         v_k += 1LL;
     }
-    /* line 248 */
+    /* line 278 */
     v_positive = v_negative;
-    /* line 249 */
+    /* line 279 */
     v_positive = !v_positive;
-    /* line 250 */
+    /* line 280 */
     v_tooBig = 0;
     int64_t t17 = v_value;
     v_tooBig = t17 < -9223372036854775807LL;
-    /* line 251 */
+    /* line 281 */
     uint8_t t18 = v_positive;
     v_tooBig = v_tooBig && t18;
-    /* line 252 */
+    /* line 282 */
     if ((v_tooBig)) {
-        /* line 252 */
+        /* line 282 */
         v_ok = 0;
     }
-    /* line 253 */
+    /* line 283 */
     uint8_t t19 = v_ok;
     v_positive = v_positive && t19;
-    /* line 254 */
+    /* line 284 */
     if ((v_positive)) {
-        /* line 254 */
+        /* line 284 */
         v_value *= -1LL;
     }
-    /* line 255 */
+    /* line 285 */
     if ((v_ok)) {
-        /* line 255 */
+        /* line 285 */
         int64_t t20 = v_value;
         (*self) = t20;
     }
@@ -3286,7 +3847,7 @@ NR_FN void nr_m_Int_parse(int64_t *self, NrString * v_text) {
 
 NR_FN void nr_m_Float_parse(double *self, NrString * v_text) {
     NrString_retain(v_text);
-    /* line 261 */
+    /* line 291 */
     {
         char buf[64];
         long n = NrString_len(v_text);
@@ -3472,123 +4033,6 @@ static void nr_module1(void) {
     nr_x1_console = v_console;
 }
 
-NR_FN void nr_block11(int64_t *self, int64_t v_i) {
-    /* line 21 */
-    int64_t t1 = v_i;
-    (*self) = t1;
-    int64_t t2 = v_i;
-    (*self) *= t2;
-}
-
-NR_FN void nr_block12(int64_t *self, int64_t v_s) {
-    /* line 29 */
-    int64_t t1 = v_s;
-    (*self) = t1;
-}
-
-NR_FN void nr_block13(int64_t *self, int64_t v_s) {
-    /* line 38 */
-    int64_t t1 = v_s;
-    (*self) += t1;
-}
-
-NR_FN void nr_block14(int64_t *self, int64_t v_s) {
-    uint8_t v_larger = 0; (void)v_larger;
-    /* line 40 */
-    v_larger = 0;
-    int64_t t1 = v_s;
-    int64_t t2 = (*self);
-    v_larger = t1 > t2;
-    /* line 40 */
-    if ((v_larger)) {
-        /* line 40 */
-        int64_t t3 = v_s;
-        (*self) = t3;
-    }
-}
-
-NR_FN void nr_block15(NrString * *self, int64_t v_s) {
-    /* line 46 */
-    nr_str_append(self, "#", 1);
-    int64_t t1 = v_s;
-    nr_str_append_int(self, t1);
-}
-
-NR_FN void nr_block16(NrString * *self, NrString * v_label) {
-    uint8_t v_notFirst = 0; (void)v_notFirst;
-    /* line 53 */
-    v_notFirst = 0;
-    int64_t t1 = NrString_len((*self));
-    v_notFirst = t1 > 0LL;
-    /* line 54 */
-    if ((v_notFirst)) {
-        /* line 54 */
-        nr_str_append(self, ", ", 2);
-    }
-    /* line 55 */
-    NrString * t2 = v_label;
-    NrString_retain(t2);
-    nr_str_append_str(self, t2);
-    NrString_release(t2);
-}
-
-NR_FN void nr_block17(nr_R_Point *self, int64_t v_i) {
-    /* line 61 */
-    int64_t t1 = v_i;
-    { int64_t *t2 = &(self)->f_x;
-        (*t2) = t1;
-    }
-    /* line 62 */
-    int64_t t3 = v_i;
-    { int64_t *t4 = &(self)->f_y;
-        (*t4) = t3;
-    }
-    { int64_t *t5 = &(self)->f_y;
-        (*t5) *= 2LL;
-    }
-}
-
-NR_FN void nr_block18(int64_t *self, const nr_R_Point *pv_p) {
-    /* line 67 */
-    int64_t t1 = (*pv_p).f_y;
-    (*self) = t1;
-}
-
-NR_FN void nr_block19(uint8_t *self, int64_t v_s) {
-    /* line 75 */
-    int64_t t1 = v_s;
-    (*self) = t1 > 40LL;
-}
-
-NR_FN void nr_block20(uint8_t *self, int64_t v_s) {
-    /* line 77 */
-    int64_t t1 = v_s;
-    (*self) = t1 > 1000LL;
-}
-
-NR_FN void nr_block21(int64_t *self, int64_t v_i) {
-    /* line 85 */
-    int64_t t1 = v_i;
-    (*self) = t1;
-}
-
-NR_FN void nr_block22(int64_t *self, int64_t v_i) {
-    /* line 86 */
-    int64_t t1 = v_i;
-    (*self) = t1;
-}
-
-NR_FN void nr_block23(int64_t *self, int64_t v_i) {
-    /* line 92 */
-    (*self) += 1LL;
-}
-
-NR_FN void nr_block24(int64_t *self, int64_t v_i) {
-    /* line 94 */
-    int64_t t1 = v_i;
-    (*self) = t1;
-}
-
 static void nr_main(void) {
     int64_t v_console = -1; (void)v_console;
     NrRange v_ten = ((NrRange){0, 0, 1}); (void)v_ten;
@@ -3620,215 +4064,147 @@ static void nr_main(void) {
     /* line 21 */
     nr_A_Ints_assign(&v_squares, NULL);
     NrRange t1 = v_ten;
-    { NrRange t2 = t1; long t3 = nr_range_len(t2); int64_t t5 = t2.from;
-        for (long t4 = 0; t4 < t3; t4++, t5 += t2.step) {
-            int64_t t6 = 0;
-            nr_block11(&t6, t5);
-            nr_A_Ints_push(&v_squares, t6);
-        }
-    }
+    nr_m_Ints_collect_7(&v_squares, &t1);
     /* line 22 */
     NrString_assign(&v_line, NULL);
     /* line 23 */
     nr_str_append(&v_line, "squares ", 8);
-    nr_A_Ints * t7 = v_squares;
-    nr_A_Ints_retain(t7);
-    nr_f_Ints(&v_line, t7);
-    nr_A_Ints_release(t7);
+    nr_A_Ints * t2 = v_squares;
+    nr_A_Ints_retain(t2);
+    nr_f_Ints(&v_line, t2);
+    nr_A_Ints_release(t2);
     /* line 24 */
-    NrBox *t8 = nr_box_String(v_line);
-    nr_send(v_console, t8);
-    nr_Object_release(t8);
+    NrBox *t3 = nr_box_String(v_line);
+    nr_send(v_console, t3);
+    nr_Object_release(t3);
     /* line 27 */
     v_limit = 50LL;
     /* line 28 */
     nr_A_Ints_assign(&v_small, NULL);
-    nr_A_Ints * t9 = v_squares;
-    nr_A_Ints_retain(t9);
-    { nr_A_Ints * t10 = t9; nr_A_Ints_retain(t10);
-        for (long t12 = 0; t12 < nr_A_Ints_len(t10); t12++) {
-            int64_t t13 = t10->data[t12];
-            int64_t t14 = 0;
-            nr_block12(&t14, t13);
-            nr_A_Ints_push(&v_small, t14);
-        }
-        nr_A_Ints_release(t10);
-    }
-    nr_A_Ints_release(t9);
-    int64_t t15 = v_limit;
-    nr_m_Ints_filter_4(&v_small, t15);
+    nr_A_Ints * t4 = v_squares;
+    nr_A_Ints_retain(t4);
+    nr_m_Ints_collect_8(&v_small, t4);
+    nr_A_Ints_release(t4);
+    int64_t t5 = v_limit;
+    nr_m_Ints_filter_5(&v_small, t5);
     nr_m_Ints_map_2(&v_small);
     /* line 32 */
     NrString_assign(&v_line, NULL);
     /* line 33 */
     nr_str_append(&v_line, "small squares, plus 1000 ", 25);
-    nr_A_Ints * t16 = v_small;
-    nr_A_Ints_retain(t16);
-    nr_f_Ints(&v_line, t16);
-    nr_A_Ints_release(t16);
+    nr_A_Ints * t6 = v_small;
+    nr_A_Ints_retain(t6);
+    nr_f_Ints(&v_line, t6);
+    nr_A_Ints_release(t6);
     /* line 34 */
-    NrBox *t17 = nr_box_String(v_line);
-    nr_send(v_console, t17);
-    nr_Object_release(t17);
+    NrBox *t7 = nr_box_String(v_line);
+    nr_send(v_console, t7);
+    nr_Object_release(t7);
     /* line 37 */
     v_sum = 0LL;
     /* line 38 */
-    nr_A_Ints * t18 = v_squares;
-    { nr_A_Ints * t19 = t18; nr_A_Ints_retain(t19);
-        for (long t21 = 0; t21 < nr_A_Ints_len(t19); t21++) {
-            int64_t t22 = t19->data[t21];
-            nr_block13(&v_sum, t22);
-        }
-        nr_A_Ints_release(t19);
-    }
+    nr_A_Ints * t8 = v_squares;
+    nr_m_Int_fold_15(&v_sum, t8);
     /* line 39 */
     v_largest = 0LL;
     /* line 40 */
-    nr_A_Ints * t23 = v_squares;
-    { nr_A_Ints * t24 = t23; nr_A_Ints_retain(t24);
-        for (long t26 = 0; t26 < nr_A_Ints_len(t24); t26++) {
-            int64_t t27 = t24->data[t26];
-            nr_block14(&v_largest, t27);
-        }
-        nr_A_Ints_release(t24);
-    }
+    nr_A_Ints * t9 = v_squares;
+    nr_m_Int_fold_16(&v_largest, t9);
     /* line 41 */
     NrString_assign(&v_line, NULL);
     /* line 42 */
     nr_str_append(&v_line, "sum ", 4);
-    int64_t t28 = v_sum;
-    nr_str_append_int(&v_line, t28);
+    int64_t t10 = v_sum;
+    nr_str_append_int(&v_line, t10);
     nr_str_append(&v_line, ", largest ", 10);
-    int64_t t29 = v_largest;
-    nr_str_append_int(&v_line, t29);
+    int64_t t11 = v_largest;
+    nr_str_append_int(&v_line, t11);
     /* line 43 */
-    NrBox *t30 = nr_box_String(v_line);
-    nr_send(v_console, t30);
-    nr_Object_release(t30);
+    NrBox *t12 = nr_box_String(v_line);
+    nr_send(v_console, t12);
+    nr_Object_release(t12);
     /* line 46 */
     nr_A_Strings_assign(&v_labels, NULL);
-    nr_A_Ints * t31 = v_squares;
-    nr_A_Ints_retain(t31);
-    { nr_A_Ints * t32 = t31; nr_A_Ints_retain(t32);
-        for (long t34 = 0; t34 < nr_A_Ints_len(t32); t34++) {
-            int64_t t35 = t32->data[t34];
-            NrString * t36 = NULL;
-            nr_block15(&t36, t35);
-            nr_A_Strings_push(&v_labels, t36); NrString_release(t36);
-        }
-        nr_A_Ints_release(t32);
-    }
-    nr_A_Ints_release(t31);
+    nr_A_Ints * t13 = v_squares;
+    nr_A_Ints_retain(t13);
+    nr_m_Strings_collect_9(&v_labels, t13);
+    nr_A_Ints_release(t13);
     /* line 47 */
     NrString_assign(&v_line, NULL);
     /* line 48 */
     nr_str_append(&v_line, "labels ", 7);
-    nr_A_Strings * t37 = v_labels;
-    nr_A_Strings_retain(t37);
-    nr_f_Strings(&v_line, t37);
-    nr_A_Strings_release(t37);
+    nr_A_Strings * t14 = v_labels;
+    nr_A_Strings_retain(t14);
+    nr_f_Strings(&v_line, t14);
+    nr_A_Strings_release(t14);
     /* line 49 */
-    NrBox *t38 = nr_box_String(v_line);
-    nr_send(v_console, t38);
-    nr_Object_release(t38);
+    NrBox *t15 = nr_box_String(v_line);
+    nr_send(v_console, t15);
+    nr_Object_release(t15);
     /* line 51 */
     NrString_assign(&v_joined, NULL);
     /* line 52 */
-    nr_A_Strings * t39 = v_labels;
-    nr_A_Strings_retain(t39);
-    { nr_A_Strings * t40 = t39; nr_A_Strings_retain(t40);
-        for (long t42 = 0; t42 < nr_A_Strings_len(t40); t42++) {
-            NrString * t43 = t40->data[t42];
-            nr_block16(&v_joined, t43);
-        }
-        nr_A_Strings_release(t40);
-    }
-    nr_A_Strings_release(t39);
+    nr_A_Strings * t16 = v_labels;
+    nr_A_Strings_retain(t16);
+    nr_m_String_fold_17(&v_joined, t16);
+    nr_A_Strings_release(t16);
     /* line 57 */
-    NrBox *t44 = nr_box_String(v_joined);
-    nr_send(v_console, t44);
-    nr_Object_release(t44);
+    NrBox *t17 = nr_box_String(v_joined);
+    nr_send(v_console, t17);
+    nr_Object_release(t17);
     /* line 60 */
     nr_A_Points_assign(&v_diagonal, NULL);
-    NrRange t45 = v_ten;
-    { NrRange t46 = t45; long t47 = nr_range_len(t46); int64_t t49 = t46.from;
-        for (long t48 = 0; t48 < t47; t48++, t49 += t46.step) {
-            nr_R_Point t50 = ((nr_R_Point){0, 0});
-            nr_block17(&t50, t49);
-            nr_A_Points_push(&v_diagonal, t50);
-        }
-    }
+    NrRange t18 = v_ten;
+    nr_m_Points_collect_10(&v_diagonal, &t18);
     /* line 64 */
-    nr_m_Points_filter_5(&v_diagonal);
+    nr_m_Points_filter_6(&v_diagonal);
     nr_m_Points_map_3(&v_diagonal);
     /* line 67 */
     nr_A_Ints_assign(&v_ys, NULL);
-    nr_A_Points * t51 = v_diagonal;
-    nr_A_Points_retain(t51);
-    { nr_A_Points * t52 = t51; nr_A_Points_retain(t52);
-        for (long t54 = 0; t54 < nr_A_Points_len(t52); t54++) {
-            nr_R_Point t55 = t52->data[t54];
-            int64_t t56 = 0;
-            nr_block18(&t56, &t55);
-            nr_A_Ints_push(&v_ys, t56);
-        }
-        nr_A_Points_release(t52);
-    }
-    nr_A_Points_release(t51);
+    nr_A_Points * t19 = v_diagonal;
+    nr_A_Points_retain(t19);
+    nr_m_Ints_collect_11(&v_ys, t19);
+    nr_A_Points_release(t19);
     /* line 68 */
     NrString_assign(&v_line, NULL);
     /* line 69 */
     nr_str_append(&v_line, "diagonal ", 9);
-    nr_A_Points * t57 = v_diagonal;
-    nr_A_Points_retain(t57);
-    nr_f_Points(&v_line, t57);
-    nr_A_Points_release(t57);
+    nr_A_Points * t20 = v_diagonal;
+    nr_A_Points_retain(t20);
+    nr_f_Points(&v_line, t20);
+    nr_A_Points_release(t20);
     nr_str_append(&v_line, ", ys ", 5);
-    nr_A_Ints * t58 = v_ys;
-    nr_A_Ints_retain(t58);
-    nr_f_Ints(&v_line, t58);
-    nr_A_Ints_release(t58);
+    nr_A_Ints * t21 = v_ys;
+    nr_A_Ints_retain(t21);
+    nr_f_Ints(&v_line, t21);
+    nr_A_Ints_release(t21);
     /* line 70 */
-    NrBox *t59 = nr_box_String(v_line);
-    nr_send(v_console, t59);
-    nr_Object_release(t59);
+    NrBox *t22 = nr_box_String(v_line);
+    nr_send(v_console, t22);
+    nr_Object_release(t22);
     /* line 74 */
     v_firstBig = -1LL;
     /* line 75 */
-    nr_A_Ints * t60 = v_squares;
-    { nr_A_Ints * t61 = t60; nr_A_Ints_retain(t61);
-        for (long t63 = 0; t63 < nr_A_Ints_len(t61); t63++) {
-            int64_t t64 = t61->data[t63];
-            uint8_t t65 = 0; nr_block19(&t65, t64);
-            if (t65) { v_firstBig = t64; break; }
-        }
-        nr_A_Ints_release(t61);
-    }
+    nr_A_Ints * t23 = v_squares;
+    nr_m_Int_find_19(&v_firstBig, t23);
     /* line 76 */
     v_missing = -1LL;
     /* line 77 */
-    nr_A_Ints * t66 = v_squares;
-    { nr_A_Ints * t67 = t66; nr_A_Ints_retain(t67);
-        for (long t69 = 0; t69 < nr_A_Ints_len(t67); t69++) {
-            int64_t t70 = t67->data[t69];
-            uint8_t t71 = 0; nr_block20(&t71, t70);
-            if (t71) { v_missing = t70; break; }
-        }
-        nr_A_Ints_release(t67);
-    }
+    nr_A_Ints * t24 = v_squares;
+    nr_m_Int_find_20(&v_missing, t24);
     /* line 78 */
     NrString_assign(&v_line, NULL);
     /* line 79 */
     nr_str_append(&v_line, "first square over 40: ", 22);
-    int64_t t72 = v_firstBig;
-    nr_str_append_int(&v_line, t72);
+    int64_t t25 = v_firstBig;
+    nr_str_append_int(&v_line, t25);
     nr_str_append(&v_line, ", over 1000: ", 13);
-    int64_t t73 = v_missing;
-    nr_str_append_int(&v_line, t73);
+    int64_t t26 = v_missing;
+    nr_str_append_int(&v_line, t26);
     /* line 80 */
-    NrBox *t74 = nr_box_String(v_line);
-    nr_send(v_console, t74);
-    nr_Object_release(t74);
+    NrBox *t27 = nr_box_String(v_line);
+    nr_send(v_console, t27);
+    nr_Object_release(t27);
     /* line 83 */
     v_odds = ((NrRange){0, 0, 1});
     v_odds.from = 1LL;
@@ -3841,41 +4217,29 @@ static void nr_main(void) {
     v_countdown.step = -1LL;
     /* line 85 */
     nr_A_Ints_assign(&v_oddList, NULL);
-    NrRange t75 = v_odds;
-    { NrRange t76 = t75; long t77 = nr_range_len(t76); int64_t t79 = t76.from;
-        for (long t78 = 0; t78 < t77; t78++, t79 += t76.step) {
-            int64_t t80 = 0;
-            nr_block21(&t80, t79);
-            nr_A_Ints_push(&v_oddList, t80);
-        }
-    }
+    NrRange t28 = v_odds;
+    nr_m_Ints_collect_12(&v_oddList, &t28);
     /* line 86 */
     nr_A_Ints_assign(&v_downList, NULL);
-    NrRange t81 = v_countdown;
-    { NrRange t82 = t81; long t83 = nr_range_len(t82); int64_t t85 = t82.from;
-        for (long t84 = 0; t84 < t83; t84++, t85 += t82.step) {
-            int64_t t86 = 0;
-            nr_block22(&t86, t85);
-            nr_A_Ints_push(&v_downList, t86);
-        }
-    }
+    NrRange t29 = v_countdown;
+    nr_m_Ints_collect_13(&v_downList, &t29);
     /* line 87 */
     NrString_assign(&v_line, NULL);
     /* line 88 */
     nr_str_append(&v_line, "odds ", 5);
-    nr_A_Ints * t87 = v_oddList;
-    nr_A_Ints_retain(t87);
-    nr_f_Ints(&v_line, t87);
-    nr_A_Ints_release(t87);
+    nr_A_Ints * t30 = v_oddList;
+    nr_A_Ints_retain(t30);
+    nr_f_Ints(&v_line, t30);
+    nr_A_Ints_release(t30);
     nr_str_append(&v_line, ", countdown ", 12);
-    nr_A_Ints * t88 = v_downList;
-    nr_A_Ints_retain(t88);
-    nr_f_Ints(&v_line, t88);
-    nr_A_Ints_release(t88);
+    nr_A_Ints * t31 = v_downList;
+    nr_A_Ints_retain(t31);
+    nr_f_Ints(&v_line, t31);
+    nr_A_Ints_release(t31);
     /* line 89 */
-    NrBox *t89 = nr_box_String(v_line);
-    nr_send(v_console, t89);
-    nr_Object_release(t89);
+    NrBox *t32 = nr_box_String(v_line);
+    nr_send(v_console, t32);
+    nr_Object_release(t32);
     /* line 90 */
     v_teens = ((NrRange){0, 0, 1});
     v_teens.from = 13LL;
@@ -3883,48 +4247,38 @@ static void nr_main(void) {
     /* line 91 */
     v_count = 0LL;
     /* line 92 */
-    NrRange t90 = v_teens;
-    { NrRange t91 = t90; long t92 = nr_range_len(t91); int64_t t94 = t91.from;
-        for (long t93 = 0; t93 < t92; t93++, t94 += t91.step) {
-            nr_block23(&v_count, t94);
-        }
-    }
+    NrRange t33 = v_teens;
+    nr_m_Int_fold_18(&v_count, &t33);
     /* line 93 */
     v_nothing = ((NrRange){0, 0, 1});
     v_nothing.from = 5LL;
     v_nothing.until = 5LL;
     /* line 94 */
     nr_A_Ints_assign(&v_none, NULL);
-    NrRange t95 = v_nothing;
-    { NrRange t96 = t95; long t97 = nr_range_len(t96); int64_t t99 = t96.from;
-        for (long t98 = 0; t98 < t97; t98++, t99 += t96.step) {
-            int64_t t100 = 0;
-            nr_block24(&t100, t99);
-            nr_A_Ints_push(&v_none, t100);
-        }
-    }
+    NrRange t34 = v_nothing;
+    nr_m_Ints_collect_14(&v_none, &t34);
     /* line 95 */
     NrString_assign(&v_line, NULL);
     /* line 96 */
     nr_str_append(&v_line, "teens ", 6);
-    int64_t t101 = v_count;
-    nr_str_append_int(&v_line, t101);
+    int64_t t35 = v_count;
+    nr_str_append_int(&v_line, t35);
     nr_str_append(&v_line, ", empty range gives ", 20);
-    nr_A_Ints * t102 = v_none;
-    nr_A_Ints_retain(t102);
-    nr_f_Ints(&v_line, t102);
-    nr_A_Ints_release(t102);
+    nr_A_Ints * t36 = v_none;
+    nr_A_Ints_retain(t36);
+    nr_f_Ints(&v_line, t36);
+    nr_A_Ints_release(t36);
     /* line 97 */
-    NrBox *t103 = nr_box_String(v_line);
-    nr_send(v_console, t103);
-    nr_Object_release(t103);
+    NrBox *t37 = nr_box_String(v_line);
+    nr_send(v_console, t37);
+    nr_Object_release(t37);
     /* line 100 */
     v_three = ((NrRange){0, 0, 1});
     v_three.from = 1LL;
     v_three.until = 4LL;
     /* line 101 */
-    int64_t t104 = v_console;
-    nr_m_Range_each_1(&v_three, t104);
+    int64_t t38 = v_console;
+    nr_m_Range_each_1(&v_three, t38);
     nr_finish();
     nr_A_Ints_release(v_squares);
     NrString_release(v_line);

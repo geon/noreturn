@@ -156,11 +156,18 @@ A method takes a block with a parameter declared `Block`, and runs it with
 statement. The block's parameter classes are those of x, a and b. A method
 is compiled once per block it is given, `do` is a direct C call, and the
 copies the block uses travel as extra C arguments. A block goes down only:
-to `do`, to a `Block` parameter, to `collect`, `fold` and `find`, and into
+to `do`, to a `Block` parameter, to `run`, and into
 the blocks written inside the method it was given to. It is never stored in
 a variable, a field, an array or a box, and never sent, so it can't outlive
 the call it was given to. A block run with two sets of classes in one place
 isn't supported yet.
+
+A method parameter without a class is typed by use, like a block's: the
+method is compiled once per class it is given. In a method's body, a class
+parameter of its receiver's class means its binding. With these, `each`,
+`map`, `filter`, `collect`, `fold` and `find` are prelude methods; `fold` and
+`find` are defined on `Object`, which every class inherits from, so every
+class understands them.
 
 Methods and blocks have variables but no address: they run as part of the
 actor that calls them (the main program counts as an actor). A send in a

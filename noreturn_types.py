@@ -32,9 +32,10 @@ def c_names(text):
 class Scope:
     """The variables of one frame. Blocks with parameters see their creator's scope."""
 
-    def __init__(self, parent=None, accepts=OBJECT):
+    def __init__(self, parent=None, accepts=OBJECT, cls=None):
         self.vars = {}
         self.parent = parent
+        self.cls = cls  # a method's receiver class: what its class parameters mean
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
 
     def lookup(self, name):
@@ -42,6 +43,14 @@ class Scope:
         while s:
             if name in s.vars:
                 return s.vars[name]
+            s = s.parent
+        return None
+
+    def receiver_class(self):
+        s = self
+        while s:
+            if s.cls:
+                return s.cls
             s = s.parent
         return None
 
@@ -74,7 +83,7 @@ class Classes:
             if s.target[0] != "class":
                 continue
             cls = s.target[1]
-            if cls == OBJECT or cls in self.closed:
+            if cls in self.closed or (cls == OBJECT and any(m.name != "define" for m in s.msgs)):
                 if s.let:
                     continue  # its let made it a closed Object, gathered already
                 raise CompileError(s.line, f"a closed Object has no methods or format of its own; "
@@ -152,12 +161,11 @@ class Classes:
                         raise CompileError(m.line, f"{params[0]} is the receiver: its class is {cls}, "
                                                    "so it isn't declared")
                     for p, c in zip(params[1:], declared[1:]):
-                        if not c:
-                            raise CompileError(m.line, f"{m.args[0].val}: declare the class of {p}, "
-                                                       f"as in [ {params[0]} {p} Int | ... ]")
-                        if c not in self.parent and not self.is_param(cls, c) and c != "Block":
+                        if c and c not in self.parent and not self.is_param(cls, c) and c != "Block":
                             raise CompileError(m.line, f"{m.args[0].val}: {c} is not a parameter of {cls}")
                     self.methods[(cls, m.args[0].val)] = block
+        if "Array" in self.params:  # String's elements, built in, are its Item too
+            self.bindings.setdefault("String", {})[self.params["Array"][0]] = "Byte"
 
     def params_of(self, cls):
         """The parameters of a class: its ancestors' first, then its own."""
@@ -317,6 +325,11 @@ def block_key(t):
     return (id(t[1]), id(t[2]))
 
 
+def use_key(t):
+    """What tells the versions of a method apart, for a parameter typed by use."""
+    return block_key(t) if is_block(t) else t
+
+
 class Checker:
     def __init__(self, modules, closed):
         """modules: each with .stmts, in the order they run (dependencies first).
@@ -337,13 +350,14 @@ class Checker:
                     for msg in s.msgs:
                         if msg.name in ("define", "format"):
                             self.block_module[id(msg.args[-1])] = k
-        self.checked_methods = set()  # (method name, receiver class, blocks): bodies already checked
+        self.checked_methods = set()  # (method name, receiver class, given): bodies already checked
         self.checked_blocks = set()
         # (id of a block Arg, id of the scope it is written in) -> every scope it was
         # checked in. A block inside a method is checked once per class the method is.
         self.block_scopes = {}
-        # id of a method's block -> [(class, the blocks it is given, scope)]: the method
-        # is compiled once per class, and per block given to a Block parameter.
+        # id of a method's block -> [(class, what its parameters typed by use are
+        # given, scope)]: the method is compiled once per class, and per block or
+        # class given to those.
         self.method_instances = {}
         # How many loop and for bodies enclose the statement being checked:
         # where stop may go.
@@ -414,9 +428,10 @@ class Checker:
             self.check_stmts(module.stmts, scope)
         # Methods no call reached are still checked, on the class that defines them,
         # unless it has a parameter still unbound: those are checked per binding.
-        # Nor is one taking a block: it is checked with each block it is given.
+        # Nor is one taking a block or a parameter without a class: it is checked
+        # with each one it is given.
         for (cls, name), block in self.classes.methods.items():
-            if self.classes.unbound(cls) or "Block" in block.param_classes[1:]:
+            if self.classes.unbound(cls) or {None, "Block"} & set(block.param_classes[1:]):
                 continue
             declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
             self.check_method(name, cls, declared, block.line)
@@ -511,10 +526,8 @@ class Checker:
         name = a.val
         if name in LITERALS:
             return {"true": "Bool", "false": "Bool", "nil": "Nil"}[name]
-        if name[0].isupper() and name not in self.classes.parent and name in self.classes.all_params():
-            raise CompileError(a.line, f"{name} is a class parameter: it can name a class in field and "
-                                       "method parameter declarations, not here")
         if name[0].isupper():  # a class used as a value: a copy of its prototype
+            name = self.class_named(name, scope, a.line)
             if name in self.classes.parent and not self.classes.has_prototype(name):
                 raise CompileError(a.line, f"{name} is abstract: it has no instance to copy"
                                            f"{self.classes.abstract_reason(name)}")
@@ -523,6 +536,18 @@ class Checker:
         if t is None:
             raise CompileError(a.line, f"'{name}' is used before its let")
         return t
+
+    def class_named(self, name, scope, line):
+        """What a class name means here: in a method, one of its receiver's class
+        parameters means its binding (a Byte read as an Int)."""
+        if name in self.classes.parent or name not in self.classes.all_params():
+            return name
+        cls = scope.receiver_class()
+        found = self.classes.resolve(cls, name) if cls and self.classes.is_param(cls, name) else None
+        if found is None:
+            raise CompileError(line, f"{name} is a class parameter: it means a class only in a method "
+                                     "of a class it is bound in")
+        return "Int" if found == "Byte" else found
 
     def path_type(self, root, segs, scope, line):
         t = scope.lookup(root)
@@ -586,8 +611,12 @@ class Checker:
             raise CompileError(line, f"{cls} does not understand '{name}'")
         params, stmts = block.val
         # A parameter's class may be one of cls's parameters: here it means its binding.
-        declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
+        # One without a class takes the class it is given.
+        declared = [c if c in (None, "Block") else self.classes.resolve(cls, c) or OBJECT
+                    for c in block.param_classes[1:]]
         for p, want, got in zip(params[1:], declared, arg_types):
+            if want is None:
+                continue
             if want == "Block":
                 if not is_block(got):
                     raise CompileError(line, f"{name}: {p} is a Block, got {name_of(got)}")
@@ -597,18 +626,30 @@ class Checker:
             if not self.fits(want, got):
                 raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")
         # The body is checked once per receiver class, with the declared classes,
-        # and once per block given to a Block parameter: it runs that block.
-        types = [cls] + [got if want == "Block" else want for want, got in zip(declared, arg_types)]
-        blocks = tuple(t for t in types if is_block(t))
-        key = (name, cls, tuple(map(block_key, blocks)))
+        # and once per block given to a Block parameter (it runs that block) and
+        # per class given to a parameter without one.
+        types, given = [cls], []
+        for want, got in zip(declared, arg_types):
+            types.append(got if want in (None, "Block") else want)
+            if want in (None, "Block"):
+                given.append(got)
+        given = tuple(given)
+        key = (name, cls, tuple(map(use_key, given)))
         if key in self.checked_methods:
             return
         self.checked_methods.add(key)
-        scope = Scope(self.home(block))
+        scope = Scope(self.home(block), cls=cls)
         scope.vars.update(zip(params, types))
-        self.method_instances.setdefault(id(block), []).append((cls, blocks, scope))
+        self.method_instances.setdefault(id(block), []).append((cls, given, scope))
         loops, self.loops = self.loops, 0
-        self.check_stmts(stmts, scope)
+        try:
+            self.check_stmts(stmts, scope)
+        except CompileError as e:
+            # A method of another file, failing for what this call gives it: the
+            # call is where to look, and the method's line says why.
+            if e.file == getattr(line, "file", None):
+                raise
+            raise CompileError(line, f"{name}: {e.msg} (at {e.file or 'the main file'}, line {int(e.line)})")
         self.loops = loops
 
     # -- messages
@@ -722,11 +763,11 @@ class Checker:
             return
         args = [self.type_of(a, scope) for a in m.args]
         # A block goes to a method's Block parameter, or to a message that runs it.
-        runs = {"do": 0, "run": 1, "collect": 1, "fold": 1, "find": 1}
+        runs = {"do": 0, "run": 1}
         for k, at in enumerate(args):
             if is_block(at) and name in BUILTINS and runs.get(name) != k:
                 raise CompileError(line, f"{name}: a block goes only to do, to a Block parameter, "
-                                         "or to collect, fold and find")
+                                         "or to run")
         if name != ":=":
             self.opaque(t, line, name)
         if name == ":=":
@@ -777,27 +818,6 @@ class Checker:
             if not (self.classes.dynamic(t) or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
                 raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
             self.expect("Int", args[0], line, name)
-        elif name == "find":
-            elem = self.classes.source_element(args[0])
-            if elem is None:
-                raise CompileError(line, f"find: expected an array or a Range to search, got {name_of(args[0])}")
-            if not self.same(t, elem):
-                raise CompileError(line, f"find: this is {name_of(t)}, cannot hold {name_of(elem)}")
-            self.check_function(args[1], ["Bool", elem], line, "find")
-        elif name in ("collect", "fold"):
-            elem = self.classes.source_element(args[0])
-            if elem is None:
-                raise CompileError(line, f"{name}: expected an array or a Range to step through, "
-                                         f"got {name_of(args[0])}")
-            if name == "collect":
-                if not self.classes.is_array(t):
-                    raise CompileError(line, f"collect: the receiver must be an array, got {name_of(t)}")
-                item = self.classes.element(t)
-                if not self.classes.has_prototype(item):
-                    raise CompileError(line, f"collect: {t} holds {item}, which has no instance to start from")
-                self.check_function(args[1], [item, elem], line, "collect")
-            else:
-                self.check_function(args[1], [t, elem], line, "fold")
         elif name in ("push", "pop", "put", "swap"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")

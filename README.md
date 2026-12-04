@@ -87,7 +87,7 @@ Pair define set [ pair a First b Second | pair.first := a; pair.second := b ]
 let Entry Pair of String Int        # set takes a String and an Int
 ```
 
-`Array` is declared the same way, in the prelude: `Array param Item`. So `Array of Int` binds `Item`, and a method on `Array` can take an element: `Array define pushTwice [ items a Item b Item | ... ]`. A class with a parameter still open is abstract. See `examples/generics.noreturn`.
+`Array` is declared the same way, in the prelude: `Array param Item`. So `Array of Int` binds `Item`, and a method on `Array` can take an element: `Array define pushTwice [ items a Item b Item | ... ]`. A class with a parameter still open is abstract. In a method's body a class parameter means its binding: `let spare Item` is a copy of the element class's prototype. See `examples/generics.noreturn`.
 
 Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class, and a class with an unbound parameter. `Address`'s prototype is nowhere; `run` binds an address to a new actor.
 
@@ -164,7 +164,7 @@ let disks Range from 13 until -1 by -1    # 13 down to 0
 let squares Ints collect ten [ s i | s := i * i ]
 ```
 
-`each`, `map` and `filter` are prelude methods, written with `do` (see Blocks and methods); `collect`, `fold` and `find` are built in, since their source can be any array. All of them call the block directly, with no closure. See `examples/pipelines.noreturn`.
+All six are prelude methods, written with `do` (see Blocks and methods), and they call the block directly, with no closure. See `examples/pipelines.noreturn`.
 
 A block with parameters can change only its receiver. When a loop has to change several variables as it goes, `for` runs a body once per element of a source, and the body can change anything around it:
 
@@ -244,7 +244,15 @@ Array define quicksort [ items first Int last Int |
 numbers filter [ keep n | keep < n limit ]
 ```
 
-A method declares every parameter but the receiver, whose class is the class the method is defined on. A block written where a message runs it, like `filter`'s, gets its classes from the message; declaring them is allowed, and must agree.
+A method declares its parameters' classes, but not the receiver's, which is the class the method is defined on. A parameter without a class takes whatever class it is given: the method is compiled once for each, like a template. The prelude's `fold` steps through any source:
+
+```
+Object define fold [ total source f Block |
+    for element source [ total do f element ]
+]
+```
+
+A method defined on `Object` is understood by every class. An error that a call causes in another file's method is reported at the call, with the method's line. A block written where a message runs it, like `filter`'s, gets its classes from the message; declaring them is allowed, and must agree.
 
 Blocks capture outer variables by value.
 

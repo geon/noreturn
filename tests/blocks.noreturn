@@ -5,6 +5,7 @@
 import "console" console
 
 let Ints Array of Int
+let Strings Array of String
 let Point Record
     field x Int
     field y Int
@@ -101,4 +102,29 @@ three times [ n | let line String; line append "times " append n; send console l
 pts.0 do [ p | p.y := 99 ]
 let line String
 line append numbers append " " append total append " " append pts.0.y
+send console line
+
+# ---- parameters typed by use, and class parameters in bodies ----
+
+# value has no class: a version for each class it is given.
+String define twiceOf [ text value |
+    text append value append value
+]
+# Item means the receiver's element class.
+Array define pushFresh [ items |
+    let fresh Item
+    items push fresh
+]
+let doubled String
+doubled twiceOf 7
+doubled append " "
+doubled twiceOf "ab"
+doubled append " "
+doubled twiceOf by
+let names Strings
+names pushFresh
+let ints Ints
+ints pushFresh
+let line String
+line append doubled append " " append names.length append " " append ints
 send console line

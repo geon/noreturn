@@ -102,6 +102,36 @@ Array define filter [ items f Block |
     ]
 ]
 
+# The receiver is the destination; source is an array or a Range.
+
+# `items collect source [ item element | ... ]`: one new item per element,
+# starting as a copy of the prototype, filled in by the block.
+Array define collect [ items source f Block |
+    for element source [
+        let item Item
+        item do f element
+        items push item
+    ]
+]
+
+# `total fold source [ total element | ... ]`: the receiver takes in each element.
+Object define fold [ total source f Block |
+    for element source [ total do f element ]
+]
+
+# `found find source [ answer element | ... ]`: the first element the block
+# answers true for. If none does, the receiver stays as it was.
+Object define find [ found source f Block |
+    for element source [
+        let answer Bool
+        answer do f element
+        if answer [
+            found := element
+            stop
+        ]
+    ]
+]
+
 # ---- Strings: text over Array of Byte. Positions count bytes. ----
 
 # `position indexOfFrom text needle start`: where needle first occurs in text,

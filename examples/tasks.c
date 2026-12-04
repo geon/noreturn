@@ -2611,13 +2611,16 @@ NR_FN void nr_run(int64_t *self, void *env, NrBody body, NrDrop drop) {
 }
 
 /* ---- waiting on file descriptors ----
- * nr_watch(fd, addr): when fd can be read (or is closed), the actor at addr
- * gets one message, nil, from nowhere (-1); it calls nr_watch again for the
- * next. nr_unwatch(fd) forgets fd, before it is closed and its number reused.
+ * nr_watch_events(fd, addr, events): when fd can be read (POLLIN), written
+ * (POLLOUT), or is closed, the actor at addr gets one message, nil, from
+ * nowhere (-1), and fd is no longer watched; the actor watches it again for
+ * the next. Each fd has one watch: this replaces what was watched on it, and
+ * events 0 forgets it. nr_watch(fd, addr) watches for reading;
+ * nr_unwatch(fd) forgets fd, before it is closed and its number reused.
  * std/network is built on these. A thread of its own polls the watched
  * descriptors, and a pipe wakes it when they change. */
 
-typedef struct { int fd; int64_t addr; } NrWatch;
+typedef struct { int fd; short events; int64_t addr; } NrWatch;
 static NrWatch *nr_watches;
 static int nr_capwatches;
 static int nr_wake[2];  /* the poller's pipe */
@@ -2642,7 +2645,7 @@ static void *nr_poller(void *unused) {
         pthread_mutex_unlock(&nr_lock);
         fds[0].fd = nr_wake[0];
         fds[0].events = POLLIN;
-        for (int k = 0; k < n; k++) { fds[k + 1].fd = seen[k].fd; fds[k + 1].events = POLLIN; }
+        for (int k = 0; k < n; k++) { fds[k + 1].fd = seen[k].fd; fds[k + 1].events = seen[k].events; }
         while (poll(fds, (nfds_t)n + 1, -1) < 0)
             if (errno != EINTR) nr_fail("poll failed");
         char drain[64];
@@ -2651,7 +2654,7 @@ static void *nr_poller(void *unused) {
          * meanwhile, as the fd was unwatched and maybe watched again. */
         pthread_mutex_lock(&nr_lock);
         for (int i = 0; i < n; i++) {
-            if (!(fds[i + 1].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            if (!(fds[i + 1].revents & (POLLIN | POLLOUT | POLLHUP | POLLERR))) continue;
             for (int k = 0; k < nr_nwatches; k++) {
                 if (nr_watches[k].fd != seen[i].fd || nr_watches[k].addr != seen[i].addr) continue;
                 nr_watches[k] = nr_watches[--nr_nwatches];
@@ -2680,31 +2683,31 @@ static void nr_wake_poller(void) {
     (void)w;
 }
 
-NR_FN void nr_watch(int fd, int64_t addr) {
-    pthread_once(&nr_poller_once, nr_start_poller);
-    pthread_mutex_lock(&nr_lock);
-    if (nr_nwatches == nr_capwatches) {
-        nr_capwatches = nr_capwatches ? nr_capwatches * 2 : 16;
-        nr_watches = realloc(nr_watches, sizeof(NrWatch) * (size_t)nr_capwatches);
-        if (!nr_watches) nr_fail("out of memory");
-    }
-    nr_watches[nr_nwatches].fd = fd;
-    nr_watches[nr_nwatches].addr = addr;
-    nr_nwatches++;
-    pthread_mutex_unlock(&nr_lock);
-    nr_wake_poller();
-}
-
-NR_FN void nr_unwatch(int fd) {
+NR_FN void nr_watch_events(int fd, int64_t addr, short events) {
+    if (events) pthread_once(&nr_poller_once, nr_start_poller);
     pthread_mutex_lock(&nr_lock);
     int k = 0;
-    for (int i = 0; i < nr_nwatches; i++)
-        if (nr_watches[i].fd != fd) nr_watches[k++] = nr_watches[i];
-    int changed = k != nr_nwatches;
-    nr_nwatches = k;
+    while (k < nr_nwatches && nr_watches[k].fd != fd) k++;
+    int changed = k < nr_nwatches || events;
+    if (!events) {
+        if (k < nr_nwatches) nr_watches[k] = nr_watches[--nr_nwatches];
+    } else {
+        if (k == nr_nwatches) {
+            if (nr_nwatches == nr_capwatches) {
+                nr_capwatches = nr_capwatches ? nr_capwatches * 2 : 16;
+                nr_watches = realloc(nr_watches, sizeof(NrWatch) * (size_t)nr_capwatches);
+                if (!nr_watches) nr_fail("out of memory");
+            }
+            nr_nwatches++;
+        }
+        nr_watches[k] = (NrWatch){fd, events, addr};
+    }
     pthread_mutex_unlock(&nr_lock);
     if (changed) nr_wake_poller();
 }
+
+NR_FN void nr_watch(int fd, int64_t addr) { nr_watch_events(fd, addr, POLLIN); }
+NR_FN void nr_unwatch(int fd) { nr_watch_events(fd, -1, 0); }
 
 /* Wait until mailbox me, the running actor's or a call's, has a message.
  * Returns it, owned, and its sender. An actor that takes a message lets the

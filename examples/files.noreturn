@@ -44,11 +44,12 @@ let line String
 line append "write into a missing directory: " append failed
 send console line
 
-# The files actor does the same on std/pool's threads: the program goes on
-# while a file is read or written, and gets the answer as a message.
+# The files actor does the same in an actor of its own for each request: the
+# program goes on while a file is read or written, and gets the answer as a
+# message.
 let write WriteFile
 write.path := path
-write.text := "written by a thread"
+write.text := "written by an actor"
 send files write
 receive written
 let read ReadFile

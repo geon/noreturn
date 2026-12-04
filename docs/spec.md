@@ -224,8 +224,8 @@ reads as `Object of Circle Nil Square`.
 ## Actors
 
 `address run value [ v | ... ]` makes address a new actor: a coroutine with
-its own stack, which runs the block once, on a copy of value, starting at the
-next turn. Only actors have mailboxes: the address is the actor's, every
+its own stack, which runs the block once, on a copy of value, on one of the
+pool's threads. Only actors have mailboxes: the address is the actor's, every
 `send` in the block, and in the methods it calls, carries it as the sender,
 and every `receive` there reads its mailbox. An actor that serves many
 messages loops around `receive`. Messages are Objects. The actor ends when
@@ -245,8 +245,12 @@ it goes anywhere, and nothing else goes where a plain Address is wanted.
 whatever it takes, so `sender`, and an address that went through an Object,
 are checked only where they are received.
 
-Actors run on one thread. Spreading them over a pool of threads would keep these
-semantics, since messages are copies, but adds nothing to the language.
+Actors run on a pool of threads, one per processor (`NR_THREADS` chooses),
+side by side and beside the main program. Since messages are copies and
+actors share no values, nothing an actor holds changes while it runs.
+Messages from one sender to one address arrive in the order they were sent;
+between senders there is no order. A system call that blocks, such as
+reading a file, holds up its actor's thread until it returns.
 
 ## Modules
 

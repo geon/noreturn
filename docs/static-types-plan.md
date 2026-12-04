@@ -443,6 +443,17 @@ Each stage ends with every example and test passing and the benchmarks run.
   reuse exact; tests/ending no longer shows a message dropped when its actor
   ends, since that ordering can't be forced from the main program alone.
   ThreadSanitizer, ASan and UBSan are clean.
+- std/pool is gone: with actors on threads, its threads only kept blocking
+  calls off the one thread there was. The files actor starts an actor per
+  request, which reads or writes with the same C functions as `readFile`
+  and `writeFile` and answers the sender. Network connections make their
+  sockets non-blocking: `flush` writes what the socket takes and keeps the
+  rest, and the connection watches for room with `nr_watch_events(fd, addr,
+  POLLIN | POLLOUT)`, which replaces the fd's one watch (0 forgets it;
+  `nr_watch` and `nr_unwatch` are built on it). So a client that stops
+  reading holds no thread: checked with one worker, a client that never
+  reads, and two that each read 4 MB. A blocking file read still holds its
+  actor's worker while it lasts.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

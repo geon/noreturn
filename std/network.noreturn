@@ -18,51 +18,12 @@
 # attaches or asks. An ask is answered with the String, or nil if the client
 # has left.
 #
-# The runtime's part is nr_watch: an actor watching a socket gets nil from
-# nowhere when it can be read. Writing is done by std/pool's threads, one
-# write at a time per connection, so a slow client holds up only its own
-# connection. A connection's actor ends when it closes, once what it was sent
+# The runtime's part is nr_watch_events: an actor watching a socket gets
+# nil from nowhere when it can be read or written. Sockets don't block: a
+# connection writes what the socket takes, keeps the rest, and watches for
+# room for it, so a slow client holds up only its own connection, and no
+# thread. A connection's actor ends when it closes, once what it was sent
 # before is written.
-
-import "pool" Done pool
-
-declare `
-    /* A write for a pool thread: the bytes, copied, since the thread can't hold a String. */
-    typedef struct {
-        NrJob job;
-        int fd;
-        char *data;
-        long len;
-    } NrSocketWrite;
-
-    /* All of it, unless the client is gone, which shows up on the reading side. */
-    static void nr_socket_write(NrJob *job) {
-        NrSocketWrite *w = (NrSocketWrite *)job;
-        long off = 0;
-        while (off < w->len) {
-            ssize_t n = write(w->fd, w->data + off, (size_t)(w->len - off));
-            if (n <= 0) break;
-            off += n;
-        }
-    }
-
-    static int64_t nr_socket_write_job(int fd, const NrString *text) {
-        NrSocketWrite *w = calloc(1, sizeof *w);
-        if (!w) nr_fail("out of memory");
-        w->job.work = nr_socket_write;
-        w->fd = fd;
-        w->len = NrString_len(text);
-        w->data = nr_alloc((size_t)w->len);
-        memcpy(w->data, text->data, (size_t)w->len);
-        return (int64_t)(intptr_t)w;
-    }
-
-    static void nr_socket_write_free(int64_t job) {
-        NrSocketWrite *w = (NrSocketWrite *)(intptr_t)job;
-        free(w->data);
-        free(w);
-    }
-`
 
 let Attach Record
 let Close Record
@@ -75,16 +36,17 @@ let Arrival Object of Connection Nil
 let Listener Address of Arrival
 let Listen Record field port Int field listener Listener
 
-# What a connection's actor takes besides: a Done from the pool when a write
-# is back, and nil from nowhere when its socket can be read.
-let ConnectionInbox Object of String Int Attach Close Done Nil
+# What a connection's actor takes besides: nil from nowhere when its socket
+# can be read or written.
+let ConnectionInbox Object of String Int Attach Close Nil
 let Inbox Address of ConnectionInbox
 
 # A connection's state. mode: 0 keep what it reads, 1 send every line to the
 # owner (attached), 2 answer one request at a time (pending: one is waiting;
-# want: 0 a line, n that many bytes). outgoing waits for the write that is out
-# (writing) to come back. closing: the owner closed it or the client left, and
-# it closes when no write is out.
+# want: 0 a line, n that many bytes). outgoing is what the socket hasn't
+# taken yet. closing: the owner closed it or the client left, and it closes
+# once outgoing is written. watching: what its socket is watched for, 1 to
+# read, 2 to write, 3 both.
 let ConnectionState Record
     field fd Int
     field listener Listener
@@ -94,8 +56,8 @@ let ConnectionState Record
     field want Int
     field buffer String
     field outgoing String
-    field writing Bool
     field closing Bool
+    field watching Int
 
 # `conn deliver`: pass on what conn has read, as its mode says.
 ConnectionState define deliver [ conn |
@@ -141,20 +103,66 @@ ConnectionState define deliver [ conn |
     ]
 ]
 
-# `conn flush`: hand what is waiting to be written to the pool, unless a write
-# is out already. The Done comes back to the connection's actor.
+# `conn take`: read what the socket has, and pass it on; if the client has
+# left, say so and close.
+ConnectionState define take [ conn |
+    let fd conn.fd
+    let buffer conn.buffer
+    let gone false
+    `
+        char tmp[4096];
+        ssize_t n = read((int)$fd, tmp, sizeof tmp);
+        if (n > 0) nr_str_append(&$buffer, tmp, (long)n);
+        else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) $gone = 1;
+    `
+    conn.buffer := buffer
+    ifElse gone [
+        let unclaimed Bool == conn.mode 0
+        ifElse unclaimed [ send conn.listener nil ] [ send conn.owner nil ]
+        conn.closing := true
+    ] [
+        conn deliver
+    ]
+]
+
+# `conn flush`: write what the socket takes of outgoing, and keep the rest.
+# If the client is gone, nothing more can be written: drop it.
 ConnectionState define flush [ conn |
-    let busy conn.writing
-    let empty Bool == conn.outgoing.length 0
-    busy || empty
-    unless busy [
+    let text conn.outgoing
+    let empty Bool == text.length 0
+    unless empty [
         let fd conn.fd
-        let text conn.outgoing
-        let job 0
-        ` $job = nr_socket_write_job((int)$fd, $text); `
-        conn.outgoing := ""
-        conn.writing := true
-        send pool job
+        let rest String
+        `
+            long n = NrString_len($text), off = 0;
+            while (off < n) {
+                ssize_t w = write((int)$fd, $text->data + off, (size_t)(n - off));
+                if (w > 0) off += w;
+                else if (w < 0 && errno == EINTR) continue;
+                else {
+                    if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                        nr_str_append(&$rest, (const char *)$text->data + off, n - off);
+                    break;
+                }
+            }
+        `
+        conn.outgoing := rest
+    ]
+]
+
+# `conn rewatch`: watch the socket for what the connection waits for: to
+# read, unless it is closing, and to write, while outgoing waits.
+ConnectionState define rewatch [ conn |
+    let want 0
+    let closing conn.closing
+    unless closing [ want := 1 ]
+    let waiting Bool > conn.outgoing.length 0
+    if waiting [ want + 2 ]
+    let same Bool == want conn.watching
+    unless same [
+        let fd conn.fd
+        ` nr_watch_events((int)$fd, nr_actor_address(), ($want & 1 ? POLLIN : 0) | ($want & 2 ? POLLOUT : 0)); `
+        conn.watching := want
     ]
 ]
 
@@ -167,48 +175,23 @@ ConnectionState define close [ conn |
 ]
 
 # `c serve`: the connection's actor, until it closes. Its messages come to
-# this method, which runs as part of the actor.
+# this method, which runs as part of the actor. After each, it writes what it
+# can, and closes once it is closing and all is written.
 ConnectionState define serve [ c |
-    let me Address
-    ` $me = nr_actor_address(); `
+    let fd c.fd
+    ` fcntl((int)$fd, F_SETFL, O_NONBLOCK); `
+    c rewatch
     loop [
         let message ConnectionInbox
         receive message sender
-        let closing c.closing          # closing: only writes coming back matter now
+        let closing c.closing          # closing: only writing what is left matters now
         match message
-            Done [ d |
-                let job d.job
-                ` nr_socket_write_free($job); `
-                c.writing := false
-                c flush
-            ]
-            Nil [                      # from nowhere: the socket can be read
-                unless closing [
-                    let fd c.fd
-                    let buffer c.buffer
-                    let gone false
-                    `
-                        char tmp[4096];
-                        ssize_t n = read((int)$fd, tmp, sizeof tmp);
-                        if (n <= 0) $gone = 1;
-                        else nr_str_append(&$buffer, tmp, (long)n);
-                    `
-                    c.buffer := buffer
-                    ifElse gone [
-                        let unclaimed Bool == c.mode 0
-                        ifElse unclaimed [ send c.listener nil ] [ send c.owner nil ]
-                        c.closing := true
-                    ] [
-                        ` nr_watch((int)$fd, $me); `
-                        c deliver
-                    ]
-                ]
+            Nil [                      # from nowhere: the socket can be read or written
+                c.watching := 0        # the watch that fired is gone
+                unless closing [ c take ]
             ]
             String [ text |
-                unless closing [
-                    c.outgoing append text
-                    c flush
-                ]
+                unless closing [ c.outgoing append text ]
             ]
             Int [ n |
                 unless closing [
@@ -229,14 +212,13 @@ ConnectionState define serve [ c |
                     c deliver
                 ]
             ]
-            Close [ x |
-                let fd c.fd
-                ` nr_unwatch((int)$fd); `
-                c.closing := true
-            ]
-        let busy c.writing
+            Close [ x | c.closing := true ]
+        c flush
+        let written Bool == c.outgoing.length 0
         let closed c.closing
-        unless busy [ if closed [ c close; stop ] ]
+        closed && written
+        if closed [ c close; stop ]
+        c rewatch
     ]
 ]
 
@@ -283,7 +265,6 @@ let network Network run 0 [ n |
                     state.fd := client
                     state.listener := a.listener
                     let inbox Inbox run state [ c | c serve ]
-                    ` nr_watch((int)$client, $inbox); `
                     let conn Connection
                     conn := inbox
                     send a.listener conn

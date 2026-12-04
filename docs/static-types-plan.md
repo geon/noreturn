@@ -410,6 +410,19 @@ Each stage ends with every example and test passing and the benchmarks run.
   no two actors read one value, and nothing a method sees changes while it
   runs. tests/modules shows an actor started before a change, one after,
   and the main program. Benchmarks unchanged; ASan and UBSan clean.
+- Reference counts are atomic, for actors on a thread pool: retain is a
+  relaxed increment, release an acquire-release decrement (`NR_INC`,
+  `NR_DEC`), and the "only holder?" checks before changing in place are
+  relaxed loads (`NR_RC`): only a holder can raise a count, so a count of 1
+  means no other thread can be using the buffer. Making those checks acquire
+  loads made NBody 80-90% slower; relaxed, it is unchanged. Headers, the most
+  retains and releases, is about 5% slower; Sieve about 30% faster (most
+  likely inlining; not looked into). A shared buffer being copied is now
+  released, not decremented, in case its other holders let go meanwhile.
+  String literals are static NrStrings made when compiling, one per text,
+  holding a reference of their own, instead of `NR_LIT`'s buffer made on
+  first use, which two threads could both make. Copying messages between
+  actors, the alternative, was not needed.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

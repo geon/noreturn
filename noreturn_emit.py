@@ -45,11 +45,6 @@ PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "String": "NULL",
 SCALARS = ("Int", "Float", "Bool", "Address")
 
 
-def literal(text):
-    """A String literal as a C expression: its buffer, borrowed."""
-    return f"NR_LIT({c_string(text)}, {len(text.encode('utf-8'))})"
-
-
 def not_yet(line, what):
     return CompileError(line, f"not supported yet: {what}")
 
@@ -98,6 +93,7 @@ class Emitter:
         # (id of the method's block, class, use_keys of what it is given) -> C function
         self.method_names = {}
         self.block_frames = {}  # a block's key -> the Frame of its C function
+        self.literals = {}  # text -> its static NrString
         self.top_done = {}  # a module's scope -> its shared values, once its top level is generated
         # The top-level values methods read, or other modules import: members of
         # NrShared. [(member, C type, class)]
@@ -302,6 +298,18 @@ class Emitter:
         params, stmts = block.val
         Frame(self, fn, scope, params[0], params[1:], stmts, cls="String").generate()
 
+    def literal(self, text):
+        """A String literal as a C expression: its buffer, borrowed. A static
+        buffer made when compiling, one per text, which its own reference keeps
+        from ever being freed or changed in place."""
+        n = len(text.encode("utf-8"))
+        if not n:
+            return "NULL"
+        if text not in self.literals:
+            self.literals[text] = name = self.new_name("nr_lit")
+            self.globals.append(f"static NrString {name} = {{1, {n}, {n}, {{{c_string(text)}}}}};")
+        return f"(&{self.literals[text]})"
+
     def shared_member(self, scope, name):
         """A module's top-level value in NrShared."""
         return f"g{self.checker.scopes.index(scope)}_{name}"
@@ -484,7 +492,7 @@ class Emitter:
         self.functions.append((proto, [proto + " {", "    switch (cls) {"] + names
                                + ["    }", "    return \"Object\";", "}"]))
         proto = "NR_FN void nr_Object_release(NrBox *b)"
-        self.functions.append((proto, [proto + " {", "    if (!b || --b->rc) return;", "    switch (b->cls) {"]
+        self.functions.append((proto, [proto + " {", "    if (!b || NR_DEC(b->rc)) return;", "    switch (b->cls) {"]
                                + release + ["    }", "    free(b);", "}"]))
 
     def gen_method(self, m):
@@ -579,7 +587,7 @@ class Frame:
         if a.kind == "float":
             return repr(a.val), "Float"
         if a.kind == "str":
-            return literal(a.val), "String"
+            return self.em.literal(a.val), "String"
         if a.kind == "path":
             return self.path_read(a.val[0], a.val[1], line)
         name = a.val
@@ -750,7 +758,7 @@ class Frame:
                 out.append((self.block_param(a.val), "Block"))
                 continue
             c, t = self.expr(a)
-            # A literal is taken once too: each NR_LIT is a buffer of its own.
+            # A literal is taken once too: it is a buffer of its own.
             constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
                                                                              or a.val[0].isupper()))
             if not constant and c != "NULL":

@@ -2113,12 +2113,21 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
 #define NR_NOP(v) ((void)0)
 #define NR_ARRAY(A, T) NR_ARRAY_OF(A, T, NR_NOP, NR_NOP)
 
+/* Reference counts, shared by actors on different threads, so retain and
+ * release are atomic. Release orders the holder's last use of the buffer
+ * before its decrement, and the one that frees it after everyone's. A count of
+ * 1 needs no more than a plain read: only a holder can raise it, so no other
+ * thread can be using the buffer. */
+#define NR_INC(rc) __atomic_fetch_add(&(rc), 1, __ATOMIC_RELAXED)
+#define NR_DEC(rc) __atomic_sub_fetch(&(rc), 1, __ATOMIC_ACQ_REL)
+#define NR_RC(rc) __atomic_load_n(&(rc), __ATOMIC_RELAXED)
+
 #define NR_ARRAY_OF(A, T, RETAIN, RELEASE)                                          \
     typedef struct A { long rc, len, cap; T data[]; } A;                            \
     NR_FN inline long A##_len(const A *a) { return a ? a->len : 0; }               \
-    NR_FN inline void A##_retain(A *a) { if (a) a->rc++; }                         \
+    NR_FN inline void A##_retain(A *a) { if (a) NR_INC(a->rc); }                   \
     NR_FN inline void A##_release(A *a) {                                          \
-        if (!a || --a->rc) return;                                                  \
+        if (!a || NR_DEC(a->rc)) return;                                            \
         for (long k = 0; k < a->len; k++) RELEASE(a->data[k]);                      \
         free(a);                                                                    \
     }                                                                               \
@@ -2128,20 +2137,20 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
     NR_FN void A##_reserve(A **p, long cap) {                                      \
         A *a = *p;                                                                  \
         long len = A##_len(a);                                                      \
-        if (a && a->rc == 1 && a->cap >= cap) return;                               \
+        if (a && NR_RC(a->rc) == 1 && a->cap >= cap) return;                           \
         if (a && a->cap > cap) cap = a->cap;                                        \
         A *c = nr_alloc(sizeof(A) + (size_t)cap * sizeof(T));                       \
         c->rc = 1; c->len = len; c->cap = cap;                                      \
         if (len) memcpy(c->data, a->data, (size_t)len * sizeof(T));                 \
-        if (a && a->rc == 1) {                                                      \
+        if (a && NR_RC(a->rc) == 1) {                                               \
             free(a);                                                                \
         } else if (a) {                                                             \
             for (long k = 0; k < len; k++) RETAIN(c->data[k]);                      \
-            a->rc--;                                                                \
+            A##_release(a);  /* its other holders may have let go meanwhile */      \
         }                                                                           \
         *p = c;                                                                     \
     }                                                                               \
-    NR_FN inline void A##_unique(A **p) { if (*p && (*p)->rc > 1) A##_reserve(p, (*p)->cap); } \
+    NR_FN inline void A##_unique(A **p) { if (*p && NR_RC((*p)->rc) > 1) A##_reserve(p, (*p)->cap); } \
     /* An element, borrowed. */                                                     \
     NR_FN inline T A##_at(const A *a, int64_t i) {                                 \
         nr_check_index(i, A##_len(a), "path");                                      \
@@ -2156,7 +2165,7 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
     NR_FN inline void A##_push(A **p, T v) {                                       \
         RETAIN(v);                                                                  \
         A *a = *p;                                                                  \
-        if (!a || a->rc > 1 || a->len == a->cap) {                                  \
+        if (!a || NR_RC(a->rc) > 1 || a->len == a->cap) {                              \
             long len = A##_len(a);                                                  \
             A##_reserve(p, len < 4 ? 8 : len * 2);                                  \
             a = *p;                                                                 \
@@ -2192,7 +2201,7 @@ NR_ARRAY(NrString, uint8_t)
 NR_FN void nr_str_append(NrString **s, const char *bytes, long n) {
     long len = NrString_len(*s);
     if (!n) return;
-    if (!*s || (*s)->rc > 1 || len + n > (*s)->cap) NrString_reserve(s, len + n > 2 * len ? len + n : 2 * len);
+    if (!*s || NR_RC((*s)->rc) > 1 || len + n > (*s)->cap) NrString_reserve(s, len + n > 2 * len ? len + n : 2 * len);
     memcpy((*s)->data + len, bytes, (size_t)n);
     (*s)->len = len + n;
 }
@@ -2226,7 +2235,6 @@ NR_FN void nr_str_append_bool(NrString **s, uint8_t b) {
 
 /* A literal: made where it is first used and held there forever, so every copy
  * shares it and a change copies it. "" is the empty array. */
-#define NR_LIT(text, n) ({ static NrString *nr_lit; if (!nr_lit) nr_str_append(&nr_lit, text, n); nr_lit; })
 
 /* ---- Object ----
  * A box: a counted header with the value's class, followed by the value. NULL
@@ -2242,7 +2250,7 @@ static const char *nr_class_name(int cls);
 static void nr_Object_release(NrBox *b);
 
 NR_FN inline int nr_class_of(const NrBox *b) { return b ? b->cls : 0; }
-NR_FN inline void nr_Object_retain(NrBox *b) { if (b) b->rc++; }
+NR_FN inline void nr_Object_retain(NrBox *b) { if (b) NR_INC(b->rc); }
 NR_FN inline void nr_Object_assign(NrBox **p, NrBox *v) { nr_Object_retain(v); nr_Object_release(*p); *p = v; }
 NR_FN NrBox *nr_box_new(int cls, size_t size) {
     NrBox *b = nr_alloc(sizeof(NrBox) + size);
@@ -2885,14 +2893,14 @@ typedef struct { nr_A_Strings * f_messages; nr_A_Addresses * f_waiting; } nr_R_R
 NR_FN inline void nr_R_Room_retain(nr_R_Room v) { nr_A_Strings_retain(v.f_messages); nr_A_Addresses_retain(v.f_waiting); }
 NR_FN inline void nr_R_Room_release(nr_R_Room v) { nr_A_Strings_release(v.f_messages); nr_A_Addresses_release(v.f_waiting); }
 NR_FN inline void nr_R_Room_assign(nr_R_Room *p, nr_R_Room v) { nr_R_Room_retain(v); nr_R_Room_release(*p); *p = v; }
-typedef struct { int64_t state; NrShared *shared; } nr_env10;
-typedef struct { nr_R_ConnectionState_m3 state; NrShared *shared; } nr_env16;
-typedef struct { nr_R_Acceptor_m3 state; NrShared *shared; } nr_env19;
-typedef struct { int64_t state; NrShared *shared; } nr_env22;
-typedef struct { int64_t state; int64_t t1; NrShared *shared; } nr_env26;
-typedef struct { nr_R_Room state; NrShared *shared; } nr_env30;
-typedef struct { int64_t state; NrShared *shared; } nr_env35;
-typedef struct { int64_t state; NrShared *shared; } nr_env38;
+typedef struct { int64_t state; NrShared *shared; } nr_env20;
+typedef struct { nr_R_ConnectionState_m3 state; NrShared *shared; } nr_env26;
+typedef struct { nr_R_Acceptor_m3 state; NrShared *shared; } nr_env29;
+typedef struct { int64_t state; NrShared *shared; } nr_env32;
+typedef struct { int64_t state; int64_t t1; NrShared *shared; } nr_env44;
+typedef struct { nr_R_Room state; NrShared *shared; } nr_env48;
+typedef struct { int64_t state; NrShared *shared; } nr_env53;
+typedef struct { int64_t state; NrShared *shared; } nr_env56;
 struct NrShared { char unused; int64_t g1_console; int64_t g2_pool; int64_t g3_pool; int64_t g3_network; nr_A_Reasons_m4 * g4_reasons; int64_t g6_room; };
 static NrShared nr_shared_main;
 NR_FN NrShared *nr_shared(void) {
@@ -2911,6 +2919,30 @@ NR_FN void nr_shared_free(NrShared *s) {
 }
 enum { NR_CLS_Nil, NR_CLS_String, NR_CLS_Int, NR_CLS_Attach_m3, NR_CLS_Close_m3, NR_CLS_Done_m2, NR_CLS_Strings, NR_CLS_Listen_m3, NR_CLS_Address, NR_CLS_ReadFile_m5, NR_CLS_WriteFile_m5, NR_CLS_Bool };
 
+static NrString nr_lit7 = {1, 14, 14, {"content-length"}};
+static NrString nr_lit10 = {1, 1, 1, {" "}};
+static NrString nr_lit11 = {1, 1, 1, {":"}};
+static NrString nr_lit12 = {1, 1, 1, {"?"}};
+static NrString nr_lit13 = {1, 1, 1, {"/"}};
+static NrString nr_lit14 = {1, 18, 18, {"examples/http.html"}};
+static NrString nr_lit15 = {1, 4, 4, {"/say"}};
+static NrString nr_lit16 = {1, 9, 9, {"/messages"}};
+static NrString nr_lit17 = {1, 1, 1, {"="}};
+static NrString nr_lit18 = {1, 5, 5, {"after"}};
+static NrString nr_lit35 = {1, 2, 2, {"OK"}};
+static NrString nr_lit36 = {1, 7, 7, {"Created"}};
+static NrString nr_lit37 = {1, 10, 10, {"No Content"}};
+static NrString nr_lit38 = {1, 9, 9, {"See Other"}};
+static NrString nr_lit39 = {1, 11, 11, {"Bad Request"}};
+static NrString nr_lit40 = {1, 9, 9, {"Not Found"}};
+static NrString nr_lit41 = {1, 18, 18, {"Method Not Allowed"}};
+static NrString nr_lit42 = {1, 21, 21, {"Internal Server Error"}};
+static NrString nr_lit59 = {1, 29, 29, {"chat on http://localhost:8081"}};
+static NrString nr_lit60 = {1, 1, 1, {"["}};
+static NrString nr_lit61 = {1, 2, 2, {", "}};
+static NrString nr_lit62 = {1, 1, 1, {"]"}};
+static NrString nr_lit63 = {1, 4, 4, {"true"}};
+static NrString nr_lit64 = {1, 5, 5, {"false"}};
 
 NR_FN void nr_m_String_appendDecimal(NrString * *self, int64_t v_n);
 NR_FN void nr_m_String_appendFloat(NrString * *self, double v_x);
@@ -2931,9 +2963,9 @@ NR_FN void nr_m_String_map_1(NrString * *self);
 NR_FN int nr_eq_String(const NrString *a, const NrString *b);
 NR_FN void nr_block6(uint8_t *self, const nr_R_Header_m4 *pv_h);
 NR_FN void nr_m_Header_m4_find_2(nr_R_Header_m4 *self, nr_A_Headers_m4 * v_source);
-NR_FN void nr_block7(uint8_t *self, const nr_R_Reason_m4 *pv_r, int64_t v_status);
+NR_FN void nr_block8(uint8_t *self, const nr_R_Reason_m4 *pv_r, int64_t v_status);
 NR_FN void nr_m_Reason_m4_find_3(nr_R_Reason_m4 *self, nr_A_Reasons_m4 * v_source, int64_t bk_f_status);
-NR_FN void nr_block8(uint8_t *self, const nr_R_Header_m4 *pv_h, NrString * v_key);
+NR_FN void nr_block9(uint8_t *self, const nr_R_Header_m4 *pv_h, NrString * v_key);
 NR_FN void nr_m_Header_m4_find_4(nr_R_Header_m4 *self, nr_A_Headers_m4 * v_source, NrString * bk_f_key);
 NR_FN void nr_m_Int_indexOfFrom(int64_t *self, NrString * v_text, NrString * v_needle, int64_t v_start);
 NR_FN void nr_m_Int_indexOf(int64_t *self, NrString * v_text, NrString * v_needle);
@@ -2964,37 +2996,37 @@ NR_FN void nr_f_Int(NrString * *self, int64_t v_n);
 static void nr_module0(void);
 static void nr_module1(void);
 NR_FN NrBox *nr_in_Object_of__Int__Nil(NrBox *b, const char *fmt);
-NR_FN void nr_block9(int64_t *self);
-static void nr_run11(void *env);
-static void nr_drop12(void *env);
+NR_FN void nr_block19(int64_t *self);
+static void nr_run21(void *env);
+static void nr_drop22(void *env);
 static void nr_module2(void);
-NR_FN void nr_block15(nr_R_ConnectionState_m3 *self);
-static void nr_run17(void *env);
-static void nr_drop18(void *env);
-NR_FN void nr_block14(nr_R_Acceptor_m3 *self);
-static void nr_run20(void *env);
-static void nr_drop21(void *env);
-NR_FN void nr_block13(int64_t *self);
-static void nr_run23(void *env);
-static void nr_drop24(void *env);
+NR_FN void nr_block25(nr_R_ConnectionState_m3 *self);
+static void nr_run27(void *env);
+static void nr_drop28(void *env);
+NR_FN void nr_block24(nr_R_Acceptor_m3 *self);
+static void nr_run30(void *env);
+static void nr_drop31(void *env);
+NR_FN void nr_block23(int64_t *self);
+static void nr_run33(void *env);
+static void nr_drop34(void *env);
 static void nr_module3(void);
 static void nr_module4(void);
 NR_FN NrBox *nr_in_Object_of__Done_m2__ReadFile_m5__WriteFile_m5(NrBox *b, const char *fmt);
-NR_FN void nr_block25(int64_t *self, int64_t v_pool);
-static void nr_run27(void *env);
-static void nr_drop28(void *env);
+NR_FN void nr_block43(int64_t *self, int64_t v_pool);
+static void nr_run45(void *env);
+static void nr_drop46(void *env);
 static void nr_module5(void);
 NR_FN NrBox *nr_in_Object_of__Int__String(NrBox *b, const char *fmt);
-NR_FN void nr_block29(nr_R_Room *self);
-static void nr_run31(void *env);
-static void nr_drop32(void *env);
+NR_FN void nr_block47(nr_R_Room *self);
+static void nr_run49(void *env);
+static void nr_drop50(void *env);
 NR_FN NrBox *nr_in_Object_of__Connection_m3__Nil(NrBox *b, const char *fmt);
-NR_FN void nr_block34(int64_t *self);
-static void nr_run36(void *env);
-static void nr_drop37(void *env);
-NR_FN void nr_block33(int64_t *self);
-static void nr_run39(void *env);
-static void nr_drop40(void *env);
+NR_FN void nr_block52(int64_t *self);
+static void nr_run54(void *env);
+static void nr_drop55(void *env);
+NR_FN void nr_block51(int64_t *self);
+static void nr_run57(void *env);
+static void nr_drop58(void *env);
 static void nr_main(void);
 NR_FN void nr_f_Attach_m3(NrString * *self, const nr_R_Attach_m3 *pv_r);
 NR_FN void nr_f_Close_m3(NrString * *self, const nr_R_Close_m3 *pv_r);
@@ -3193,7 +3225,7 @@ NR_FN int nr_eq_String(const NrString *a, const NrString *b) {
 NR_FN void nr_block6(uint8_t *self, const nr_R_Header_m4 *pv_h) {
     /* line 88 */
     NrString * t1 = (*pv_h).f_name;
-    NrString * t2 = NR_LIT("content-length", 14);
+    NrString * t2 = (&nr_lit7);
     (*self) = nr_eq_String(t1, t2);
 }
 
@@ -3224,7 +3256,7 @@ NR_FN void nr_m_Header_m4_find_2(nr_R_Header_m4 *self, nr_A_Headers_m4 * v_sourc
     nr_R_Header_m4_release(v_element);
 }
 
-NR_FN void nr_block7(uint8_t *self, const nr_R_Reason_m4 *pv_r, int64_t v_status) {
+NR_FN void nr_block8(uint8_t *self, const nr_R_Reason_m4 *pv_r, int64_t v_status) {
     /* line 156 */
     int64_t t1 = (*pv_r).f_code;
     int64_t t2 = v_status;
@@ -3242,7 +3274,7 @@ NR_FN void nr_m_Reason_m4_find_3(nr_R_Reason_m4 *self, nr_A_Reasons_m4 * v_sourc
             v_answer = 0;
             /* line 140 */
             nr_R_Reason_m4 t2 = v_element;
-            nr_block7(&v_answer, &t2, bk_f_status);
+            nr_block8(&v_answer, &t2, bk_f_status);
             /* line 141 */
             if ((v_answer)) {
                 /* line 142 */
@@ -3258,7 +3290,7 @@ NR_FN void nr_m_Reason_m4_find_3(nr_R_Reason_m4 *self, nr_A_Reasons_m4 * v_sourc
     nr_R_Reason_m4_release(v_element);
 }
 
-NR_FN void nr_block8(uint8_t *self, const nr_R_Header_m4 *pv_h, NrString * v_key) {
+NR_FN void nr_block9(uint8_t *self, const nr_R_Header_m4 *pv_h, NrString * v_key) {
     /* line 110 */
     NrString * t1 = (*pv_h).f_name;
     NrString * t2 = v_key;
@@ -3276,7 +3308,7 @@ NR_FN void nr_m_Header_m4_find_4(nr_R_Header_m4 *self, nr_A_Headers_m4 * v_sourc
             v_answer = 0;
             /* line 140 */
             nr_R_Header_m4 t2 = v_element;
-            nr_block8(&v_answer, &t2, bk_f_key);
+            nr_block9(&v_answer, &t2, bk_f_key);
             /* line 141 */
             if ((v_answer)) {
                 /* line 142 */
@@ -3923,20 +3955,17 @@ NR_FN void nr_m_ConnectionState_m3_flush(nr_R_ConnectionState_m3 *self) {
             v_job = nr_socket_write_job((int)v_fd, v_text);
         }
         /* line 155 */
-        NrString * t3 = NR_LIT("", 0);
-        { NrString * *t4 = &(self)->f_outgoing;
-            NrString_retain(t3);
-            NrString_assign(t4, t3);
-            NrString_release(t3);
+        { NrString * *t3 = &(self)->f_outgoing;
+            NrString_assign(t3, NULL);
         }
         /* line 156 */
-        { uint8_t *t5 = &(self)->f_writing;
-            (*t5) = 1;
+        { uint8_t *t4 = &(self)->f_writing;
+            (*t4) = 1;
         }
         /* line 157 */
-        NrBox *t6 = nr_box_Int(v_job);
-        nr_send(v_pool, t6);
-        nr_Object_release(t6);
+        NrBox *t5 = nr_box_Int(v_job);
+        nr_send(v_pool, t5);
+        nr_Object_release(t5);
     }
     NrString_release(v_text);
 }
@@ -4216,7 +4245,7 @@ NR_FN void nr_m_Request_m4_readFrom(nr_R_Request_m4 *self, int64_t v_connection)
             nr_A_Strings_m4_assign(&v_parts, NULL);
             /* line 44 */
             NrString * t7 = v_text;
-            NrString * t8 = NR_LIT(" ", 1);
+            NrString * t8 = (&nr_lit10);
             NrString_retain(t7);
             NrString_retain(t8);
             nr_m_Strings_m4_split(&v_parts, t7, t8);
@@ -4297,7 +4326,7 @@ NR_FN void nr_m_Request_m4_readFrom(nr_R_Request_m4 *self, int64_t v_connection)
                     v_colon = -1LL;
                     /* line 66 */
                     NrString * t24 = v_text;
-                    NrString * t25 = NR_LIT(":", 1);
+                    NrString * t25 = (&nr_lit11);
                     nr_m_Int_indexOf(&v_colon, t24, t25);
                     /* line 67 */
                     v_hasColon = 0;
@@ -4686,7 +4715,7 @@ NR_FN void nr_m_Response_m4_route(nr_R_Response_m4 *self, const nr_R_Request_m4 
     nr_A_Strings_assign(&v_parts, NULL);
     /* line 47 */
     NrString * t1 = (*pv_request).f_path;
-    NrString * t2 = NR_LIT("?", 1);
+    NrString * t2 = (&nr_lit12);
     NrString_retain(t1);
     NrString_retain(t2);
     nr_m_Strings_split(&v_parts, t1, t2);
@@ -4697,14 +4726,14 @@ NR_FN void nr_m_Response_m4_route(nr_R_Response_m4 *self, const nr_R_Request_m4 
     /* line 49 */
     v_root = 0;
     NrString * t3 = v_path;
-    NrString * t4 = NR_LIT("/", 1);
+    NrString * t4 = (&nr_lit13);
     v_root = nr_eq_String(t3, t4);
     /* line 50 */
     if (v_root) {
         /* line 51 */
         NrString_assign(&v_page, NULL);
         /* line 52 */
-        NrString * t5 = NR_LIT("examples/http.html", 18);
+        NrString * t5 = (&nr_lit14);
         NrString_retain(t5);
         nr_m_String_readFile(&v_page, t5);
         NrString_release(t5);
@@ -4739,7 +4768,7 @@ NR_FN void nr_m_Response_m4_route(nr_R_Response_m4 *self, const nr_R_Request_m4 
         /* line 62 */
         v_saying = 0;
         NrString * t12 = v_path;
-        NrString * t13 = NR_LIT("/say", 4);
+        NrString * t13 = (&nr_lit15);
         v_saying = nr_eq_String(t12, t13);
         /* line 63 */
         if (v_saying) {
@@ -4766,7 +4795,7 @@ NR_FN void nr_m_Response_m4_route(nr_R_Response_m4 *self, const nr_R_Request_m4 
             /* line 70 */
             v_reading = 0;
             NrString * t17 = v_path;
-            NrString * t18 = NR_LIT("/messages", 9);
+            NrString * t18 = (&nr_lit16);
             v_reading = nr_eq_String(t17, t18);
             /* line 71 */
             if (v_reading) {
@@ -4782,7 +4811,7 @@ NR_FN void nr_m_Response_m4_route(nr_R_Response_m4 *self, const nr_R_Request_m4 
                     nr_A_Strings_assign(&v_query, NULL);
                     /* line 77 */
                     NrString * t20 = nr_A_Strings_at(v_parts, 1LL);
-                    NrString * t21 = NR_LIT("=", 1);
+                    NrString * t21 = (&nr_lit17);
                     NrString_retain(t20);
                     NrString_retain(t21);
                     nr_m_Strings_split(&v_query, t20, t21);
@@ -4797,7 +4826,7 @@ NR_FN void nr_m_Response_m4_route(nr_R_Response_m4 *self, const nr_R_Request_m4 
                         /* line 80 */
                         v_isAfter = 0;
                         NrString * t23 = nr_A_Strings_at(v_query, 0LL);
-                        NrString * t24 = NR_LIT("after", 5);
+                        NrString * t24 = (&nr_lit18);
                         v_isAfter = nr_eq_String(t23, t24);
                         /* line 81 */
                         if ((v_isAfter)) {
@@ -4915,7 +4944,7 @@ NR_FN NrBox *nr_in_Object_of__Int__Nil(NrBox *b, const char *fmt) {
     return b;
 }
 
-NR_FN void nr_block9(int64_t *self) {
+NR_FN void nr_block19(int64_t *self) {
     int64_t v_me = -1; (void)v_me;
     int64_t v_finished = 0; (void)v_finished;
     int64_t v_out = 0; (void)v_out;
@@ -5015,14 +5044,14 @@ NR_FN void nr_block9(int64_t *self) {
     nr_Object_release(v_message);
 }
 
-static void nr_run11(void *env) {
-    nr_env10 *e = env;
+static void nr_run21(void *env) {
+    nr_env20 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block9(&e->state);
+    nr_block19(&e->state);
 }
 
-static void nr_drop12(void *env) {
-    nr_env10 *e = env;
+static void nr_drop22(void *env) {
+    nr_env20 *e = env;
     nr_shared_free(e->shared);
     free(e);
 }
@@ -5031,31 +5060,31 @@ static void nr_module2(void) {
     nr_shared_main.g2_pool = -1;
     /* line 90 */
     nr_shared_main.g2_pool = -1;
-    { nr_env10 *t1 = nr_alloc(sizeof *t1);
+    { nr_env20 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
         t1->shared = nr_shared_copy();
-    nr_run(&nr_shared_main.g2_pool, t1, nr_run11, nr_drop12); }
+    nr_run(&nr_shared_main.g2_pool, t1, nr_run21, nr_drop22); }
 }
 
-NR_FN void nr_block15(nr_R_ConnectionState_m3 *self) {
+NR_FN void nr_block25(nr_R_ConnectionState_m3 *self) {
     /* line 285 */
     nr_m_ConnectionState_m3_serve(self);
 }
 
-static void nr_run17(void *env) {
-    nr_env16 *e = env;
+static void nr_run27(void *env) {
+    nr_env26 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block15(&e->state);
+    nr_block25(&e->state);
 }
 
-static void nr_drop18(void *env) {
-    nr_env16 *e = env;
+static void nr_drop28(void *env) {
+    nr_env26 *e = env;
     nr_R_ConnectionState_m3_release(e->state);
     nr_shared_free(e->shared);
     free(e);
 }
 
-NR_FN void nr_block14(nr_R_Acceptor_m3 *self) {
+NR_FN void nr_block24(nr_R_Acceptor_m3 *self) {
     int64_t v_fd = 0; (void)v_fd;
     NrBox * v_ready = NULL; (void)v_ready;
     int64_t v_client = 0; (void)v_client;
@@ -5101,10 +5130,10 @@ NR_FN void nr_block14(nr_R_Acceptor_m3 *self) {
             /* line 285 */
             v_inbox = -1;
             nr_R_ConnectionState_m3 t8 = v_state;
-            { nr_env16 *t9 = nr_alloc(sizeof *t9);
+            { nr_env26 *t9 = nr_alloc(sizeof *t9);
                 t9->state = t8; nr_R_ConnectionState_m3_retain(t8);
                 t9->shared = nr_shared_copy();
-            nr_run(&v_inbox, t9, nr_run17, nr_drop18); }
+            nr_run(&v_inbox, t9, nr_run27, nr_drop28); }
             /* line 286 */
             {
                 nr_watch((int)v_client, v_inbox);
@@ -5124,19 +5153,19 @@ NR_FN void nr_block14(nr_R_Acceptor_m3 *self) {
     nr_R_ConnectionState_m3_release(v_state);
 }
 
-static void nr_run20(void *env) {
-    nr_env19 *e = env;
+static void nr_run30(void *env) {
+    nr_env29 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block14(&e->state);
+    nr_block24(&e->state);
 }
 
-static void nr_drop21(void *env) {
-    nr_env19 *e = env;
+static void nr_drop31(void *env) {
+    nr_env29 *e = env;
     nr_shared_free(e->shared);
     free(e);
 }
 
-NR_FN void nr_block13(int64_t *self) {
+NR_FN void nr_block23(int64_t *self) {
     nr_R_Listen_m3 v_request = ((nr_R_Listen_m3){0, -1}); (void)v_request;
     int64_t v_port = 0; (void)v_port;
     int64_t v_nowhere = -1; (void)v_nowhere;
@@ -5200,10 +5229,10 @@ NR_FN void nr_block13(int64_t *self) {
         /* line 271 */
         v_acceptor = -1;
         nr_R_Acceptor_m3 t10 = v_state;
-        { nr_env19 *t11 = nr_alloc(sizeof *t11);
+        { nr_env29 *t11 = nr_alloc(sizeof *t11);
             t11->state = t10;
             t11->shared = nr_shared_copy();
-        nr_run(&v_acceptor, t11, nr_run20, nr_drop21); }
+        nr_run(&v_acceptor, t11, nr_run30, nr_drop31); }
         /* line 293 */
         {
             nr_watch((int)v_fd, v_acceptor);
@@ -5211,14 +5240,14 @@ NR_FN void nr_block13(int64_t *self) {
     }
 }
 
-static void nr_run23(void *env) {
-    nr_env22 *e = env;
+static void nr_run33(void *env) {
+    nr_env32 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block13(&e->state);
+    nr_block23(&e->state);
 }
 
-static void nr_drop24(void *env) {
-    nr_env22 *e = env;
+static void nr_drop34(void *env) {
+    nr_env32 *e = env;
     nr_shared_free(e->shared);
     free(e);
 }
@@ -5229,10 +5258,10 @@ static void nr_module3(void) {
     nr_shared_main.g3_pool = nr_shared_main.g2_pool;
     /* line 247 */
     nr_shared_main.g3_network = -1;
-    { nr_env22 *t1 = nr_alloc(sizeof *t1);
+    { nr_env32 *t1 = nr_alloc(sizeof *t1);
         t1->state = 0LL;
         t1->shared = nr_shared_copy();
-    nr_run(&nr_shared_main.g3_network, t1, nr_run23, nr_drop24); }
+    nr_run(&nr_shared_main.g3_network, t1, nr_run33, nr_drop34); }
 }
 
 static void nr_module4(void) {
@@ -5240,35 +5269,35 @@ static void nr_module4(void) {
     /* line 126 */
     nr_A_Reasons_m4_assign(&nr_shared_main.g4_reasons, NULL);
     /* line 127 */
-    NrString * t1 = NR_LIT("OK", 2);
+    NrString * t1 = (&nr_lit35);
     NrString_retain(t1);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 200LL, t1);
     NrString_release(t1);
-    NrString * t2 = NR_LIT("Created", 7);
+    NrString * t2 = (&nr_lit36);
     NrString_retain(t2);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 201LL, t2);
     NrString_release(t2);
-    NrString * t3 = NR_LIT("No Content", 10);
+    NrString * t3 = (&nr_lit37);
     NrString_retain(t3);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 204LL, t3);
     NrString_release(t3);
-    NrString * t4 = NR_LIT("See Other", 9);
+    NrString * t4 = (&nr_lit38);
     NrString_retain(t4);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 303LL, t4);
     NrString_release(t4);
-    NrString * t5 = NR_LIT("Bad Request", 11);
+    NrString * t5 = (&nr_lit39);
     NrString_retain(t5);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 400LL, t5);
     NrString_release(t5);
-    NrString * t6 = NR_LIT("Not Found", 9);
+    NrString * t6 = (&nr_lit40);
     NrString_retain(t6);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 404LL, t6);
     NrString_release(t6);
-    NrString * t7 = NR_LIT("Method Not Allowed", 18);
+    NrString * t7 = (&nr_lit41);
     NrString_retain(t7);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 405LL, t7);
     NrString_release(t7);
-    NrString * t8 = NR_LIT("Internal Server Error", 21);
+    NrString * t8 = (&nr_lit42);
     NrString_retain(t8);
     nr_m_Reasons_m4_entry(&nr_shared_main.g4_reasons, 500LL, t8);
     NrString_release(t8);
@@ -5280,7 +5309,7 @@ NR_FN NrBox *nr_in_Object_of__Done_m2__ReadFile_m5__WriteFile_m5(NrBox *b, const
     return b;
 }
 
-NR_FN void nr_block25(int64_t *self, int64_t v_pool) {
+NR_FN void nr_block43(int64_t *self, int64_t v_pool) {
     NrBox * v_message = NULL; (void)v_message;
     int64_t v_sender = -1; (void)v_sender;
     nr_R_ReadFile_m5 v_r = ((nr_R_ReadFile_m5){NULL}); (void)v_r;
@@ -5393,14 +5422,14 @@ NR_FN void nr_block25(int64_t *self, int64_t v_pool) {
     NrString_release(v_contents);
 }
 
-static void nr_run27(void *env) {
-    nr_env26 *e = env;
+static void nr_run45(void *env) {
+    nr_env44 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block25(&e->state, e->t1);
+    nr_block43(&e->state, e->t1);
 }
 
-static void nr_drop28(void *env) {
-    nr_env26 *e = env;
+static void nr_drop46(void *env) {
+    nr_env44 *e = env;
     nr_shared_free(e->shared);
     free(e);
 }
@@ -5413,11 +5442,11 @@ static void nr_module5(void) {
     /* line 120 */
     v_server = -1;
     int64_t t1 = v_pool;
-    { nr_env26 *t2 = nr_alloc(sizeof *t2);
+    { nr_env44 *t2 = nr_alloc(sizeof *t2);
         t2->state = 0LL;
         t2->t1 = t1;
         t2->shared = nr_shared_copy();
-    nr_run(&v_server, t2, nr_run27, nr_drop28); }
+    nr_run(&v_server, t2, nr_run45, nr_drop46); }
     /* line 161 */
     v_files = -1;
     /* line 162 */
@@ -5431,7 +5460,7 @@ NR_FN NrBox *nr_in_Object_of__Int__String(NrBox *b, const char *fmt) {
     return b;
 }
 
-NR_FN void nr_block29(nr_R_Room *self) {
+NR_FN void nr_block47(nr_R_Room *self) {
     NrBox * v_message = NULL; (void)v_message;
     int64_t v_sender = -1; (void)v_sender;
     NrString * v_text = NULL; (void)v_text;
@@ -5504,14 +5533,14 @@ NR_FN void nr_block29(nr_R_Room *self) {
     NrString_release(v_text);
 }
 
-static void nr_run31(void *env) {
-    nr_env30 *e = env;
+static void nr_run49(void *env) {
+    nr_env48 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block29(&e->state);
+    nr_block47(&e->state);
 }
 
-static void nr_drop32(void *env) {
-    nr_env30 *e = env;
+static void nr_drop50(void *env) {
+    nr_env48 *e = env;
     nr_R_Room_release(e->state);
     nr_shared_free(e->shared);
     free(e);
@@ -5523,7 +5552,7 @@ NR_FN NrBox *nr_in_Object_of__Connection_m3__Nil(NrBox *b, const char *fmt) {
     return b;
 }
 
-NR_FN void nr_block34(int64_t *self) {
+NR_FN void nr_block52(int64_t *self) {
     nr_R_Request_m4 v_request = ((nr_R_Request_m4){NULL, NULL, NULL, NULL, NULL, 0}); (void)v_request;
     nr_R_Response_m4 v_response = ((nr_R_Response_m4){0, NULL, NULL, NULL}); (void)v_response;
     /* line 105 */
@@ -5557,19 +5586,19 @@ NR_FN void nr_block34(int64_t *self) {
     nr_R_Response_m4_release(v_response);
 }
 
-static void nr_run36(void *env) {
-    nr_env35 *e = env;
+static void nr_run54(void *env) {
+    nr_env53 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block34(&e->state);
+    nr_block52(&e->state);
 }
 
-static void nr_drop37(void *env) {
-    nr_env35 *e = env;
+static void nr_drop55(void *env) {
+    nr_env53 *e = env;
     nr_shared_free(e->shared);
     free(e);
 }
 
-NR_FN void nr_block33(int64_t *self) {
+NR_FN void nr_block51(int64_t *self) {
     NrBox * v_message = NULL; (void)v_message;
     int64_t v_connection = -1; (void)v_connection;
     int64_t v_session = -1; (void)v_session;
@@ -5592,10 +5621,10 @@ NR_FN void nr_block33(int64_t *self) {
                 /* line 104 */
                 v_session = -1;
                 int64_t t7 = v_connection;
-                { nr_env35 *t8 = nr_alloc(sizeof *t8);
+                { nr_env53 *t8 = nr_alloc(sizeof *t8);
                     t8->state = t7;
                     t8->shared = nr_shared_copy();
-                nr_run(&v_session, t8, nr_run36, nr_drop37); }
+                nr_run(&v_session, t8, nr_run54, nr_drop55); }
             } else if (t5 == NR_CLS_Nil) {
                 nr_Object_release(t4);
             } else nr_Object_release(t4);
@@ -5604,14 +5633,14 @@ NR_FN void nr_block33(int64_t *self) {
     nr_Object_release(v_message);
 }
 
-static void nr_run39(void *env) {
-    nr_env38 *e = env;
+static void nr_run57(void *env) {
+    nr_env56 *e = env;
     nr_set_actor_shared(e->shared);
-    nr_block33(&e->state);
+    nr_block51(&e->state);
 }
 
-static void nr_drop40(void *env) {
-    nr_env38 *e = env;
+static void nr_drop58(void *env) {
+    nr_env56 *e = env;
     nr_shared_free(e->shared);
     free(e);
 }
@@ -5626,16 +5655,16 @@ static void nr_main(void) {
     v_network = nr_shared_main.g3_network;
     /* line 27 */
     nr_shared_main.g6_room = -1;
-    { nr_env30 *t1 = nr_alloc(sizeof *t1);
+    { nr_env48 *t1 = nr_alloc(sizeof *t1);
         t1->state = ((nr_R_Room){NULL, NULL}); nr_R_Room_retain(((nr_R_Room){NULL, NULL}));
         t1->shared = nr_shared_copy();
-    nr_run(&nr_shared_main.g6_room, t1, nr_run31, nr_drop32); }
+    nr_run(&nr_shared_main.g6_room, t1, nr_run49, nr_drop50); }
     /* line 99 */
     v_server = -1;
-    { nr_env38 *t2 = nr_alloc(sizeof *t2);
+    { nr_env56 *t2 = nr_alloc(sizeof *t2);
         t2->state = 0LL;
         t2->shared = nr_shared_copy();
-    nr_run(&v_server, t2, nr_run39, nr_drop40); }
+    nr_run(&v_server, t2, nr_run57, nr_drop58); }
     /* line 121 */
     v_listen = ((nr_R_Listen_m3){0, -1});
     /* line 122 */
@@ -5652,7 +5681,7 @@ static void nr_main(void) {
     nr_send(v_network, t6);
     nr_Object_release(t6);
     /* line 125 */
-    NrBox *t7 = nr_box_String(NR_LIT("chat on http://localhost:8081", 29));
+    NrBox *t7 = nr_box_String((&nr_lit59));
     nr_send(v_console, t7);
     nr_Object_release(t7);
     nr_finish();
@@ -5688,7 +5717,7 @@ NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
     uint8_t v_more = 0; (void)v_more;
     uint8_t v_later = 0; (void)v_later;
     /* line 47 */
-    NrString * t1 = NR_LIT("[", 1);
+    NrString * t1 = (&nr_lit60);
     NrString_retain(t1);
     nr_m_String_appendString(self, t1);
     NrString_release(t1);
@@ -5713,7 +5742,7 @@ NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
         /* line 53 */
         if ((v_later)) {
             /* line 53 */
-            NrString * t5 = NR_LIT(", ", 2);
+            NrString * t5 = (&nr_lit61);
             NrString_retain(t5);
             nr_m_String_appendString(self, t5);
             NrString_release(t5);
@@ -5727,7 +5756,7 @@ NR_FN void nr_f_Strings(NrString * *self, nr_A_Strings * v_items) {
         v_index += 1LL;
     }
     /* line 57 */
-    NrString * t7 = NR_LIT("]", 1);
+    NrString * t7 = (&nr_lit62);
     NrString_retain(t7);
     nr_m_String_appendString(self, t7);
     NrString_release(t7);
@@ -5778,13 +5807,13 @@ NR_FN void nr_f_Bool(NrString * *self, uint8_t v_b) {
     /* line 39 */
     if (v_b) {
         /* line 39 */
-        NrString * t1 = NR_LIT("true", 4);
+        NrString * t1 = (&nr_lit63);
         NrString_retain(t1);
         nr_m_String_appendString(self, t1);
         NrString_release(t1);
     } else {
         /* line 39 */
-        NrString * t2 = NR_LIT("false", 5);
+        NrString * t2 = (&nr_lit64);
         NrString_retain(t2);
         nr_m_String_appendString(self, t2);
         NrString_release(t2);
@@ -5970,7 +5999,7 @@ static const char *nr_class_name(int cls) {
 }
 
 NR_FN void nr_Object_release(NrBox *b) {
-    if (!b || --b->rc) return;
+    if (!b || NR_DEC(b->rc)) return;
     switch (b->cls) {
     case NR_CLS_String: NrString_release((*(NrString * *)NR_PAYLOAD(b))); break;
     case NR_CLS_Strings: nr_A_Strings_release((*(nr_A_Strings * *)NR_PAYLOAD(b))); break;

@@ -9,10 +9,9 @@
 # A job is a C struct that starts with an NrJob, made by C text, and sent to
 # the pool as an Int. A thread runs its work function, and the sender gets a
 # Done with the same Int back; it owns the job again and frees it. The work
-# runs beside the program, so it may touch only the job's own plain C memory:
-# never a String, a box or a mailbox, whose counts and queues are the
-# program's thread's alone. The sender has to be there for its Done: a job
-# whose Done reaches nothing is never freed.
+# runs beside the program, outside any actor, so it may touch only the job's
+# own plain C memory: never a String, a box or a mailbox. The sender has to
+# be there for its Done: a job whose Done reaches nothing is never freed.
 #
 # The threads are started with the first job. Finished jobs come back through
 # a pipe, which the pool watches only while a job is out, so a program whose

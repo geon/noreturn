@@ -1,10 +1,11 @@
 # ending.noreturn: actors made with run, and how they end. The block works on
 # its own copy of the value and may use values from outside. receive binds
 # the sender too. An actor ends when its block returns, here after a stop out
-# of a loop from inside a for over an array: the message queued behind is
-# dropped, its address reaches nothing, and the next actor reuses its slot a
-# generation later. A thousand actors made and ended one after another leave
-# the slots as they were.
+# of a loop from inside a for over an array, and one last receive: its
+# address reaches nothing, and the next actor reuses its slot a generation
+# later. A call to an actor that ends without answering gets nil once it has
+# ended, so the main program knows its slot is free. A thousand actors made
+# and ended one after another leave the slots as they were.
 
 import "console" console
 
@@ -29,12 +30,13 @@ let echo Address run numbers [ items |
         if done [ stop ]            # leaves the loop: the block returns and the actor ends
     ]
     send console "the block goes on after its loop, then ends"
+    receive bye                     # main's call: echo ends without answering it
 ]
 send echo 0
 receive first
 send echo "last"
-send echo "dropped: queued when the actor ended"
 receive second
+call echo "bye" gone                # nil, once echo has ended
 let line String
 line append "replies: " append first append " " append second append ", numbers outside: " append numbers
 send console line
@@ -49,12 +51,8 @@ let rounds 0
 loop [
     let more Bool < rounds 1000
     unless more [ stop ]
-    let worker Address run rounds [ k |
-        receive message sender
-        send sender k
-    ]
-    send worker 0
-    receive answer
+    let worker Address run rounds [ k | receive message ]
+    call worker 0 answer
     rounds + 1
 ]
 let last Address run 0 [ s | receive message ]

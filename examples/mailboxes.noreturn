@@ -21,26 +21,31 @@ let keeper Address run console [ saved |
     ]
 ]
 
-# register registers and ends; by the time asker asks, keeper's saved
-# address reaches nothing.
+# register registers and ends: the call to it gets nil once it has. By the
+# time asker asks, keeper's saved address reaches nothing.
 let register Address run 0 [ r |
+    receive go
     send keeper 0
     receive registered
 ]
+call register 0 ended
 let asker Address run 0 [ a |
+    receive go from
     send keeper 1
     receive reply
-    send console reply              # "fresh" only
+    send from reply                 # "fresh" only
+    receive done
 ]
+call asker 0 reply
+send console reply
+call asker 0 gone                   # nil, once asker has ended
 
-# 100000 actors that each answer once and end: their slots are reused, a
-# generation later each time, so the table stays small.
+# 100000 actors that each take one message and end: their slots are reused,
+# a generation later each time, so the table stays small. A call to one
+# gets nil once it has ended, so its slot is free before the next starts.
 let rounds Range until 100000
 for k rounds [
-    let worker Address run k [ n |
-        receive question sender
-        send sender n
-    ]
+    let worker Address run k [ n | receive question ]
     call worker 0 answer
 ]
 let probe Address run 0 [ s | receive msg ]

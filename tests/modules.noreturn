@@ -24,19 +24,26 @@ send console line
 
 # An actor's methods see the top-level values as they were when the actor
 # was started: it gets a copy of its own. The main program's see them live.
+# Each actor answers a call with its greeting, so they print in order.
 let greeting "hello"
 String define greet [ s | s append greeting ]
 let early Address run 0 [ x |
+    receive question sender
     let s String
     s greet
-    send console s
+    send sender s
 ]
 greeting := "hi"
 let late Address run 0 [ x |
+    receive question sender
     let s String
     s greet
-    send console s
+    send sender s
 ]
 let now String
 now greet
 send console now
+call early 0 first
+send console first
+call late 0 second
+send console second

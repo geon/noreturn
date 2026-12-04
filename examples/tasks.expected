@@ -1,8 +1,4 @@
 main resumed with 1
-spin 0
-late got its message
-spin 1
-spin 2
 a got go: 2
-spin 3
-spin 4
+late got its message
+the spinner stops

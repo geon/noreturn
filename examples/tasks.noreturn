@@ -1,4 +1,5 @@
-# tasks.noreturn: every actor is a coroutine, so waiting actors resume in any order.
+# tasks.noreturn: every actor is a coroutine, run on a pool of threads, so waiting
+# actors resume in any order.
 
 # 1. An actor waits while main waits too. The actor's go-ahead can only come
 #    after main resumes.
@@ -25,6 +26,7 @@ let a Address run 0 [ s |
     let line String
     line append "a got go: " append go
     send console line
+    send from 2                     # done: main goes on to part 2
 ]
 
 send a 0
@@ -33,24 +35,26 @@ let line String
 line append "main resumed with " append one
 send console line
 send relay 2
+receive done
 
-# 2. Fairness: an actor that keeps messaging itself doesn't starve one with a higher address.
+# 2. Fairness: an actor that keeps messaging itself doesn't starve another,
+#    even on one thread (NR_THREADS=1): it spins until the other stops it.
 let spinner Address run 0 [ n |
-    let self Address              # what it is sent: checked as it comes in
     loop [
-        receive self sender
-        let line String
-        line append "spin " append n
-        send console line
-        n + 1
-        let more Bool < n 5
-        unless more [ stop ]
-        send self self
+        receive message sender
+        match message
+            Address [ self | send self self ]
+            String [ word |
+                send console word
+                stop
+            ]
+            else [ ]
     ]
 ]
 let late Address run 0 [ s |
     receive msg
     send console "late got its message"
+    send spinner "the spinner stops"
 ]
 send spinner spinner
 send late 0

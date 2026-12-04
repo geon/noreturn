@@ -423,6 +423,26 @@ Each stage ends with every example and test passing and the benchmarks run.
   holding a reference of their own, instead of `NR_LIT`'s buffer made on
   first use, which two threads could both make. Copying messages between
   actors, the alternative, was not needed.
+- Actors run on a pool of threads: worker threads, one per processor
+  (`NR_THREADS` to choose), started by the first `run`, resume tasks from the
+  run queue. The main program runs on its own thread beside them, and waits
+  on a condition variable when it receives. One lock, `nr_lock`, keeps the
+  mailboxes, the run queue, the calls and the watches; no task holds it
+  while it runs its own code. A task that waits yields with what it waits
+  for (`wait`: a mailbox, or `NR_AGAIN` for a turn), and its worker, once
+  the task has stopped, queues it again or makes it the mailbox's waiter, so
+  no other worker can resume it while it is still running. `nr_current` is
+  thread-local, read in tasks only through `nr_self()`, which is not
+  inlined: a task can move between workers at a yield. Watched descriptors
+  are polled by a thread of their own, which a pipe wakes when the watches
+  change. `nr_finish` and a main `receive` wait until nothing runs, nothing
+  is queued and nothing is watched (deadlock, for receive).
+  Tests that depended on the old interleaving now wait for what they print:
+  tasks, mailboxes, ending, addresses, modules. A `call` to an actor that
+  ends without answering gets nil after its slot is free, which makes slot
+  reuse exact; tests/ending no longer shows a message dropped when its actor
+  ends, since that ordering can't be forced from the main program alone.
+  ThreadSanitizer, ASan and UBSan are clean.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

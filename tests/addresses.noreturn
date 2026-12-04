@@ -28,7 +28,7 @@ let counter Counter run 0 [ total |
 send counter 2
 send counter 3
 send counter "total "
-send counter nil
+call counter nil ended              # nil, once counter has stopped
 
 # Counter takes Strings too, so it can be held as Words; anything can.
 let words Words

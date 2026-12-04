@@ -1,0 +1,84 @@
+# bmp.noreturn: palettized images (std/image) as BMP files, 8 bits a pixel.
+#
+#     import "image" Image
+#     import "bmp"
+#     let bytes String
+#     bytes appendBMP picture             the whole file, as bytes
+#     let written false
+#     written writeBMP "out.bmp" picture  true if the file was written, replacing it
+#
+# A palette of more than 256 colors, or of none, ends the program.
+
+import "image" Image
+import "files"
+
+# The low bytes of n, the lowest first, as BMP's numbers are written.
+String define pushLittleEndian [ out n Int bytes Int |
+    let v n
+    let k 0
+    loop [
+        let more Bool < k bytes
+        unless more [ stop ]
+        out push v                    # a Byte keeps the low 8 bits
+        v / 256
+        k + 1
+    ]
+]
+
+String define appendBMP [ out picture Image |
+    let w picture.width
+    let h picture.height
+    let colors picture.palette.length
+    ` if ($colors < 1 || $colors > 256) nr_fail("appendBMP: %lld colors; a BMP has 1 to 256", (long long)$colors); `
+    let row w                         # each row is padded to a multiple of 4 bytes
+    row + 3 / 4 * 4
+    let padding row
+    padding - w
+    let offset colors
+    offset * 4 + 54                   # the headers, 14 and 40 bytes, then the palette
+    let data row
+    data * h
+    let size offset
+    size + data
+    # The file header.
+    out push 66 push 77               # "BM"
+    out pushLittleEndian size 4
+    out pushLittleEndian 0 4
+    out pushLittleEndian offset 4
+    # The image header: BITMAPINFOHEADER.
+    out pushLittleEndian 40 4
+    out pushLittleEndian w 4
+    out pushLittleEndian h 4          # positive: the rows go from the bottom up
+    out pushLittleEndian 1 2          # planes
+    out pushLittleEndian 8 2          # bits a pixel
+    out pushLittleEndian 0 4          # not compressed
+    out pushLittleEndian data 4
+    out pushLittleEndian 2835 4       # 72 dots an inch, as dots a meter
+    out pushLittleEndian 2835 4
+    out pushLittleEndian colors 4
+    out pushLittleEndian 0 4
+    # The palette: blue, green, red, 0.
+    for c picture.palette [ out push c.b push c.g push c.r push 0 ]
+    # The pixels, the bottom row first.
+    let last h
+    last - 1
+    let rows Range from last until -1 by -1
+    let columns Range until w
+    let pad Range until padding
+    for y rows [
+        let start y
+        start * w
+        for x columns [
+            let k start
+            k + x
+            out push picture.pixels.k
+        ]
+        for p pad [ out push 0 ]
+    ]
+]
+
+Bool define writeBMP [ written path String picture Image |
+    let bytes String
+    bytes appendBMP picture
+    written writeFile path bytes
+]

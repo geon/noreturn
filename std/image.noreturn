@@ -1,0 +1,70 @@
+# image.noreturn: palettized images. Each pixel is an index into the image's
+# palette, a Byte, so a palette has at most 256 colors.
+#
+#     import "image" Image Color
+#     let picture Image
+#     picture size 320 200        320 by 200 pixels, every one index 0
+#     picture addColor 0 0 0      palette entry 0: black (red, green, blue, 0 to 255)
+#     picture addColor 255 0 0    entry 1: red
+#     picture plot 10 20 1        the pixel at column 10, row 20 becomes entry 1
+#     let i 0
+#     i pixelAt picture 10 20     i becomes that pixel's index: 1
+#
+# Row 0 is the top row. Plotting outside the image ends the program.
+
+let Color Record
+    field r Int
+    field g Int
+    field b Int
+let Colors Array of Color
+let Pixels Array of Byte
+
+let Image Record
+    field width Int
+    field height Int
+    field pixels Pixels      # row after row, from the top
+    field palette Colors
+
+# `picture size w h`: w by h pixels, all index 0. The palette stays.
+Image define size [ picture w Int h Int |
+    ` if ($w < 0 || $h < 0) nr_fail("size: an image can't be %lld by %lld", (long long)$w, (long long)$h); `
+    let pixels Pixels
+    let n w
+    n * h
+    let all Range until n
+    pixels collect all [ p k | p := 0 ]
+    picture.width := w
+    picture.height := h
+    picture.pixels := pixels
+]
+
+Image define addColor [ picture r Int g Int b Int |
+    let c Color
+    c.r := r
+    c.g := g
+    c.b := b
+    picture.palette push c
+]
+
+# Where pixel x, y is in pixels; ends the program if it is outside.
+Int define pixelIndex [ k picture Image x Int y Int |
+    let w picture.width
+    let h picture.height
+    ` if ($x < 0 || $y < 0 || $x >= $w || $y >= $h)
+          nr_fail("the pixel %lld, %lld is outside the %lld by %lld image",
+                  (long long)$x, (long long)$y, (long long)$w, (long long)$h); `
+    k := y
+    k * w + x
+]
+
+Image define plot [ picture x Int y Int index Int |
+    let k 0
+    k pixelIndex picture x y
+    picture.pixels put k index
+]
+
+Int define pixelAt [ i picture Image x Int y Int |
+    let k 0
+    k pixelIndex picture x y
+    i := picture.pixels.k
+]

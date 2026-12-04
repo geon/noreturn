@@ -1,0 +1,136 @@
+# mandelbrot.noreturn: the Mandelbrot set, 800 by 600, written as a BMP to
+# examples/mandelbrot.bmp, a path from the working directory: run it from
+# the repository's top, as run_tests.sh does. Each row is worked out by an
+# actor of its own, so the rows are done side by side; the main program puts
+# them into a palettized image as they come.
+
+import "console" console
+import "complex" Complex
+import "image" Image Pixels
+import "bmp"
+
+let width 800
+let height 600
+# The view: deep in Seahorse Valley, around the center of Wikimedia Commons'
+# zoom "Mandelbrot sequence new". Floats carry about 16 digits, so views
+# much narrower than 1e-11 come out blocky.
+let centerRe -0.7436438870371587
+let centerIm 0.13182590420531197
+let viewWidth 0.000000002          # 2e-9: about a billion times closer than the whole set
+let limit 4000                      # iterations before a point counts as inside
+let step viewWidth                  # the distance between two pixels
+let w 0.0
+w fromInt width
+step / w
+let halfWidth width
+halfWidth / 2
+
+# Iterations of z := z² + c until |z| > 2, at most limit.
+Int define escape [ n c Complex |
+    let z Complex
+    n := 0
+    loop [
+        let more Bool < n limit
+        unless more [ stop ]
+        let size 0.0
+        size norm z
+        let out Bool > size 4.0
+        if out [ stop ]
+        z square
+        z add c
+        n + 1
+    ]
+]
+
+# The palette index for n iterations: 0, black, inside the set, else 1 to
+# 255, going round the palette every 255 iterations.
+Int define shade [ index n Int |
+    let inside Bool == n limit
+    ifElse inside [ index := 0 ] [ index := n; index % 255 + 1 ]
+]
+
+# What a row's actor sends back.
+let Row Record
+    field y Int
+    field pixels Pixels
+
+let rows Range until height
+for y rows [
+    let worker Address run y [ row |
+        receive go sender
+        # Row 0 is the top: the imaginary part goes down the image.
+        let half height
+        half / 2
+        let im 0.0
+        let k half
+        k - row
+        im fromInt k
+        im * step + centerIm
+        let line Row
+        line.y := row
+        let columns Range until width
+        for x columns [
+            let re 0.0
+            let column x
+            column - halfWidth
+            re fromInt column
+            re * step + centerRe
+            let c Complex
+            c set re im
+            let n 0
+            n escape c
+            let index 0
+            index shade n
+            line.pixels push index
+        ]
+        send sender line
+    ]
+    send worker 0
+]
+
+let picture Image
+picture size width height
+# The palette: from black through blue and white to orange, a smooth curve
+# of t in 0 to 1 for each of red, green and blue.
+picture addColor 0 0 0
+let shades Range from 1 until 256
+for k shades [
+    let t 0.0
+    t fromInt k
+    t / 255.0
+    let s 1.0
+    s - t
+    let r 9.0
+    r * s * t * t * t * 255.0
+    let g 15.0
+    g * s * s * t * t * 255.0
+    let b 8.5
+    b * s * s * s * t * 255.0
+    let ri 0
+    ri fromFloat r
+    let gi 0
+    gi fromFloat g
+    let bi 0
+    bi fromFloat b
+    picture addColor ri gi bi
+]
+
+let inside 0
+for y rows [
+    let line Row
+    receive line
+    let columns Range until width
+    for x columns [
+        let index line.pixels.x
+        picture plot x line.y index
+        let black Bool == index 0
+        if black [ inside + 1 ]
+    ]
+]
+
+let written false
+written writeBMP "examples/mandelbrot.bmp" picture
+let report String
+report append "written: " append written append ", " append width append " by " append height
+report append ", " append inside append " pixels inside the set"
+send console report

@@ -1,0 +1,43 @@
+# image.noreturn: std/image and std/bmp, on a 3 by 2 image whose top-left
+# and bottom-right pixels are red. BMP rows go from the bottom up and are
+# padded to 4 bytes; the palette is blue, green, red, 0. Plotting outside
+# the image ends the program.
+
+import "console" console
+import "image" Image
+import "bmp"
+
+let Ints Array of Int
+let picture Image
+picture size 3 2
+picture addColor 0 0 0
+picture addColor 255 0 0
+picture plot 0 0 1
+picture plot 2 1 1
+let corner 0
+corner pixelAt picture 2 1
+let middle 0
+middle pixelAt picture 1 0
+
+let bytes String
+bytes appendBMP picture
+let line String
+line append "length " append bytes.length append ", pixels " append corner append " " append middle
+send console line
+
+# The headers' fields: "BM", size, offset; width, height, planes, bits, size of the pixels, colors.
+let at Ints
+at push 0 push 1 push 2 push 10 push 14 push 18 push 22 push 26 push 28 push 34 push 46
+let fields Ints
+for k at [ fields push bytes.k ]
+let palette Range from 54 until 62
+let colors Ints
+for k palette [ colors push bytes.k ]
+let data Range from 62 until 70
+let rows Ints
+for k data [ rows push bytes.k ]
+line := ""
+line append fields append " " append colors append " " append rows
+send console line
+
+picture plot 3 0 1

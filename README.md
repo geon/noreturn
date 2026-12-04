@@ -129,7 +129,7 @@ let whole 0
 whole fromFloat f   # f without its fraction; an error if it doesn't fit
 ```
 
-`%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`, prelude methods written in C text, like `fromInt` and `fromFloat`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
+An Int wraps when it overflows: the largest plus 1 is the smallest. `%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`, prelude methods written in C text, like `fromInt` and `fromFloat`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
 
 ## Arrays and ranges
 
@@ -195,7 +195,7 @@ space isSpace text.0              # a space, a tab, a carriage return or a newli
 
 These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is taken out with `match` before it is passed. `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
-A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int. Storing one checks that it is from 0 to 255, so `text push 300` stops the program. A message to a Byte through a path changes it as an Int and checks it as it goes back: `text.0 := 72`, `text.1 - 32`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
+A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte reads as an Int, and wraps as it is stored, modulo 256: `text push 300` stores 44, and a byte holding 0 becomes 255 after `- 1`. A message to a Byte through a path changes it as an Int and wraps it as it goes back: `text.0 := 72`, `text.1 - 32`. Byte is only an element class: `let Bytes Array of Byte` makes an array of them, but there are no Byte variables or fields. A String can't be copied into a class of its own yet.
 
 ## Formatting
 

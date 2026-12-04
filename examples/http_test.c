@@ -2111,11 +2111,6 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
     if (i < 0 || i >= len) nr_fail("%s: index %lld out of bounds (length %ld)", name, (long long)i, len);
 }
 
-/* A Byte being stored: an Int from 0 to 255. */
-NR_FN inline uint8_t nr_byte(int64_t v, const char *name) {
-    if (v < 0 || v > 255) nr_fail("%s: %lld is not a Byte (0 to 255)", name, (long long)v);
-    return (uint8_t)v;
-}
 
 #define NR_NOP(v) ((void)0)
 #define NR_ARRAY(A, T) NR_ARRAY_OF(A, T, NR_NOP, NR_NOP)
@@ -3035,7 +3030,7 @@ NR_FN void nr_m_String_map_1(NrString * *self) {
         { uint8_t *t3 = NrString_ref(self, v_index);
             int64_t t4 = *t3;
             nr_block2(&t4);
-            *t3 = nr_byte(t4, "do");
+            *t3 = (uint8_t)t4;
         }
         /* line 77 */
         v_index += 1LL;
@@ -3143,7 +3138,7 @@ NR_FN void nr_m_String_slice(NrString * *self, NrString * v_text, int64_t v_from
         }
         /* line 144 */
         int64_t t3 = NrString_at(v_text, v_k);
-        NrString_push(self, nr_byte(t3, "push"));
+        NrString_push(self, (uint8_t)t3);
         /* line 145 */
         v_k += 1LL;
     }

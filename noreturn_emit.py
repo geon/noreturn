@@ -684,11 +684,11 @@ class Frame:
                 pe = self.temp()
                 byte = self.classes.holds_bytes(self.em.checker.path_type(root, segs[:-1], self.scope, s.line))
                 self.emit(f"{{ {'uint8_t' if byte else self.em.ctype(t, s.line)} *{pe} = {p};", depth)
-                if byte:  # changed as an Int, checked as it goes back
+                if byte:  # changed as an Int, wrapped as it goes back
                     e = self.temp()
                     self.emit(f"int64_t {e} = *{pe};", depth + 1)
                     self.send(f"&{e}", "Int", m, args, depth + 1)
-                    self.emit(f"*{pe} = nr_byte({e}, {c_string(m.name)});", depth + 1)
+                    self.emit(f"*{pe} = (uint8_t){e};", depth + 1)
                 else:
                     self.send(pe, t, m, args, depth + 1)
                 self.emit("}", depth)
@@ -897,7 +897,7 @@ class Frame:
             if name == "pop":
                 self.emit(f"{arr}_pop({p}, {c_string(self.em.display(t))});", depth)
             elif name in ("push", "put") and self.classes.holds_bytes(t):
-                a[-1] = f"nr_byte({a[-1]}, {c_string(name)})"
+                a[-1] = f"(uint8_t){a[-1]}"
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
             else:
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)
@@ -1052,7 +1052,7 @@ class Frame:
             item_managed = self.em.managed(it)
             self.emit(f"{self.em.ctype(it, m.line)} {ic} = {self.em.prototype(it, m.line)};", d)
             self.emit(call(f"&{ic}", el), d)
-            pushed = f"nr_byte({ic}, \"collect\")" if self.classes.holds_bytes(t) else ic
+            pushed = f"(uint8_t){ic}" if self.classes.holds_bytes(t) else ic
             self.emit(f"{self.em.array(t)}_push({p}, {pushed});"
                       + (f" {item_managed}_release({ic});" if item_managed else ""), d)
         self.emit("}", depth + 1)

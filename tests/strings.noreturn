@@ -47,4 +47,14 @@ send console line
 line := ""
 line append digits append " " append popped append " " append words append " " append raw
 send console line
-t put 1 300
+# A Byte wraps as it is stored, an Int as it overflows.
+let w "abc"
+w put 0 300                 # 300 - 256: 44, a comma
+w.1 - 98                    # 0, then - 1: 255
+w.1 - 1
+w.2 + 256                   # unchanged
+let big 9223372036854775807
+big + 1
+line := ""
+line append w.0 append " " append w.1 append " " append w.2 append " " append big
+send console line

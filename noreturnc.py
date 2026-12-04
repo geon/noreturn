@@ -853,7 +853,7 @@ def main(argv):
         f.write(c)
     if run:
         exe = os.path.abspath(os.path.splitext(out_path)[0])  # a bare name would be looked up on PATH
-        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-pthread", "-o", exe, out_path, "-lm"], check=True)
+        subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-fwrapv", "-pthread", "-o", exe, out_path, "-lm"], check=True)
         return subprocess.run([exe]).returncode
     return 0
 

@@ -18,7 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 BENCHMARKS = ["sieve", "permute", "queens", "towers", "bounce", "nbody", "headers"]
 # -ffp-contract=off: no fused multiply-adds, so Float results match exactly.
-CFLAGS = ["-O2", "-std=gnu11", "-ffp-contract=off", "-pthread"]
+# -fwrapv: Int arithmetic wraps on overflow, as noreturn defines it.
+CFLAGS = ["-O2", "-std=gnu11", "-ffp-contract=off", "-fwrapv", "-pthread"]
 
 
 def build_c(out_dir, name):

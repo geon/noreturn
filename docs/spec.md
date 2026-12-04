@@ -20,10 +20,10 @@ operations on it, the built-in messages.
 
 | Primitive      | Layout                                  | Built-in messages                          |
 |----------------|-----------------------------------------|--------------------------------------------|
-| Int            | 64-bit integer                          | `+ - * / %`, conversions                   |
+| Int            | 64-bit integer, wrapping on overflow    | `+ - * / %`, conversions                   |
 | Float          | 64-bit IEEE 754                         | `+ - * /`, rounding, `sqrt`, conversions   |
 | Bool           | true or false                           | `! && \|\|`, and the comparisons below     |
-| Byte           | an Int from 0 to 255, in one byte       | read as an Int; storing checks the range   |
+| Byte           | an Int from 0 to 255, in one byte       | read as an Int; stored modulo 256          |
 | Address        | a reference to a mailbox                | `actor`                                    |
 | Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
 | Record         | named fields, each of one class         | paths                                      |

@@ -1,4 +1,4 @@
 hello world | Holle world! | HELLO WORLD | helloworld
 first=104 fifth=111 sum=1116 length=11
 0123456789 ab [one, two, hello world] [1, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-noreturn runtime error: put: 300 is not a Byte (0 to 255)
+44 255 99 -9223372036854775808

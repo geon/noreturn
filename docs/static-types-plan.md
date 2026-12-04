@@ -343,6 +343,11 @@ Each stage ends with every example and test passing and the benchmarks run.
   of its own. A block's wrong parameter count is reported at the block, with
   what runs it. Against the builtins: String map 3x slower when elements
   were copied out and put back, the same or faster in place.
+- Overflow is defined: everything compiles with `-fwrapv` (run_tests.sh,
+  benchmarks/run.py, noreturnc.py's own cc), so Int arithmetic wraps
+  instead of being undefined, and a Byte wraps as it is stored (a cast to
+  uint8_t: `nr_byte` and its run-time range check are gone).
+  `tests/strings.noreturn` shows both; it no longer ends with an error.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

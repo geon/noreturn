@@ -191,6 +191,31 @@ Each stage ends with every example and test passing and the benchmarks run.
     a call's setup with its send;
   - message structs from a free list instead of malloc.
   Not profiled: profile first, to see which of these is worth most.
+- **The one scheduler lock** (possible, not started). Measured with the deep
+  Mandelbrot view (examples/mandelbrot.noreturn, 800 by 600, ~1,100
+  iterations a pixel): no actors 1.9 s; an actor per row 0.22 s on 10
+  workers (8.6x, near zero system time); an actor per pixel, 480,000 actors,
+  2.7 s on 10 workers with 11.3 s of system time, 1.8 s on 4. Counted on 10
+  workers: 4.8 million acquisitions of `nr_lock`, about 10 per actor, of
+  which 755,000 found it taken and slept in the kernel, and 182,000 waits of
+  idle workers; only 3,600 stacks mapped. On 1 worker nothing waits: the
+  7.5 s of system time is 480,000 stacks mapped, since main makes every
+  actor before any runs (stackless actors, docs/continuations.md). Steps,
+  cheapest first:
+  - Try the lock ~200 times (with a pause instruction) before sleeping on
+    it: tried in a generated program, 2.67 s to 2.03 s on 10 workers
+    (system time 11.3 s to 7.7 s), 1.78 s to 1.65 s on 4. The macOS
+    first-fit mutex policy made no difference.
+  - Take the lock fewer times per actor (~10 now, maybe 4-5): make and
+    queue an actor in one step, send and wake in one, a worker's
+    bookkeeping after a task in one, and open calls marked in the mailbox
+    instead of `nr_calls`.
+  - Split the lock: a mailbox table in chunks that never move, a lock per
+    mailbox, a run queue per worker with idle workers stealing, and sleeping
+    and waking without lost wakeups. The hard parts are the waiter protocol
+    under the mailbox's lock alone, and telling when nothing can happen
+    anymore (the end, and deadlock) without one lock over all the counts.
+    About a week of careful work, with races to hunt with TSan.
 
 ## Where things stand (2026-12-03)
 

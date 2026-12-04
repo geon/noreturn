@@ -38,12 +38,11 @@ from noreturn_types import C_NAME_RE, Scope, c_names
 # The messages that take a block, and what the block's receiver is.
 
 # The C type of each built-in class the back end knows.
-C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t", "Range": "NrRange",
+C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t",
            "String": "NrString *", "Object": "NrBox *", "Address": "int64_t"}
-PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "Range": "((NrRange){0, 0, 1})", "String": "NULL",
+PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "String": "NULL",
               "Object": "NULL", "Address": "-1"}  # an Address is nowhere until actor binds it
 SCALARS = ("Int", "Float", "Bool", "Address")
-RANGE_FIELDS = {"from": "from", "until": "until", "by": "step"}
 
 
 def literal(text):
@@ -149,20 +148,29 @@ class Emitter:
         if self.dyn(cls):  # a closed Object that may hold nil
             return "NULL"
         if self.classes.is_record(cls):
-            protos = [self.prototype(f, line) for _, f in self.fields(cls)] or ["0"]
+            protos = [self.field_prototype(cls, name, line) for name, _ in self.classes.fields[cls]] or ["0"]
             return f"((nr_R_{cls}){{{', '.join(protos)}}})"
         return "NULL"
+
+    def field_prototype(self, cls, name, line):
+        """What a record's prototype holds in a field: its default, or its class's prototype."""
+        d = self.classes.default(cls, name)
+        if d is None:
+            return self.prototype(self.classes.field(cls, name)[1], line)
+        if d.kind == "int":
+            return f"{d.val}LL"
+        return repr(d.val) if d.kind == "float" else ("1" if d.val == "true" else "0")
 
     def fields(self, cls):
         """A record's [(C member, class)]."""
         out = []
         for name, _ in self.classes.fields[cls]:
             _, f = self.classes.field(cls, name)
-            out.append((name if cls == "Range" else f"f_{name}", self.plain(f)))
+            out.append((f"f_{name}", self.plain(f)))
         return out
 
     def member(self, cls, name):
-        return name if cls == "Range" else f"f_{name}"
+        return f"f_{name}"
 
     def array(self, cls):
         """The C prefix of an array class's functions (_len, _at, _push ...)."""
@@ -175,7 +183,7 @@ class Emitter:
             return "nr_Object"
         if self.classes.is_array(cls):
             return self.array(cls)
-        if self.classes.is_record(cls) and cls != "Range" and any(self.managed(f) for _, f in self.fields(cls)):
+        if self.classes.is_record(cls) and any(self.managed(f) for _, f in self.fields(cls)):
             return f"nr_R_{cls}"
         return None
 
@@ -858,8 +866,6 @@ class Frame:
             self.emit(f"{x} = {x} {name} {a[0]};", depth)
         elif name == "run" and t == "Address":
             self.gen_run(p, args, line, depth)
-        elif name in RANGE_FIELDS and t == "Range":
-            self.emit(f"{x}.{RANGE_FIELDS[name]} = {a[0]};", depth)
         elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
             arr = self.em.array(t)
             if name in ("push", "put"):
@@ -1107,10 +1113,11 @@ class Frame:
         name, source, body = m.args
         var, vt = self.var(name.val, m.line)
         c, t = self.expr(source)
-        if t == "Range":
+        if self.classes.inherits(t, "Range"):  # the prelude's: a plain C loop
             r, n, x = self.temp(), self.temp(), self.temp()
-            self.emit(f"{{ NrRange {r} = {c}; long {n} = nr_range_len({r}); int64_t {x} = {r}.from;", depth)
-            self.emit(f"for (long k{r} = 0; k{r} < {n}; k{r}++, {x} += {r}.step) {{", depth + 1)
+            self.emit(f"{{ {self.em.ctype(t, m.line)} {r} = {c}; "
+                      f"long {n} = nr_range_len({r}.f_from, {r}.f_until, {r}.f_step); int64_t {x} = {r}.f_from;", depth)
+            self.emit(f"for (long k{r} = 0; k{r} < {n}; k{r}++, {x} += {r}.f_step) {{", depth + 1)
             self.emit(f"{var} = {x};", depth + 2)
             self.gen_stmts(body.val[1], depth + 2)
             self.emit("} }", depth + 1)

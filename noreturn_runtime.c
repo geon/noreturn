@@ -51,15 +51,13 @@ NR_FN inline int64_t nr_mod(int64_t a, int64_t b) {
     return a % b;
 }
 
-/* ---- Range ---- */
+/* ---- Range (the prelude's record) ---- */
 
-typedef struct { int64_t from, until, step; } NrRange;
-
-/* How many Ints a Range has. */
-NR_FN inline long nr_range_len(NrRange r) {
-    if (r.step == 1) return r.until > r.from ? (long)(r.until - r.from) : 0;
-    if (r.step > 0) return r.until > r.from ? (long)((r.until - r.from + r.step - 1) / r.step) : 0;
-    if (r.step < 0) return r.from > r.until ? (long)((r.from - r.until - r.step - 1) / -r.step) : 0;
+/* How many Ints a Range has: from up to, not including, until, step at a time. */
+NR_FN inline long nr_range_len(int64_t from, int64_t until, int64_t step) {
+    if (step == 1) return until > from ? (long)(until - from) : 0;
+    if (step > 0) return until > from ? (long)((until - from + step - 1) / step) : 0;
+    if (step < 0) return from > until ? (long)((from - until - step - 1) / -step) : 0;
     nr_fail("for: a Range's step cannot be 0");
     return 0;
 }

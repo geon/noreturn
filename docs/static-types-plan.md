@@ -376,6 +376,17 @@ Each stage ends with every example and test passing and the benchmarks run.
   `formats_made`, `DIRECT_APPEND` and `custom_formats`: an Int, String and
   the like are written by their prelude formats too, which C inlines
   (no `nr_f_` symbol is left in a built Headers); no measurable change.
+- Range is a prelude record (`let Range Record field from Int field until
+  Int field step Int 1`, with methods `from`, `until`, `by`). For it:
+  classes the prelude makes are known in every file under their own names
+  (`Compiler.everywhere`), and a field may have a default, a number or Bool
+  literal after its class (`Classes.defaults`, `Classes.default` looks
+  through parents; `Emitter.field_prototype`). Gone: Range in
+  BUILTIN_CLASSES, its built-in fields, `NrRange`, its C_TYPES and
+  PROTOTYPES entries, `RANGE_FIELDS`, the `from`/`until`/`by` builtins and
+  their check, and the special member names. `for` still knows a Range by
+  name (`inherits(t, "Range")`) and loops in C; `nr_range_len` takes three
+  Ints. Benchmarks unchanged.
 - Real (Scheme) continuations: not planned; notes in docs/continuations.md.
   `call`'s reply address is a promise, not a continuation.
 

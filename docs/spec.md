@@ -56,6 +56,8 @@ only by copying one at the top level:
         field y Int
     let Points Array of Point         a copy of Array, binding its parameter
     let Point3 Point field z Int      a copy of Point, with one more field
+    let Range Record                  (the prelude's) a field may start at a
+        field step Int 1              number or a Bool other than 0 or false
 
 A copy keeps its parent's primitive, fields, prototype, methods and format, and
 may add methods, a format, fields (a Record) and bindings (`of`). A copy is a
@@ -126,7 +128,8 @@ A condition is a Bool variable, set by comparisons beforehand:
         ...
     ]
 
-The source of `for` is an Array, a String or a Range.
+The source of `for` is an Array, a String or a Range (a prelude record; `for`
+knows it by name and loops over its fields in C).
 
 `match` takes an Object or a closed Object and runs the first case naming
 its class exactly. A case's parameter is a local of the method or block, like `for`'s

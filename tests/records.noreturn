@@ -32,3 +32,17 @@ line append p.left.size append " " append p.left.items.length append " " append 
 line append " " append q.left.items.0 append " " append p.right.size append " " append g.size
 line append " " append g.items.length append " " append total
 send console line
+
+# A field can start at a number or a Bool other than its class's prototype;
+# a copy of the class keeps it. Range is such a record, made in the prelude.
+let Gauge Record
+    field level Float 0.5
+    field on Bool true
+    field count Int -3
+let Dial Gauge field turns Int
+let d Dial
+d.count + 1
+let r Range until 3
+let line String
+line append d append " " append r
+send console line

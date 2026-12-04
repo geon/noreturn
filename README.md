@@ -72,7 +72,7 @@ let Line Record
     field end Point
 ```
 
-A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
+A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A field can start at another number or Bool, written after its class: `field step Int 1`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
 
 A class can leave classes open with `param`, and copies bind them with `of`, in order. Fields and method parameters of the class and its copies can use a parameter's name as a class:
 
@@ -155,7 +155,7 @@ let names Strings
     filter [ keep t | keep != t.length 0 ]
 ```
 
-A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`, `by` at a time. A negative step counts down:
+A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`, `by` at a time. Range is a record made in the prelude, with fields `from`, `until` and `step` (which starts at 1) and methods `from`, `until` and `by` that set them. A negative step counts down:
 
 ```
 let ten Range until 10                    # 0 to 9
@@ -176,7 +176,7 @@ for run runs [
 ]
 ```
 
-It steps through a copy of the source, so changing the array inside doesn't change the steps. `stop` ends the innermost `for` or `loop`. A `Range` local that is only made with `let` and only used by `for` costs nothing: the compiler keeps it as three C integers, and the loop is a plain C `for`.
+It steps through a copy of the source, so changing the array inside doesn't change the steps. `stop` ends the innermost `for` or `loop`. `for` over a `Range` is a plain C `for` over its three Ints.
 
 ## Strings
 

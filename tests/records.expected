@@ -1,1 +1,2 @@
 6 6 1 42 2 3 1 9
+{level: 0.5, on: true, count: -2, turns: 0} {from: 0, until: 3, step: 1}

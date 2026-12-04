@@ -54,9 +54,6 @@ BUILTINS = {
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "!": 0, "&&": 1, "||": 1,
     "push": 1, "pop": 0, "put": 2, "swap": 2,  # pop: drop the last element
-    # A Range: the Ints from `from` up to, but not including, `until`, `step` at a time.
-    #   let r Range from 2 until 10 by 2     2, 4, 6, 8
-    "from": 1, "until": 1, "by": 1,
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.
@@ -79,8 +76,7 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Range",
-                   "Block"]
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Block"]
 LITERALS = ("true", "false", "nil")
 # Comparisons: messages to an answer.
 OPS = ("<", ">", "<=", ">=", "==", "!=")
@@ -465,9 +461,13 @@ class Parser:
                     if not self.continues(name, base) or name.kind != "name":
                         raise CompileError(t.line, "expected: field name Class")
                     self.local_name(name)
-                    msgs.append(Msg("field", [Arg("symbol", name.val, name.line),
-                                              self.class_arg(self.parse_arg(base, "field"), t.line, param=True)],
-                                    t.line))
+                    args = [Arg("symbol", name.val, name.line),
+                            self.class_arg(self.parse_arg(base, "field"), t.line, param=True)]
+                    # A number or a Bool after the class: the prototype's value.
+                    d = self.peek()
+                    if self.continues(d, base) and (d.kind in ("int", "float") or d.val in ("true", "false")):
+                        args.append(self.parse_arg(base, "field"))
+                    msgs.append(Msg("field", args, t.line))
                     continue
                 if t.val == "format":
                     msgs.append(Msg("format", [self.parse_arg(base, "format")], t.line))
@@ -729,15 +729,18 @@ class Compiler:
                     imported.append(alias)
                 elif name not in dep.values:
                     raise CompileError(iline, f"{dep.label} has no top-level value {name}")
-        parser = Parser(toks, self.arity, imported, self.param_names, trusted)
+        parser = Parser(toks, self.arity, imported + self.everywhere, self.param_names, trusted)
         stmts = parser.parse_program()
         self.arity = parser.arity  # method arities are program-wide
         self.param_names = parser.params
-        own = [c for c in parser.classes if c not in BUILTIN_CLASSES and c not in imported]
-        for c in own:  # the main file's classes keep their names; a module's get its index
-            names[c] = c if main else f"{c}_m{index}"
+        own = [c for c in parser.classes if c not in BUILTIN_CLASSES and c not in imported
+               and c not in self.everywhere]
+        for c in own:  # the main file's and the prelude's classes keep their names; a module's get its index
+            names[c] = c if main or index == 0 else f"{c}_m{index}"
             self.display[names[c]] = c
             self.classes.append(names[c])
+        if index == 0:
+            self.everywhere = own
         rename_classes(stmts, names)
         imports = [s for s in stmts if s.target[0] == "import"]
         for s, (dep, pairs, iline) in zip(imports, deps):
@@ -792,6 +795,7 @@ class Compiler:
         self.by_path = {}
         self.display = {}   # program-wide class name -> the name it was written with
         self.classes = list(BUILTIN_CLASSES)
+        self.everywhere = []  # the prelude's classes: known in every file by their own names
         self.arity = dict(BUILTINS)
         self.param_names = set()
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False, trusted=True)

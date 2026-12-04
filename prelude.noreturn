@@ -57,6 +57,19 @@ Array format [ text items |
     text appendString "]"
 ]
 
+# ---- Range: the Ints from `from` up to, but not including, `until`, `step`
+# at a time. `let r Range from 2 until 10 by 2` is 2, 4, 6, 8. `for` steps
+# through one as a plain C loop.
+
+let Range Record
+    field from Int
+    field until Int
+    field step Int 1
+
+Range define from [ r n Int | r.from := n ]
+Range define until [ r n Int | r.until := n ]
+Range define by [ r n Int | r.step := n ]
+
 # ---- Stepping through arrays and Ranges with a block. ----
 
 # `items each [ element | ... ]`: the block on a copy of each element.

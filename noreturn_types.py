@@ -71,9 +71,9 @@ class Classes:
         # the old back end gives Strings a representation of their own.
         self.parent["String"] = "Array"
         self.elem = {"String": "Byte"}
-        # record class -> [(field name, class)], inherited fields first. Range is built in.
-        self.fields = {"Record": [],
-                       "Range": [("from", "Int"), ("until", "Int"), ("step", "Int")]}
+        # record class -> [(field name, class)], inherited fields first.
+        self.fields = {"Record": []}
+        self.defaults = {}  # (record class, field name) -> the literal its prototype holds
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
         self.params = {}    # class -> the parameters it declares, in order
@@ -129,6 +129,12 @@ class Classes:
                     if any(n == name for n, _ in self.fields[cls]):
                         raise CompileError(m.line, f"{cls} already has a field '{name}'")
                     self.fields[cls].append((name, fcls))
+                    if len(m.args) > 2:
+                        d = m.args[2]
+                        given = {"int": "Int", "float": "Float"}.get(d.kind, "Bool")
+                        if given != fcls:
+                            raise CompileError(m.line, f"field {name}: {fcls}, so it can't start as {d.val}")
+                        self.defaults[(cls, name)] = d
                 elif m.name == "of":
                     # Bind the class's parameters, in order: the first ones still unbound.
                     if not s.let:
@@ -166,6 +172,16 @@ class Classes:
                     self.methods[(cls, m.args[0].val)] = block
         if "Array" in self.params:  # String's elements, built in, are its Item too
             self.bindings.setdefault("String", {})[self.params["Array"][0]] = "Byte"
+
+    def default(self, cls, name):
+        """The literal a record class's prototype holds in field name, or None
+        for its class's prototype."""
+        c = cls
+        while c:
+            if (c, name) in self.defaults:
+                return self.defaults[(c, name)]
+            c = self.parent.get(c)
+        return None
 
     def params_of(self, cls):
         """The parameters of a class: its ancestors' first, then its own."""
@@ -826,10 +842,6 @@ class Checker:
             self.expect_address(t, line, "run receiver")
             # The block is the actor's: what it receives is what the address takes.
             self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t))
-        elif name in ("from", "until", "by"):
-            if not (self.classes.dynamic(t) or (isinstance(t, str) and self.classes.inherits(t, "Range"))):
-                raise CompileError(line, f"{name}: the receiver must be a Range, got {name_of(t)}")
-            self.expect("Int", args[0], line, name)
         elif name in ("push", "pop", "put", "swap"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")

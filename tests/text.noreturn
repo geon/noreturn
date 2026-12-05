@@ -60,19 +60,19 @@ texts push "123" push "-45" push "" push "-" push "+5" push " 5" push "12a" push
 texts push "9223372036854775807" push "9223372036854775808"
 texts push "-9223372036854775808" push "-9223372036854775809"
 line := ""
-for text texts [
+frame for texts [ top text |
 	let parsed 99
 	parsed parse text
-	line append parsed append " "
+	top.line append parsed append " "
 ]
 send stdout line
 
 let floats Strings
 floats push "2.5" push "1e3" push "x" push "+1" push "-0.125" push ""
 line := ""
-for text floats [
+frame for floats [ top text |
 	let parsedFloat 0.5
 	parsedFloat parse text
-	line append parsedFloat append " "
+	top.line append parsedFloat append " "
 ]
 send stdout line

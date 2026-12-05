@@ -121,14 +121,23 @@ class RecordingChecker(Checker):
         """root.segment...: the root, the index variables, the fields."""
         if col is None:
             return
-        self.use(scope, root, line, col)
-        found = scope
-        while found is not None and root not in found.vars:
-            found = found.parent
-        cls = found.vars[root] if found else None
+        if root == "frame":
+            cls = self.frame_class(scope)
+        else:
+            self.use(scope, root, line, col)
+            found = scope
+            while found is not None and root not in found.vars:
+                found = found.parent
+            cls = found.vars[root] if found else None
         col += len(root) + 1
         for segment in segments:
-            if self.classes.is_array(cls):
+            if cls in self.classes.frames and isinstance(segment, str):  # a variable of that frame
+                variables = self.classes.frames[cls]
+                if segment not in variables.vars:
+                    return
+                self.use(variables, segment, line, col)
+                cls = variables.vars[segment]
+            elif self.classes.is_array(cls):
                 if segment != "length":
                     if isinstance(segment, str):
                         self.use(scope, segment, line, col)
@@ -255,7 +264,13 @@ class RecordingChecker(Checker):
             self.use_class(m.args[1].val, m.args[1].line, m.args[1].col, scope.receiver_class())
         super().check_msg(t, m, scope)
 
-    def check_function(self, fn, param_types, line, what, accepts=OBJECT):
+    def check_match_message(self, t, m, scope):
+        for case in m.args[1::2]:
+            if case.kind == "name" and case.val != "else":
+                self.use_class(case.val, case.line, case.col, scope.receiver_class())
+        super().check_match_message(t, m, scope)
+
+    def check_function(self, fn, param_types, line, what, accepts=None):
         if not is_block(fn):
             return super().check_function(fn, param_types, line, what, accepts)
         key = (id(fn[1]), id(fn[2]))

@@ -61,16 +61,18 @@ let ConnectionState Record
 
 # `connection deliver`: pass on what connection has read, as its mode says.
 ConnectionState define deliver [ connection |
-	loop [
-		let pushing Bool == connection.mode 1
-		let pulling Bool == connection.mode 2
-		pulling && connection.pending
-		let more pushing
-		more || pulling
-		unless more [ stop ]
+	let found true                      # the last pass found a part
+	frame while [ more method |
+		let pushing Bool == method.connection.mode 1
+		let pulling Bool == method.connection.mode 2
+		pulling && method.connection.pending
+		more := pushing
+		more || pulling && method.found
+	] [ method |
 		let want 0
-		if pulling [ want := connection.want ]
-		let buffer connection.buffer
+		let pulling Bool == method.connection.mode 2
+		frame if pulling [ pass | pass.want := pass.method.connection.want ]
+		let buffer method.connection.buffer
 		let part String
 		let found false
 		`
@@ -96,10 +98,12 @@ ConnectionState define deliver [ connection |
 				$found = 1;
 			}
 		`
-		unless found [ stop ]
-		connection.buffer := buffer
-		connection.pending := false
-		send connection.owner part
+		method.found := found
+		frame if found [ pass |
+			pass.method.connection.buffer := pass.buffer
+			pass.method.connection.pending := false
+			send pass.method.connection.owner pass.part
+		]
 	]
 ]
 
@@ -116,12 +120,12 @@ ConnectionState define take [ connection |
 		else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) $gone = 1;
 	`
 	connection.buffer := buffer
-	ifElse gone [
-		let unclaimed Bool == connection.mode 0
-		ifElse unclaimed [ send connection.listener nil ] [ send connection.owner nil ]
-		connection.closing := true
-	] [
-		connection deliver
+	frame ifElse gone [ method |
+		let unclaimed Bool == method.connection.mode 0
+		method ifElse unclaimed [ method | send method.connection.listener nil ] [ method | send method.connection.owner nil ]
+		method.connection.closing := true
+	] [ method |
+		method.connection deliver
 	]
 ]
 
@@ -130,8 +134,9 @@ ConnectionState define take [ connection |
 ConnectionState define flush [ connection |
 	let text connection.outgoing
 	let empty Bool == text.length 0
-	unless empty [
-		let fd connection.fd
+	frame unless empty [ method |
+		let fd method.connection.fd
+		let text method.text
 		let rest String
 		`
 			long n = NrString_len($text), off = 0;
@@ -146,7 +151,7 @@ ConnectionState define flush [ connection |
 				}
 			}
 		`
-		connection.outgoing := rest
+		method.connection.outgoing := rest
 	]
 ]
 
@@ -155,14 +160,15 @@ ConnectionState define flush [ connection |
 ConnectionState define rewatch [ connection |
 	let want 0
 	let closing connection.closing
-	unless closing [ want := 1 ]
+	frame unless closing [ method | method.want := 1 ]
 	let waiting Bool > connection.outgoing.length 0
-	if waiting [ want + 2 ]
+	frame if waiting [ method | method.want + 2 ]
 	let same Bool == want connection.watching
-	unless same [
-		let fd connection.fd
+	frame unless same [ method |
+		let fd method.connection.fd
+		let want method.want
 		` nr_watch_events((int)$fd, nr_actor_address(), ($want & 1 ? POLLIN : 0) | ($want & 2 ? POLLOUT : 0)); `
-		connection.watching := want
+		method.connection.watching := method.want
 	]
 ]
 
@@ -181,44 +187,47 @@ ConnectionState define serve [ connection |
 	let fd connection.fd
 	` fcntl((int)$fd, F_SETFL, O_NONBLOCK); `
 	connection rewatch
-	loop [
+	let serving true
+	frame while [ more method | more := method.serving ] [ method |
 		let message ConnectionInbox
 		receive message sender
-		let closing connection.closing   # closing: only writing what is left matters now
-		match message
-			Nil [                        # from nowhere: the socket can be read or written
-				connection.watching := 0 # the watch that fired is gone
-				unless closing [ connection take ]
+		let closing method.connection.closing   # closing: only writing what is left matters now
+		frame match message
+			Nil [ pass |                        # from nowhere: the socket can be read or written
+				pass.method.connection.watching := 0 # the watch that fired is gone
+				pass.method unless pass.closing [ method | method.connection take ]
 			]
-			String [ text |
-				unless closing [ connection.outgoing append text ]
+			String [ pass text |
+				frame unless pass.closing [ case | case.pass.method.connection.outgoing append case.text ]
 			]
-			Int [ want |
-				unless closing [
+			Int [ pass want |
+				frame unless pass.closing [ case |
+					let want case.want
 					` if ($want < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$want); `
-					connection.owner := sender
-					connection.mode := 2
-					connection.pending := true
-					connection.want := want
-					connection deliver
+					case.pass.method.connection.owner := case.pass.sender
+					case.pass.method.connection.mode := 2
+					case.pass.method.connection.pending := true
+					case.pass.method.connection.want := case.want
+					case.pass.method.connection deliver
 				]
 			]
-			Attach [ attach |
-				unless closing [
-					connection.owner := sender
-					connection.mode := 1
-					connection.pending := false
-					connection.want := 0
-					connection deliver
+			Attach [ pass attach |
+				pass unless pass.closing [ pass |
+					pass.method.connection.owner := pass.sender
+					pass.method.connection.mode := 1
+					pass.method.connection.pending := false
+					pass.method.connection.want := 0
+					pass.method.connection deliver
 				]
 			]
-			Close [ close | connection.closing := true ]
-		connection flush
-		let written Bool == connection.outgoing.length 0
-		let closed connection.closing
+			Close [ pass close | pass.method.connection.closing := true ]
+		method.connection flush
+		let written Bool == method.connection.outgoing.length 0
+		let closed method.connection.closing
 		closed && written
-		if closed [ connection close; stop ]
-		connection rewatch
+		method ifElse closed
+			[ method | method.connection close; method.serving := false ]
+			[ method | method.connection rewatch ]
 	]
 ]
 
@@ -227,12 +236,12 @@ let Acceptor Record field fd Int field listener Listener
 # The network: send it a Listen to listen on 127.0.0.1 at its port.
 let Network Address of Listen
 let network Network run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive request
 		let port request.port
 		let nowhere Address
 		let lost Bool == request.listener nowhere
-		if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
+		frame if lost [ pass | ` nr_fail("network: the Listen's listener is nowhere"); ` ]
 		let fd Int
 		`
 			if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
@@ -250,27 +259,25 @@ let network Network run Nil [ _ |
 		let acceptorState Acceptor
 		acceptorState.fd := fd
 		acceptorState.listener := request.listener
-		let acceptor Address run Nil [ _ |
+		let acceptor Address run acceptorState [ acceptorState |
 			let fd acceptorState.fd
-			loop [
+			frame loop [ actor |
 				receive ready
+				let fd actor.fd
 				let client Int
 				`
 					$client = accept((int)$fd, NULL, NULL);
 					nr_watch((int)$fd, nr_actor_address());
 				`
 				let accepted Bool >= client 0
-				if accepted [
+				frame if accepted [ pass |
 					let connectionState ConnectionState
-					connectionState.fd := client
-					connectionState.listener := acceptorState.listener
-					let inbox Inbox run Nil [ _ |
-						let state connectionState
-						state serve
-					]
+					connectionState.fd := pass.client
+					connectionState.listener := pass.actor.acceptorState.listener
+					let inbox Inbox run connectionState [ state | state serve ]
 					let connection Connection
 					connection := inbox
-					send acceptorState.listener connection
+					send pass.actor.acceptorState.listener connection
 				]
 			]
 		]

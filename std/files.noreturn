@@ -71,27 +71,38 @@ let WriteFile Record field path String field text String
 let FileRequest Object of ReadFile WriteFile
 let Files Address of FileRequest
 
+# What a reader or a writer gets: the request, and whom to answer.
+let Reading Record field request ReadFile field requester Address
+let Writing Record field request WriteFile field requester Address
+
 let files Files run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive message sender
-		let requester sender
-		match message
-			ReadFile [ read |
-				let reader Address run Nil [ _ |
-					let path read.path
+		frame match message
+			ReadFile [ pass read |
+				let job Reading
+				job.request := read
+				job.requester := pass.sender
+				let reader Address run job [ job |
+					let path job.request.path
 					let contents String
 					let ok Bool
 					` $ok = nr_read_file($path, &$contents); `
-					ifElse ok [ send requester contents ] [ send requester nil ]
+					frame ifElse ok
+						[ reader | send reader.job.requester reader.contents ]
+						[ reader | send reader.job.requester nil ]
 				]
 			]
-			WriteFile [ write |
-				let writer Address run Nil [ _ |
-					let path write.path
-					let text write.text
+			WriteFile [ pass write |
+				let job Writing
+				job.request := write
+				job.requester := pass.sender
+				let writer Address run job [ job |
+					let path job.request.path
+					let text job.request.text
 					let ok Bool
 					` $ok = nr_write_file($path, $text); `
-					send requester ok
+					send job.requester ok
 				]
 			]
 	]

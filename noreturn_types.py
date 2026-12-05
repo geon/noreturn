@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import CLASS_MESSAGES, CONTROL, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError, Msg
+from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError, Msg
 
 OBJECT = "Object"
 
@@ -30,12 +30,17 @@ def c_names(text):
 
 
 class Scope:
-    """The variables of one frame. Blocks with parameters see their creator's scope."""
+    """The variables of one frame. A method's or block's parent is the top
+    level of its file, whose values it reads; a block also knows the scope it
+    was written in, its creator, for error messages."""
 
-    def __init__(self, parent=None, accepts=OBJECT, cls=None):
+    def __init__(self, parent=None, accepts=OBJECT, cls=None, creator=None):
         self.vars = {}
         self.parent = parent
+        self.creator = creator
         self.cls = cls  # a method's receiver class: what its class parameters mean
+        self.receiver_name = None  # its receiver parameter; None at a file's top level
+        self.frame_class = None    # the class of `frame` here, once something uses it
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
         # A module's top-level values that methods and formats read, or other
         # modules import: the back end makes them globals.
@@ -48,7 +53,7 @@ class Scope:
                 if method and s.parent is None:
                     s.shared.add(name)
                 return s.vars[name]
-            method = method or s.cls is not None
+            method = method or s.cls is not None or s.creator is not None
             s = s.parent
         return None
 
@@ -82,6 +87,7 @@ class Classes:
         self.defaults = {}  # (record class, field name) -> the literal its prototype holds
         self.methods = {}  # (class, method name) -> the block Arg
         self.formats = []  # (class, block Arg): how append writes the class's values
+        self.frames = {}   # a frame's class -> the scope whose variables are its fields
         self.params = {}    # class -> the parameters it declares, in order
         self.bindings = {}  # class -> {parameter: class}, bound by its `of`
         self.messages = {}  # a copy of Address -> the class of the messages it takes, bound by its `of`
@@ -306,7 +312,7 @@ class Classes:
                     and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
         if cls in self.closed:  # its prototype is nil, if it may hold nil
             return "Nil" in self.closed[cls]
-        return cls not in (OBJECT, "Block")
+        return cls not in (OBJECT, "Block") and cls not in self.frames
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
@@ -405,6 +411,8 @@ class Checker:
         d = self.classes.dynamic
         if is_block(expected) or is_block(actual):
             return False  # a block goes only where a block is run: check_function
+        if actual in self.classes.frames or expected in self.classes.frames:
+            return expected == actual  # a frame is never stored, not even in an Object
         if actual == "Byte" and expected != "Byte":
             actual = "Int"  # a Byte goes anywhere an Int does: nothing is lost
         if d(expected) and d(actual):
@@ -466,6 +474,31 @@ class Checker:
         """The top-level scope a method or format block was written in."""
         return self.scopes[self.block_module.get(id(block), len(self.scopes) - 1)]
 
+    def frame_class(self, scope):
+        """The class of `frame` in scope: a class of its own, whose fields are
+        the scope's variables."""
+        if scope.frame_class is None:
+            name = f"Frame__{len(self.classes.frames)}"
+            self.classes.frames[name] = scope
+            self.classes.parent[name] = OBJECT
+            scope.frame_class = name
+        return scope.frame_class
+
+    def unknown(self, name, scope, line):
+        """The error for a name scope doesn't have: a variable of the code
+        around a block, or one used before its let."""
+        block = scope
+        while block is not None and block.creator is not None:
+            around = block.creator
+            while around is not None and around.parent is not None:  # not the file's top level: that is seen
+                if name in around.vars:
+                    return CompileError(line, f"'{name}' is a variable of the code around this block, which "
+                                              f"a block doesn't see; give the block that frame: "
+                                              f"frame if ... [ pass | pass.{name} ... ]")
+                around = around.parent
+            block = block.creator
+        return CompileError(line, f"'{name}' is used before its let")
+
     def check(self):
         for module, scope in zip(self.modules, self.scopes):
             self.check_stmts(module.stmts, scope)
@@ -481,7 +514,10 @@ class Checker:
         # A format no append reached is still checked, on the class it is given to.
         for cls, block in self.classes.formats:
             if cls not in self.format_scopes:
-                self.check_format(block, cls)
+                frames = len(self.classes.frames)
+                scope = self.check_format(block, cls)
+                if len(self.classes.frames) > frames:  # kept: its frames are classes the program has
+                    self.format_scopes[cls] = (block, scope)
 
     def format_for(self, cls):
         """The format block append runs for a value of cls: the last one given to
@@ -513,6 +549,7 @@ class Checker:
         """Check a format block for one class, as a method is checked per class.
         Returns the scope it was checked in."""
         scope = Scope(self.home(block), cls=cls)
+        scope.receiver_name = block.val[0][0]
         scope.vars.update(zip(block.val[0], ["String", cls]))
         loops, self.loops = self.loops, 0
         self.check_stmts(block.val[1], scope)
@@ -544,18 +581,24 @@ class Checker:
             if is_block(t):
                 raise CompileError(s.line, f"let {name}: a block is not kept; it goes to do, to a Block "
                                            "parameter, or to collect, fold and find")
+            if t in self.classes.frames:
+                raise CompileError(s.line, f"let {name}: a frame is never copied; it is given to a message")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, t):
                 raise CompileError(s.line, f"let {name}: it holds {name_of(old)}, cannot hold {name_of(t)}")
             if old is None or old == OBJECT:
                 scope.vars[name] = t
         if kind == "var":
-            t = scope.lookup(s.target[1])
+            t = self.frame_class(scope) if s.target[1] == "frame" else scope.lookup(s.target[1])
             if t is None:
-                raise CompileError(s.line, f"'{s.target[1]}' is used before its let")
+                raise self.unknown(s.target[1], scope, s.line)
         else:
             _, root, segs = s.target
             t = self.path_type(root, segs, scope, s.line)
+        root = s.target[1]
+        if root not in ("frame", scope.receiver_name) and scope.lookup(root) in self.classes.frames:
+            raise CompileError(s.line, f"{root} is a frame given as an argument: it is read, not changed; "
+                                       "a frame is changed by the block it is the receiver of")
         self.split_chain(s, t)
         for m in s.msgs:
             self.check_msg(t, m, scope)
@@ -578,12 +621,12 @@ class Checker:
                 what = "a block" if w.kind == "block" else repr(w.val)
                 raise CompileError(w.line, f"expected a message, got {what}")
             name = w.val
-            if name in CONTROL or name == "define" or name in CLASS_MESSAGES:
+            if (name in CONTROL and name not in CONTROL_MESSAGES) or name == "define" or name in CLASS_MESSAGES:
                 raise CompileError(w.line, f"'{name}' is not a message for values")
-            if name == "do":  # x do f a b: the block, then the rest of the statement
+            if name in ("do", "match"):  # x do f a b: the block, then the rest of the statement
                 n = len(words) - k - 1
                 if n == 0:
-                    raise CompileError(w.line, "missing argument for 'do'")
+                    raise CompileError(w.line, f"missing argument for '{name}'")
             else:
                 n = self.arity(t, name, w.line)
             args = words[k + 1:k + 1 + n]
@@ -630,8 +673,7 @@ class Checker:
         if a.kind == "block":
             params, stmts = a.val
             if params is None:
-                raise CompileError(a.line, "a body [ ... ] goes only after if, ifElse, unless, loop or for; "
-                                           "a block value takes parameters: [ x | ... ]")
+                raise CompileError(a.line, "a block takes parameters, its receiver first: [ pass | ... ]")
             return ("Block", a, scope)
         name = a.val
         if name in LITERALS:
@@ -642,9 +684,11 @@ class Checker:
                 raise CompileError(a.line, f"{name} is abstract: it has no instance to copy"
                                            f"{self.classes.abstract_reason(name)}")
             return name
+        if name == "frame":
+            return self.frame_class(scope)
         t = scope.lookup(name)
         if t is None:
-            raise CompileError(a.line, f"'{name}' is used before its let")
+            raise self.unknown(name, scope, a.line)
         return t
 
     def class_named(self, name, scope, line):
@@ -660,19 +704,24 @@ class Checker:
         return found
 
     def path_type(self, root, segs, scope, line):
-        t = scope.lookup(root)
+        t = self.frame_class(scope) if root == "frame" else scope.lookup(root)
         if t is None:
-            raise CompileError(line, f"'{root}' is used before its let")
+            raise self.unknown(root, scope, line)
         names = scope  # where an index name is looked up
         for g in segs:
-            if self.classes.is_array(t):
+            if t in self.classes.frames:  # a variable of that frame
+                found = self.classes.frames[t].vars.get(g) if isinstance(g, str) else None
+                if found is None:
+                    raise CompileError(line, f"the frame has no variable '{g}'")
+                t = found
+            elif self.classes.is_array(t):
                 if g == "length":
                     t = "Int"
                     continue
                 if isinstance(g, str):
                     it = names.lookup(g)
                     if it is None:
-                        raise CompileError(line, f"'{g}' is used before its let")
+                        raise self.unknown(g, names, line)
                     self.expect("Int", it, line, f"index {g}")
                 t = self.classes.element(t)
             elif self.classes.is_record(t):
@@ -687,11 +736,15 @@ class Checker:
 
     # -- blocks with parameters
 
-    def check_function(self, fn, param_types, line, what, accepts=OBJECT):
-        """Check a block with parameters, given the classes of its parameters."""
+    def check_function(self, fn, param_types, line, what, accepts=None):
+        """Check a block with parameters, given the classes of its parameters.
+        A block runs in the actor that made it, so receive there gets what that
+        actor takes, unless accepts (a run block's) says otherwise."""
         if not is_block(fn):
             raise CompileError(line, f"{what}: expected a block with parameters, got {name_of(fn)}")
         _, arg, creator = fn
+        if accepts is None:
+            accepts = creator.accepts
         params, stmts = arg.val
         if len(params) != len(param_types):
             def count(n):
@@ -708,7 +761,12 @@ class Checker:
         if key in self.checked_blocks:
             return
         self.checked_blocks.add(key)
-        scope = Scope(creator, accepts)
+        # A block sees its parameters and its file's top level, not its creator's variables.
+        top = creator
+        while top.parent is not None:
+            top = top.parent
+        scope = Scope(top, accepts, cls=creator.receiver_class(), creator=creator)
+        scope.receiver_name = params[0]
         scope.vars.update(zip(params, param_types))
         self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
         loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
@@ -750,6 +808,7 @@ class Checker:
             return
         self.checked_methods.add(key)
         scope = Scope(self.home(block), cls=cls)
+        scope.receiver_name = params[0]
         scope.vars.update(zip(params, types))
         self.method_instances.setdefault(id(block), []).append((cls, given, scope))
         loops, self.loops = self.loops, 0
@@ -866,11 +925,64 @@ class Checker:
             if not rest and has_else:
                 raise CompileError(m.line, f"match: every class of {name_of(t)} has a case, so else never runs")
 
+    def check_match_message(self, t, m, scope):
+        """receiver match value, then cases: a class and a block run on the
+        receiver with the value as that class, or else and a block run on the
+        receiver. A closed Object's cases cover its classes, unless an else
+        takes the rest; a plain Object's need the else."""
+        subject = self.type_of(m.args[0], scope)
+        if not self.classes.dynamic(subject):
+            raise CompileError(m.line, f"match: this is always {name_of(subject)}; match takes an Object")
+        cases = m.args[1:]
+        if not cases:
+            raise CompileError(m.line, "match: expected cases, as in: frame match value  Int [ pass number | ... ]  "
+                                       "else [ pass | ... ]")
+        seen, has_else = [], False
+        for k in range(0, len(cases), 2):
+            case = cases[k]
+            block = cases[k + 1] if k + 1 < len(cases) else None
+            if case.kind != "name" or not (case.val == "else" or case.val[0].isupper()):
+                raise CompileError(case.line, f"match: expected a class or else, got {case.val!r}")
+            if block is None or block.kind != "block" or block.val[0] is None:
+                raise CompileError(case.line, f"match: expected a block after {case.val}: "
+                                              f"{case.val} [ pass value | ... ]")
+            if case.val == "else":
+                if has_else:
+                    raise CompileError(case.line, "match: one else at most")
+                has_else = True
+                self.check_function(("Block", block, scope), [t], case.line, "match's else")
+                continue
+            cls = case.val
+            if has_else:
+                raise CompileError(case.line, f"match: {cls} comes after else, so it never runs")
+            if cls in seen:
+                raise CompileError(case.line, f"match: {cls} twice")
+            if not self.classes.holds(subject, cls):
+                raise CompileError(case.line, f"match: {name_of(subject)} cannot hold {cls}")
+            if self.classes.dynamic(cls) or not self.classes.has_prototype(cls):
+                raise CompileError(case.line, f"match: no value is exactly {name_of(cls)}")
+            seen.append(cls)
+            given = [t] if cls == "Nil" else [t, cls]
+            self.check_function(("Block", block, scope), given, case.line, f"match's {cls} case")
+        if subject == OBJECT:
+            if not has_else:
+                raise CompileError(m.line, "match: an Object can be any class; add an else [ pass | ... ]")
+        else:
+            rest = [c for c in self.classes.closed[subject] if c not in seen]
+            if rest and not has_else:
+                raise CompileError(m.line, f"match: {name_of(subject)} can also be {' '.join(rest)}; "
+                                           f"add {'their cases' if len(rest) > 1 else 'its case'} or an else [ pass | ... ]")
+            if not rest and has_else:
+                raise CompileError(m.line, f"match: every class of {name_of(subject)} has a case, so else never runs")
+
     def check_msg(self, t, m, scope):
         name, line = m.name, m.line
         if name == "is":  # isPoint is v Point
             self.expect("Bool", t, line, "is receiver")
             self.type_of(m.args[0], scope)
+            return
+        if name == "match":
+            self.check_match_message(t, m, scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
         if name in OPERATORS and isinstance(t, str) and self.classes.find_method(t, name):

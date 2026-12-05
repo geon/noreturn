@@ -39,13 +39,13 @@ send stdout line
 # Built-in classes get theirs from the prelude, and a program can replace them.
 # appendDecimal writes the digits without asking Int's format again.
 Bool format [ text flag |
-	ifElse flag [ text append "yes" ] [ text append "no" ]
+	frame ifElse flag [ format | format.text append "yes" ] [ format | format.text append "no" ]
 ]
 Int format [ text number |
 	let negative Bool < number 0
-	if negative [
-		text append "minus "
-		number * -1
+	frame if negative [ format |
+		format.text append "minus "
+		format.number * -1
 	]
 	text appendDecimal number
 ]

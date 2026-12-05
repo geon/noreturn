@@ -27,13 +27,13 @@ let blue Srgb fromHex 0x0000FF
 let black Srgb fromHex 0x000000
 colors push white push red push green push blue push black
 
-for color colors [
+frame for colors [ top color |
 	let lab Oklab fromSrgb color
 	let back Srgb fromOklab lab
 	let same Bool == back color
 	let line String
 	line append color append " oklab " appendOklab lab append " back " append same
-	send stdout line
+	send top.stdout line
 ]
 
 # Halfway from red to blue, mixed in Oklab, then scaled darker.

@@ -95,10 +95,10 @@ The compiler checks classes before the program runs. A method declares the class
 
 ```
 receive message
-match message
-	Address [ joiner | members push joiner ]
-	String [ said | members each [ member | send member said ] ]
-	else [ ]                 # an Object can be anything: its match needs an else
+frame match message
+	Address [ pass joiner | pass.members push joiner ]
+	String [ pass said | frame for pass.members [ case member | send member case.said ] ]
+	else [ pass | ]                 # an Object can be anything: its match needs an else
 ```
 
 An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `isPoint is value Point` tests a value's exact class.
@@ -106,17 +106,17 @@ An Object can be closed to a list of classes: `let Shape Object of Circle Square
 A message to an Object, a path through one (`message.x`) or an Object where a class is wanted is a compile error, so every message is checked before the program runs. To change a value in a box, take it out, change it, and put it back:
 
 ```
-match things.0
-	Point [ point |
+frame match things.0
+	Point [ pass point |
 		point.x + 1
-		things put 0 point
+		pass.things put 0 point
 	]
-	else [ ]
+	else [ pass | ]
 ```
 
 The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
 
-Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `loop` and `for` are C loops, and a method is one C function per class it is used on.
+Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `while` and `for` are C loops calling their blocks directly, and a method is one C function per class it is used on.
 
 ## Numbers
 
@@ -164,19 +164,19 @@ let disks Range from 13 until -1 by -1    # 13 down to 0
 let squares Ints collect ten [ square number | square := number * number ]
 ```
 
-All six are prelude methods, written with `do` (see Blocks and methods), and they call the block directly, with no closure. See `examples/pipelines.noreturn`.
+All six are prelude methods, written with `do` (see Blocks and methods), and they call the block directly. See `examples/pipelines.noreturn`.
 
-A block with parameters can change only its receiver. When a loop has to change several variables as it goes, `for` runs a body once per element of a source, and the body can change anything around it:
+A block can change only its receiver. When a loop has to change several variables as it goes, its receiver is `frame`, the variables around it (see Frames):
 
 ```
-for run runs [
+frame for runs [ top run |
 	...
 	let wrong Bool != count 669
-	if wrong [ allCorrect := false ]
+	top if wrong [ top | top.allCorrect := false ]
 ]
 ```
 
-It steps through a copy of the source, so changing the array inside doesn't change the steps. `stop` ends the innermost `for` or `loop`. `for` over a `Range` is a plain C `for` over its three Ints.
+`for` steps through a copy of the source, so changing the array inside doesn't change the steps. `for` over a `Range` is a plain C `for` over its three Ints.
 
 ## Strings
 
@@ -220,10 +220,9 @@ A program replaces a built-in class's format like any other. To write the number
 ```
 Int format [ text n |
 	let negative Bool < n 0
-	if negative [ text append "minus " ]
+	text if negative [ text | text append "minus " ]
 	let magnitude n
-	let negative Bool < magnitude 0
-	if negative [ magnitude * -1 ]
+	magnitude if negative [ magnitude | magnitude * -1 ]
 	text appendDecimal magnitude
 ]
 ```
@@ -234,7 +233,7 @@ See `examples/format.noreturn`.
 
 ## Blocks and methods
 
-`[ ... ]` is a block. With parameters, the first one is the receiver, the only thing it may mutate. A class name after a parameter declares its class:
+`[ ... ]` is a block. Its first parameter is the receiver, the only thing it may change. A class name after a parameter declares its class:
 
 ```
 Array define quicksort [ items first Int last Int |
@@ -248,24 +247,22 @@ A method declares its parameters' classes, but not the receiver's, which is the 
 
 ```
 Object define fold [ total source f Block |
-	for element source [ total do f element ]
+	for element source [ total do f element ]    # the prelude's own for statement
 ]
 ```
 
 A method defined on `Object` is understood by every class. An error that a call causes in another file's method is reported at the call, with the method's line. A block written where a message runs it, like `filter`'s, gets its classes from the message; declaring them is allowed, and must agree.
 
-Blocks capture outer variables by value, when they are made. A method sees the top-level values it uses as they are when it runs, in the main program. An actor gets its own copy of them when it is started, so its methods see them as they were then, and no actor reads what another is changing. Like a parameter, what a method changes is its own copy.
+A block sees its parameters, its own variables and its file's top-level values, never the variables of the code around it: what it needs comes through its receiver, often a frame. A method sees the top-level values it uses as they are when it runs, in the main program. An actor gets its own copy of them when it is started, so its methods see them as they were then, and no actor reads what another is changing. Like a parameter, what a method changes is its own copy.
 
 A method takes a block with a `Block` parameter, and runs it on a value with `do`. Whatever follows the block in the statement is passed to it:
 
 ```
 Int define times [ count action Block |
 	let index 0
-	loop [
-		let more Bool < index count
-		unless more [ stop ]
-		index do action count   # action on index, with count
-		index + 1
+	frame while [ more method | more < method.index method.count ] [ method |
+		method.index do method.action method.count   # action on index, with count
+		method.index + 1
 	]
 ]
 
@@ -277,43 +274,58 @@ rounds times [ round total Int |
 ]
 ```
 
-A block's parameter classes come from how it is run: `index do action count` runs it on an Int with an Int, so its parameters are Ints. A method is compiled once for each block it is given, and `do` is a direct call to the block's function, with copies of the values the block uses passed along. A block can be passed on to other methods and used by blocks inside them, but it can't be stored: not in a variable, a field or an array, and not sent. It runs while the method it was given to runs, and no longer.
+A block's parameter classes come from how it is run: `index do action count` runs it on an Int with an Int, so its parameters are Ints. A method is compiled once for each block it is given, and `do` is a direct call to the block's function. A block can be passed on to other methods, and reached through a frame by blocks inside them, but it can't be stored: not in a variable, a field or an array, and not sent. It runs while the method it was given to runs, and no longer.
 
 ## Control flow
 
-Control flow is statements:
+Control flow is messages, defined in the prelude, that run blocks on their receiver:
 
 ```
-if found [ ... ]
-ifElse ok [ ... ] [ ... ]
-unless done [ ... ]
-loop [ ... ]                  # until a stop
-stop                          # ends the innermost loop or for
-for number numbers [ ... ]    # number is set to each element in turn
+frame if found [ pass | ... ]
+frame ifElse ok [ pass | ... ] [ pass | ... ]
+frame unless done [ pass | ... ]
+frame while [ more pass | ... ] [ pass | ... ]   # the first block sets more; the second runs while it is true
+frame for numbers [ pass number | ... ]          # number is each element in turn
+frame loop [ pass | ... ]                        # for good: an actor serving messages
+frame match shape  Circle [ pass circle | ... ]  else [ pass | ... ]
 ```
 
 A condition is any Bool: a variable, a field, `true`. A comparison is a message to a Bool, which becomes its result: `small < count 10` sets `small`. The same goes for `>`, `<=`, `>=`, `==`, `!=`, and `is`, which tests a class: `isPoint is v Point`. `==` and `!=` compare what two values of the same class hold: records, arrays and Strings element by element. A `Bool` used as a value is `false`, so a condition is usually one line before its statement:
 
 ```
-loop [
-	let more Bool < index items.length
-	unless more [ stop ]
-	...
+frame for items [ method item |
+	let small Bool < item 10
+	frame if small [ pass | pass.method.count + 1 ]
 ]
 ```
 
-`[ ... ]` after a control flow statement is a body: statements of the surrounding scope, which can change its variables. It goes nowhere else. A block with parameters is a value instead, and runs as a scope of its own.
+### Frames
+
+`frame` is the current frame: the variables of the running method, block or file, as a value whose fields are those variables. A block given a frame as its receiver changes those variables through it, `pass.count + 1`, and a block inside it reaches one frame further out, `pass.method.count`. A frame is never copied: it goes where a receiver goes, or as an argument that is only read, and `let saved frame` is an error. An index in a path is a variable of the block it is written in, so one from an outer frame is read into a local first: `let row pass.row`, then `pass.board.cells.row`.
+
+There is no `stop`. A loop that can end early is a `while`, whose first block reads a variable the second one sets:
+
+```
+let going true
+frame while [ more actor | more := actor.going ] [ actor |
+	receive message
+	let done Bool is message Nil
+	frame if done [ pass | pass.actor.going := false ]
+]
+```
+
+The prelude writes these messages with statements only it can use, whose bodies are statements of the method around them: `if`, `ifElse`, `unless`, `loop`, `stop`, `for` and `match`.
 
 ## Actors
 
-An address is a plain value you can pass around. A new one is nowhere. `run` makes its receiver the address of a new actor, which runs a block once, on its own copy of a value. By convention the value is `Nil` and the parameter `_`, never used: the actor declares its state with `let`, and reads what it needs from where it was made. The block takes messages with `receive`, so an actor that serves many messages loops:
+An address is a plain value you can pass around. A new one is nowhere. `run` makes its receiver the address of a new actor, which runs a block once, on its own copy of a value. Like any block it sees nothing of the code around it, so the value is what it needs from there, often a record. An actor that needs nothing gets `Nil`, and calls the parameter `_`. The actor declares its state with `let`. The block takes messages with `receive`, so an actor that serves many messages loops:
 
 ```
 let counter Address run Nil [ _ |
 	let total 0
-	loop [
+	frame loop [ actor |
 		receive amount sender     # waits for the next message; sender is who sent it
-		total + amount
+		actor.total + amount
 	]
 ]
 
@@ -324,7 +336,7 @@ receive reply               # suspends this actor until a message arrives
 The actor's variables are the block's own, so they last as long as it runs. It starts at the next turn, without waiting for a message, and ends when the block returns: messages still queued for it are dropped. A session that serves one client is straight-line code:
 
 ```
-let session Address run Nil [ _ |
+let session Address run client [ client |
 	send client 0             # ask the connection for a line
 	receive line              # this session waits; others go on
 	...
@@ -341,12 +353,12 @@ let Room Address of RoomMessage
 
 let room Room run Nil [ _ |
 	let members AddressArray
-	loop [
+	frame loop [ actor |
 		receive message           # a RoomMessage
-		match message
-			Address [ joiner | members push joiner ]
-			String [ said | members each [ member | send member said ] ]
-			Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
+		actor match message
+			Address [ actor joiner | actor.members push joiner ]
+			String [ actor said | frame for actor.members [ case member | send member case.said ] ]
+			Leave [ actor gone | ... ]
 	]
 ]
 send room 2.5                     # compile error: room takes RoomMessage, not Float
@@ -358,7 +370,7 @@ An address that takes more can be held where one that takes less is wanted, and 
 
 ```
 let shop Address run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive order sender
 		let price 0
 		call prices order price   # only prices' answer comes here; an Int, checked as it arrives

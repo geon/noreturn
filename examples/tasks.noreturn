@@ -8,12 +8,12 @@ import "stdio" stdout
 
 let relay Address run Nil [ _ |
 	let target stdout
-	loop [
+	frame loop [ actor |
 		receive message sender
 		let registering Bool == message 0
-		ifElse registering
-			[ target := sender ]
-			[ send target message ]
+		frame ifElse registering
+			[ pass | pass.actor.target := pass.sender ]
+			[ pass | send pass.actor.target pass.message ]
 	]
 ]
 
@@ -41,15 +41,16 @@ receive done
 # 2. Fairness: an actor that keeps messaging itself doesn't starve another,
 #    even on one thread (NR_THREADS=1): it spins until the other stops it.
 let spinner Address run Nil [ _ |
-	loop [
+	let spinning true
+	frame while [ more actor | more := actor.spinning ] [ actor |
 		receive message sender
-		match message
-			Address [ self | send self self ]
-			String [ word |
+		frame match message
+			Address [ pass self | send self self ]
+			String [ pass word |
 				send stdout word
-				stop
+				pass.actor.spinning := false
 			]
-			else [ ]
+			else [ pass | ]
 	]
 ]
 let late Address run Nil [ _ |

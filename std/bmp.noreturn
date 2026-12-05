@@ -15,13 +15,11 @@ import "files"
 # The low bytes of value, the lowest first, as BMP's numbers are written.
 String define pushLittleEndian [ out value Int bytes Int |
 	let index 0
-	loop [
-		let more Bool < index bytes
-		unless more [ stop ]
-		let low Byte fromInt value
-		out push low
-		value shiftRight 8
-		index + 1
+	frame while [ more method | more < method.index method.bytes ] [ method |
+		let low Byte fromInt method.value
+		method.out push low
+		method.value shiftRight 8
+		method.index + 1
 	]
 ]
 
@@ -58,22 +56,22 @@ String define appendBMP [ out picture Image |
 	out pushLittleEndian colors 4
 	out pushLittleEndian 0 4
 	# The palette: blue, green, red, 0.
-	for color picture.palette [ out push color.b push color.g push color.r push 0 ]
+	frame for picture.palette [ method color | method.out push color.b push color.g push color.r push 0 ]
 	# The pixels, the bottom row first.
 	let last height
 	last - 1
 	let rows Range from last until -1 by -1
 	let columns Range until width
 	let pad Range until padding
-	for y rows [
+	frame for rows [ method y |
 		let start y
-		start * width
-		for x columns [
-			let index start
+		start * method.width
+		frame for method.columns [ pass x |
+			let index pass.start
 			index + x
-			out push picture.pixels.index
+			pass.method.out push pass.method.picture.pixels.index
 		]
-		for byte pad [ out push 0 ]
+		method for method.pad [ method byte | method.out push 0 ]
 	]
 ]
 

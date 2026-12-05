@@ -75,19 +75,19 @@ line append "other == moved: " append same
 send stdout line
 
 let equal Bool == points.1 point
-if equal [ send stdout "points.1 == point" ]
+frame if equal [ top | send top.stdout "points.1 == point" ]
 
 # ---- records in boxes ----
 
 let Things Array of Object
 let things Things
 things push point push 5
-match things.0                    # a box is opened with match
-	Point [ boxed |
+frame match things.0                    # a box is opened with match
+	Point [ top boxed |
 		boxed.x + 1
-		things put 0 boxed        # a changed value goes back in
+		top.things put 0 boxed        # a changed value goes back in
 	]
-	else [ ]
+	else [ top | ]
 let isPoint Bool is things.0 Point
 let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
@@ -100,12 +100,12 @@ let Tally Record
 let Adder Address of Int
 let tally Adder run Nil [ _ |
 	let counts Tally
-	loop [
+	frame loop [ actor |
 		receive amount            # an Int
-		counts.count + 1
-		counts.sum + amount
+		actor.counts.count + 1
+		actor.counts.sum + amount
 		let line String
-		line append "tally " append counts
+		line append "tally " append actor.counts
 		send stdout line
 	]
 ]

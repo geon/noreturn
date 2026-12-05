@@ -8,7 +8,7 @@ import "stdio" stdout
 # Answers each Int it is asked with twice the Int.
 let Doubler Address of Int
 let doubler Doubler run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive number sender
 		let twice number
 		twice * 2
@@ -39,10 +39,12 @@ Int define quadrupleBoth [ total pair Pair |
 # Recursion through waits: 2^exponent, each level asking the doubler.
 Int define power [ result exponent Int |
 	let zero Bool == exponent 0
-	ifElse zero [ result := 1 ] [
-		exponent - 1
-		result power exponent
-		call doubler result result
+	frame ifElse zero [ method | method.result := 1 ] [ method |
+		method.exponent - 1
+		method.result power method.exponent
+		let doubled Int
+		call doubler method.result doubled
+		method.result := doubled
 	]
 ]
 
@@ -77,15 +79,15 @@ send stdout line
 # A Range's each, and a for over an array, with a wait in the body.
 let sum 0
 let firstFour Range until 4
-for number firstFour [
+frame for firstFour [ top number |
 	let doubled Int
-	call doubler number doubled
-	sum + doubled
+	call top.doubler number doubled
+	top.sum + doubled
 ]
-for number numbers [
+frame for numbers [ top number |
 	let doubled Int
-	call doubler number doubled
-	sum + doubled
+	call top.doubler number doubled
+	top.sum + doubled
 ]
 let line String
 line append "sum: " append sum
@@ -97,9 +99,9 @@ let Counter Record
 	field name String
 Int define tally [ count |
 	receive more
-	match more
-		Int [ amount | count + amount ]
-		else [ ]
+	frame match more
+		Int [ method amount | method.count + amount ]
+		else [ method | ]
 ]
 let counter Address run Nil [ _ |
 	let state Counter

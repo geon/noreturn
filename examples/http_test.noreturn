@@ -12,51 +12,51 @@ import "network" Listen Listener network Connection
 # Fill in the response for a request.
 Response define route [ response request Request |
 	let root Bool == request.path "/"
-	ifElse root [
-		response.body append "hello from noreturn\n"
-	] [
-	let echo Bool == request.path "/echo"
-	ifElse echo [
-		let posted Bool == request.method "POST"
-		ifElse posted [
-			response.body append request.body
-		] [
-			response.status := 405
-			response.body append "POST something to echo\n"
+	frame ifElse root [ method |
+		method.response.body append "hello from noreturn\n"
+	] [ method |
+	let echo Bool == method.request.path "/echo"
+	method ifElse echo [ method |
+		let posted Bool == method.request.method "POST"
+		method ifElse posted [ method |
+			method.response.body append method.request.body
+		] [ method |
+			method.response.status := 405
+			method.response.body append "POST something to echo\n"
 		]
-	] [
-	let agentPage Bool == request.path "/agent"
-	ifElse agentPage [
+	] [ method |
+	let agentPage Bool == method.request.path "/agent"
+	method ifElse agentPage [ method |
 		let agent String
 		agent append "unknown"
-		agent headerFrom request "User-Agent"
-		response.body append "you are " append agent append "\n"
-	] [
-		response.status := 404
-		response.body append "nothing at " append request.path append "\n"
+		agent headerFrom method.request "User-Agent"
+		method.response.body append "you are " append agent append "\n"
+	] [ method |
+		method.response.status := 404
+		method.response.body append "nothing at " append method.request.path append "\n"
 	] ] ]
 ]
 
 # Every connection gets a session of its own.
 let server Listener run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive message
-		match message
-			Connection [ connection |
-				let session Address run Nil [ _ |
+		frame match message
+			Connection [ pass connection |
+				let session Address run connection [ connection |
 					let request Request
 					request readFrom connection
 					let response Response
-					ifElse request.complete
-						[ response route request ]
-						[
-							response.status := 400
-							response.body append "bad request\n"
+					frame ifElse request.complete
+						[ actor | actor.response route actor.request ]
+						[ actor |
+							actor.response.status := 400
+							actor.response.body append "bad request\n"
 						]
 					response sendTo connection
 				]
 			]
-			Nil [ ]
+			Nil [ pass | ]
 	]
 ]
 

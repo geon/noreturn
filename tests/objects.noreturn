@@ -28,13 +28,13 @@ things keep 2.5
 # its own, so the Point case doesn't take it.
 let copy things
 let indexes Range until things.length
-for index indexes [
-	match things.index
-		Int [ number | number + 1; things put index number ]
-		String [ text | text append "!"; things put index text ]
-		Point [ moved | moved.x + 11; moved.y + 2; things put index moved ]
-		Ints [ list | list push 8; list.0 + 100; things put index list ]
-		else [ ]
+frame for indexes [ top index |
+	frame match top.things.index
+		Int [ pass number | number + 1; pass.top.things put pass.index number ]
+		String [ pass text | text append "!"; pass.top.things put pass.index text ]
+		Point [ pass moved | moved.x + 11; moved.y + 2; pass.top.things put pass.index moved ]
+		Ints [ pass list | list push 8; list.0 + 100; pass.top.things put pass.index list ]
+		else [ pass | ]
 ]
 
 let isPoint Bool is things.2 Point
@@ -53,9 +53,9 @@ line append isPoint append " " append isPoint3 append " " append isNil append " 
 send stdout line
 
 let points 0
-for thing things [
+frame for things [ top thing |
 	let found Bool is thing Point
-	if found [ points + 1 ]
+	top if found [ top | top.points + 1 ]
 ]
 line := "points: "
 line append points

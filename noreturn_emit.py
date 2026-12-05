@@ -133,6 +133,8 @@ class Emitter:
         self.equals = set()  # classes whose nr_eq_<class> is generated
         self.closed_checks = set()  # the nr_in_<closed Object> functions made
         self.compares_objects = False  # == on Objects: nr_eq_Object is generated last
+        self.frame_types = []    # typedefs of the frames passed as values: nr_V_<frame class>
+        self.frame_structs = []  # and their structs, made as their functions are generated
         self.counter = 0
 
     def new_name(self, prefix):
@@ -154,10 +156,20 @@ class Emitter:
         checked what is sent to it, and a box holding one is an Address's."""
         return "Address" if self.classes.is_address(cls) else cls
 
+    def frame_type(self, cls):
+        """The C struct holding a frame's variables, for a frame passed as a value."""
+        name = f"nr_V_{cls}"
+        line = f"typedef struct {name} {name};"
+        if line not in self.frame_types:
+            self.frame_types.append(line)
+        return name
+
     def ctype(self, cls, line):
         cls = self.plain(cls)
         if cls in C_TYPES:
             return C_TYPES[cls]
+        if cls in self.classes.frames:
+            return self.frame_type(cls)
         if self.dyn(cls):
             return "NrBox *"
         if cls in self.made:
@@ -260,7 +272,7 @@ class Emitter:
                     defined[key] = True
                     for cls, given, scope in self.checker.method_instances.get(id(m.args[1]), []):
                         # A version for an abstract class is never called: no value has its class.
-                        if self.classes.has_prototype(cls):
+                        if self.classes.has_prototype(cls) or cls in self.classes.frames:
                             fn = f"nr_m_{cls}_{OPERATOR_NAMES.get(m.args[0].val, m.args[0].val)}"
                             if given:
                                 fn = self.new_name(fn + "_")
@@ -301,7 +313,9 @@ class Emitter:
                 out.extend(dedent_c(text))
                 out.append("")
         out.append("typedef struct NrShared NrShared;")
+        out.extend(self.frame_types)
         out.extend(self.types)
+        out.extend(self.frame_structs)
         out.extend(self.shared_lines())
         out.append("enum { NR_CLS_Nil" + "".join(f", NR_CLS_{c}" for c in self.dynamic) + " };")
         out.append("")
@@ -378,7 +392,7 @@ class Emitter:
             if scope is None:
                 raise not_yet(line, "a block run with more than one set of classes")
             params, stmts = a.val
-            child = Frame(self, self.new_name("nr_block"), scope, params[0], params[1:], stmts, block=True,
+            child = Frame(self, self.new_name("nr_block"), scope, params[0], params[1:], stmts,
                           key=("block", key))
             self.block_frames[key] = child
             child.generate()
@@ -551,7 +565,12 @@ class Frame:
         # What identifies the frame in em.waiting; None for a format, which can't wait.
         self.key = key
         self.waits = key in em.waiting
-        self.F = "F->" if self.waits else ""  # where its variables are: in its struct, or C locals
+        # A frame passed as a value keeps its variables in a struct, V, that
+        # blocks given it reach through a pointer: a C local, or in a waiting
+        # frame's own struct.
+        self.framed = scope.frame_class is not None
+        # Where its variables are: C locals, V, or a waiting frame's struct.
+        self.F = ("F->V." if self.waits else "V.") if self.framed else ("F->" if self.waits else "")
         self.fields = []   # a waiting frame's temporaries that last across a wait: [(C type, name)]
         # A waiting frame's temporaries, until generate() places them: name ->
         # (C type, the line declaring it). Its code names each @@name@@ meanwhile.
@@ -582,11 +601,15 @@ class Frame:
             if name not in self.locals and name not in params and name != receiver and not name[0].isupper():
                 self.locals.append(name)
         changed = self.changed = changed_names(body, set())
-        # Records come by const pointer; one the body changes is copied into a local.
-        self.record_params = [p for p in params if self.classes.is_record(scope.vars.get(p))]
-        # A parameter the body changes is the method's own: what it holds is retained.
-        self.owned_params = [p for p in params if p in changed
-                             and (self.em.managed(self.vtype(p, 0)) or p in self.record_params)]
+        # Records come by const pointer; one the body changes is copied into a
+        # local. So does a frame, which is only read.
+        self.record_params = [p for p in params if self.classes.is_record(scope.vars.get(p))
+                              or scope.vars.get(p) in self.classes.frames]
+        # A parameter the body changes is the method's own: what it holds is
+        # retained. In a frame passed as a value, any of them may be changed.
+        self.owned_params = [p for p in params if (p in changed or self.framed)
+                             and (self.em.managed(self.vtype(p, 0)) or p in self.record_params)
+                             and scope.vars.get(p) not in self.classes.frames]
         self.lines = []
         self.temps = 0
         self.depth = 1
@@ -606,6 +629,8 @@ class Frame:
 
     def var(self, name, line):
         """The C lvalue of a variable, and its class."""
+        if name == "frame":  # the struct of this frame's variables
+            return self.F[:-1], self.scope.frame_class
         t = self.vtype(name, line)
         if name == self.receiver:
             return self.self_value(), t
@@ -746,7 +771,9 @@ class Frame:
     def path_read_from(self, c, t, segs, line):
         """(C expression, class) of the value segs name in c, of class t."""
         for g in segs:
-            if self.classes.is_array(t):
+            if t in self.classes.frames:
+                c, t = self.frame_member(c, t, g)
+            elif self.classes.is_array(t):
                 arr = self.em.array(t)
                 if g == "length":
                     c, t = f"{arr}_len({c})", "Int"
@@ -758,6 +785,17 @@ class Frame:
                 raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
 
+    def frame_member(self, c, t, name):
+        """The variable name of the frame c, a struct of frame class t, and its
+        class. Its receiver is a pointer; a file's shared values are globals."""
+        scope = self.classes.frames[t]
+        vt = self.em.plain(scope.vars[name])
+        if name == scope.receiver_name:
+            return f"(*({c}).self)", vt
+        if scope.parent is None and name in scope.shared:
+            return f"nr_shared_main.{self.em.shared_member(scope, name)}", vt
+        return f"({c}).v_{name}", vt
+
     def path_ref(self, root, segs, line):
         c, t = self.var(root, line)
         return self.path_ref_from(self.place(c), t, segs, line)
@@ -766,7 +804,10 @@ class Frame:
         """(C pointer to the place segs name from the place p of class t, made
         unique, and its class)."""
         for g in segs:
-            if self.classes.is_array(t):
+            if t in self.classes.frames:
+                c, t = self.frame_member(f"(*{p})", t, g)
+                p = f"&{c}"
+            elif self.classes.is_array(t):
                 p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
@@ -807,6 +848,10 @@ class Frame:
         else:
             _, root, segs = s.target
             for m in s.msgs:
+                if m.name == "match":
+                    p, t = self.path_ref(root, segs, s.line)
+                    self.gen_match_message(p, m, depth)
+                    continue
                 # The arguments are read before the place is made unique.
                 args = self.args(m, depth)
                 p, t = self.path_ref(root, segs, s.line)
@@ -882,7 +927,15 @@ class Frame:
                 self.vtype(a.val, a.line)
                 out.append((self.block_param(a.val), "Block"))
                 continue
+            if a.kind == "path":  # a block in a frame: it uses nothing, so it is its function
+                t = self.em.checker.type_of(a, self.scope)
+                if is_block(t):
+                    out.append(((self.em.block_frame(t, a.line).fn, [], [], [], t), "Block"))
+                    continue
             c, t = self.expr(a)
+            if t in self.classes.frames:  # never copied: passed by pointer
+                out.append((c, t))
+                continue
             # A literal is taken once too: it is a buffer of its own.
             constant = a.kind in ("int", "float") or (a.kind == "name" and (a.val in ("true", "false")
                                                                              or a.val[0].isupper()))
@@ -902,6 +955,7 @@ class Frame:
         for name, ct in child.captures.items():
             if is_block(ct):
                 cargs.extend(self.block_param(name)[1])
+            if is_block(ct) or not child.block:  # a block reads the top level as a method does
                 continue
             c, _ = self.var(name, a.line)
             tmp = self.decl(self.em.ctype(ct, a.line), c, depth)
@@ -921,8 +975,39 @@ class Frame:
         return child.fn, cargs, [], [], self.scope.lookup(name)
 
     def gen_send(self, p, t, m, depth):
+        if m.name == "match":
+            self.gen_match_message(p, m, depth)
+            return
         args = self.args(m, depth)
         self.send(p, t, m, args, depth)
+
+    def gen_match_message(self, p, m, depth):
+        """receiver match value, then cases: an if chain on the box's class,
+        each case's block called on the receiver with the value, unboxed. The
+        box is held until the case is done."""
+        subject, cases = m.args[0], m.args[1:]
+        c, t = self.expr(subject)
+        self.emit("{", depth)
+        box = self.decl("NrBox *", c, depth + 1)
+        self.emit(f"nr_Object_retain({box});", depth + 1)
+        cls_of = self.decl("int", f"nr_class_of({box})", depth + 1)
+        for k in range(0, len(cases), 2):
+            case, block = cases[k], cases[k + 1]
+            child = self.em.block_frame(("Block", block, self.scope), block.line)
+            if case.val == "else":
+                self.emit("} else {" if k else "{", depth + 1)
+                self.invoke(child.fn, [p], child.waits, m.line, depth + 2)
+                continue
+            self.emit(f"{'} else ' if k else ''}if ({cls_of} == {self.em.class_id(case.val)}) {{", depth + 1)
+            given = [p]
+            if case.val != "Nil":
+                vt = self.em.plain(case.val)
+                v = self.convert(box, t, vt, f"match: expected {self.em.display(vt)}, got %s", depth + 2, [])
+                given.append(f"&{v}" if self.classes.is_record(vt) else v)
+            self.invoke(child.fn, given, child.waits, m.line, depth + 2)
+        self.emit("}", depth + 1)
+        self.emit(f"nr_Object_release({box});", depth + 1)
+        self.emit("}", depth)
 
     def send(self, p, t, m, args, depth):
         """Send m to the value at C pointer p, of class t. An argument that holds
@@ -1101,7 +1186,7 @@ class Frame:
         (fn, caps, _, _, t), _ = args[0]
         a = []
         for c, at in args[1:]:
-            a.append(f"&{c}" if self.classes.is_record(at) else c)
+            a.append(f"&{c}" if self.classes.is_record(at) or at in self.classes.frames else c)
         self.invoke(fn, [p] + a + caps, self.em.block_frame(t, m.line).waits, m.line, depth)
 
     def invoke(self, fn, cargs, waits, line, depth):
@@ -1132,7 +1217,7 @@ class Frame:
                 a.extend(c[1])
                 continue
             if want is None:  # typed by use: the version takes the class given
-                a.append(f"&{c}" if self.classes.is_record(at) else c)
+                a.append(f"&{c}" if self.classes.is_record(at) or at in self.classes.frames else c)
                 continue
             if at != want and not self.em.checker.fits(want, at) and not (want == "Byte" and at == "Int"):
                 raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
@@ -1317,7 +1402,7 @@ class Frame:
         for name, t in self.captures.items():
             if is_block(t):
                 out.extend((f"{name}_{n}", ct) for n, ct in self.block_params[name].used())
-            else:
+            elif self.block:
                 out.append((name, t))
         return out
 
@@ -1334,7 +1419,9 @@ class Frame:
         if self.top:
             return []
         rcls = self.cls or self.vtype(self.receiver, 0)
-        ps = [(f"{self.em.ctype(rcls, 0)} *", "self")]
+        # Nothing else reaches a frame given as the receiver: no write through
+        # another pointer, such as into an array's bytes, changes its variables.
+        ps = [(f"{self.em.ctype(rcls, 0)} *{' restrict ' if rcls in self.classes.frames else ''}", "self")]
         for p in self.params:
             t = self.vtype(p, 0)
             if p in self.block_params:
@@ -1364,8 +1451,13 @@ class Frame:
         if not self.top:
             proto = "NR_FN " + proto[len("static "):]
         F = self.F
-        members = []  # a waiting frame's variables that are not parameters: [(C type, name)]
+        # Variables kept in a struct, not as C locals: a waiting frame's, and a
+        # frame passed as a value. [(C type, name)], besides the parameters.
+        members = []
         out = []
+        if self.framed and not self.waits:
+            out.append(f"    {self.em.frame_type(self.scope.frame_class)} V;")
+            out += [f"    V.{n} = {n};" for _, n in ps]
         for p in self.owned_params:
             t = self.vtype(p, 0)
             if p in self.record_params:
@@ -1379,9 +1471,9 @@ class Frame:
                 member = self.em.shared_member(self.scope, name)
                 self.em.shared.append((member, self.em.ctype(t, 0), t))
                 out.append(f"    nr_shared_main.{member} = {self.em.prototype(t, 0)};")
-            elif self.waits:
+            elif F:
                 members.append((self.em.ctype(t, 0), f"v_{name}"))
-                out.append(f"    F->v_{name} = {self.em.prototype(t, 0)};")
+                out.append(f"    {F}v_{name} = {self.em.prototype(t, 0)};")
             else:
                 out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         # A method's copy of a top-level value, taken as it starts; a block's
@@ -1397,7 +1489,8 @@ class Frame:
                     raise not_yet(0, f"{name}: a top-level value first read by a format only a box needs")
                 members.append((self.em.ctype(t, 0), f"v_{name}"))
                 out.append(f"    {F or self.em.ctype(t, 0) + ' '}v_{name} = "
-                           f"nr_shared()->{self.em.shared_member(found, name)};")
+                           f"nr_shared()->{self.em.shared_member(found, name)};"
+                           + ("" if F else f" (void)v_{name};"))  # changed only, perhaps: its own copy
             elif self.classes.is_record(t):
                 members.append((self.em.ctype(t, 0), f"v_{name}"))
                 out.append(f"    {F or self.em.ctype(t, 0) + ' '}v_{name} = *{F}pv_{name};")
@@ -1411,14 +1504,18 @@ class Frame:
             heap = self.em.managed(self.vtype(name, 0))
             if heap:
                 end.append(f"    {heap}_release({self.var(name, 0)[0]});")
+        variables = [(t.rstrip(), n) for t, n in ps] + members
+        if self.framed:
+            listed_vars = " ".join(f"{t}{'' if t.endswith('*') else ' '}{n};" for t, n in variables) or "char nr_empty;"
+            self.em.frame_structs.append(f"struct {self.em.frame_type(self.scope.frame_class)} {{ {listed_vars} }};")
         if not self.waits:
             self.em.functions.append((proto, [proto + " {"] + out + end + ["}"]))
             return
         # A struct holding everything, a step that runs it from where it
         # stopped, and the function that makes the frame.
         struct, step = f"nr_F_{self.fn}", f"{self.fn}_step"
-        fields = " ".join(f"{t}{'' if t.endswith('*') else ' '}{n};"
-                          for t, n in [(t.rstrip(), n) for t, n in ps] + members + self.fields)
+        held_in = ([(self.em.frame_type(self.scope.frame_class), "V")] if self.framed else variables) + self.fields
+        fields = " ".join(f"{t}{'' if t.endswith('*') else ' '}{n};" for t, n in held_in)
         lines = [f"struct {struct} {{ NrFrame h; {fields} }};",
                  f"static int {step}(NrFrame *nr_f) {{",
                  f"    struct {struct} *F = (struct {struct} *)nr_f;",
@@ -1426,7 +1523,7 @@ class Frame:
                  "    case 0:;"]
         lines += out + ["    }"] + end + ["    return NR_DONE;", "}", proto + " {",
                                          f"    struct {struct} *F = nr_frame(sizeof *F, {step});"]
-        lines += [f"    F->{n} = {n};" for _, n in ps] + ["    return &F->h;", "}"]
+        lines += [f"    {F}{n} = {n};" for _, n in ps] + ["    return &F->h;", "}"]
         self.em.functions.append((proto, lines))
 
 

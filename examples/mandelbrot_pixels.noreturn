@@ -13,9 +13,9 @@ import "process" process
 import "./lib/mandelbrot-gradient" stops
 
 let given Bool > process.arguments.length 0
-unless given [
-	send stderr "usage: mandelbrot_pixels output.bmp"
-	process exit 2
+frame unless given [ top |
+	send top.stderr "usage: mandelbrot_pixels output.bmp"
+	top.process exit 2
 ]
 let path process.arguments.0
 
@@ -38,15 +38,14 @@ halfWidth / 2
 Int define escape [ iterations point Complex |
 	let z Complex
 	iterations := 0
-	loop [
-		let more Bool < iterations limit
-		unless more [ stop ]
-		let normSquared Float norm z
-		let escaped Bool > normSquared 4.0
-		if escaped [ stop ]
-		z square
-		z + point
-		iterations + 1
+	frame while [ more method |
+		let normSquared Float norm method.z
+		let near Bool <= normSquared 4.0
+		more < method.iterations limit && near
+	] [ method |
+		method.z square
+		method.z + method.point
+		method.iterations + 1
 	]
 ]
 
@@ -55,7 +54,7 @@ Int define escape [ iterations point Complex |
 Byte define shade [ index iterations Int |
 	let inside Bool == iterations limit
 	let entry 0
-	unless inside [ entry := iterations; entry % 255 + 1 ]
+	frame unless inside [ method | method.entry := method.iterations; method.entry % 255 + 1 ]
 	index fromInt entry
 ]
 
@@ -72,12 +71,12 @@ let halfHeight height
 halfHeight / 2
 let rows Range until height
 let columns Range until width
-for y rows [
-	for x columns [
+frame for rows [ top y |
+	frame for top.columns [ pass x |
 		let spot Spot
 		spot.x := x
-		spot.y := y
-		let worker Address run Nil [ _ |
+		spot.y := pass.y
+		let worker Address run spot [ spot |
 			receive go sender
 			# Row 0 is the top: the imaginary part goes down the image.
 			let rowOffset halfHeight
@@ -114,12 +113,12 @@ let inside 0
 let pixelCount width
 pixelCount * height
 let allPixels Range until pixelCount
-for pixel allPixels [
+frame for allPixels [ top pixel |
 	let result Shaded
 	receive result
-	picture plot result.x result.y result.index
+	top.picture plot result.x result.y result.index
 	let black Bool == result.index 0
-	if black [ inside + 1 ]
+	top if black [ top | top.inside + 1 ]
 ]
 
 let written Bool writeBMP path picture

@@ -48,15 +48,14 @@ send stdout line
 Int define escape [ iterations point Complex |
 	let z Complex
 	iterations := 0
-	loop [
-		let more Bool < iterations 100
-		unless more [ stop ]
-		let size Float norm z
-		let escaped Bool > size 4.0
-		if escaped [ stop ]
-		z square
-		z + point
-		iterations + 1
+	frame while [ more method |
+		let size Float norm method.z
+		let near Bool <= size 4.0
+		more < method.iterations 100 && near
+	] [ method |
+		method.z square
+		method.z + method.point
+		method.iterations + 1
 	]
 ]
 let inside Complex

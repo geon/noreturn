@@ -60,7 +60,7 @@ samples push 0.25 push 1.75 push -3.0 push 6.02e23
 let sum 0.0
 sum fold samples [ total sample | total + sample ]
 let largest -1.0e308
-largest fold samples [ maximum sample | let larger Bool > sample maximum; if larger [ maximum := sample ] ]
+largest fold samples [ maximum sample | let larger Bool > sample maximum; frame if larger [ block | block.maximum := block.sample ] ]
 let line String
 line append "samples " append samples append ", sum " append sum append ", largest " append largest
 send stdout line
@@ -94,4 +94,4 @@ let line String
 line append "1 / 0 = " append inf append ", inf - inf = " append nan
 send stdout line
 let equal Bool == nan nan
-ifElse equal [ send stdout "nan == nan" ] [ send stdout "nan != nan" ]
+frame ifElse equal [ top | send top.stdout "nan == nan" ] [ top | send top.stdout "nan != nan" ]

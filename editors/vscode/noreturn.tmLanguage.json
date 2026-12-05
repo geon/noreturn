@@ -83,7 +83,7 @@
     },
     "keyword": {
       "patterns": [
-        { "match": "\\b(if|ifElse|unless|loop|stop|for|match|else)\\b", "name": "keyword.control.noreturn" },
+        { "match": "\\b(if|ifElse|unless|while|loop|stop|for|match|else)\\b", "name": "keyword.control.noreturn" },
         { "match": "\\b(send|receive|call|run|do)\\b", "name": "keyword.control.message.noreturn" },
         { "match": "\\b(let|define|import|as|declare)\\b", "name": "keyword.other.noreturn" }
       ]
@@ -93,7 +93,7 @@
       "name": "keyword.other.class.noreturn"
     },
     "literal": {
-      "match": "\\b(true|false|nil)\\b",
+      "match": "\\b(true|false|nil|frame)\\b",
       "name": "constant.language.noreturn"
     },
     "class": {

@@ -12,7 +12,7 @@ let Pair Record
 	field right Bag
 	field span Range
 Bag define add [ bag item Int | bag.items push item; bag.size + 1 ]
-Bag define absorb [ bag other Bag | for item other.items [ bag add item ] ]
+Bag define absorb [ bag other Bag | frame for other.items [ method item | method.bag add item ] ]
 Bag define grab [ bag other Bag | other add 100; bag.size + other.size ]
 Pair define fill [ pair | pair.left add 1; pair.right := pair.left; pair.right add 2 ]
 let pair Pair
@@ -26,7 +26,7 @@ bag add 5
 bag grab bag
 pair.span from 3 until 9 by 3
 let total 0
-for number pair.span [ total + number ]
+frame for pair.span [ top number | top.total + number ]
 let line String
 line append pair.left.size append " " append pair.left.items.length append " " append pair.left.items.0
 line append " " append copy.left.items.0 append " " append pair.right.size append " " append bag.size

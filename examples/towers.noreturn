@@ -19,9 +19,11 @@ Towers define moveTopDisk [ towers from Int to Int |
 	towers.piles.from pop
 	let below towers.piles.to.length - 1
 	let occupied Bool >= below 0
-	if occupied [
-		let tooBig Bool >= disk towers.piles.to.below
-		if tooBig [ towers.valid := false ]
+	frame if occupied [ method |
+		let to method.to
+		let below method.below
+		let tooBig Bool >= method.disk method.towers.piles.to.below
+		method if tooBig [ method | method.towers.valid := false ]
 	]
 	towers.piles.to push disk
 	towers.moves + 1
@@ -29,13 +31,13 @@ Towers define moveTopDisk [ towers from Int to Int |
 
 Towers define moveDisks [ towers disks Int from Int to Int |
 	let single Bool == disks 1
-	ifElse single [ towers moveTopDisk from to ] [
+	frame ifElse single [ method | method.towers moveTopDisk method.from method.to ] [ method |
 		let other 3
-		other - from - to
-		let fewer disks - 1
-		towers moveDisks fewer from other
-		towers moveTopDisk from to
-		towers moveDisks fewer other to
+		other - method.from - method.to
+		let fewer method.disks - 1
+		method.towers moveDisks fewer method.from other
+		method.towers moveTopDisk method.from method.to
+		method.towers moveDisks fewer other method.to
 	]
 ]
 
@@ -43,15 +45,15 @@ let iterations 300
 let runs Range until iterations
 let disks Range from 13 until -1 by -1      # 13 down to 0: the largest disk first
 let allCorrect true
-for run runs [
+frame for runs [ top run |
 	let towers Towers
 	towers.valid := true
 	towers.piles push Pile push Pile push Pile
-	for disk disks [ towers.piles.0 push disk ]
+	frame for top.disks [ pass disk | pass.towers.piles.0 push disk ]
 	towers moveDisks 13 0 1
 	let wrong Bool != towers.moves 8191
-	if wrong [ allCorrect := false ]
-	unless towers.valid [ allCorrect := false ]
+	top if wrong [ top | top.allCorrect := false ]
+	top unless towers.valid [ top | top.allCorrect := false ]
 ]
 
 let line String

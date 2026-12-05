@@ -1,5 +1,5 @@
 # blocks.noreturn: each, map, collect, fold, find and filter over Ranges and
-# arrays, with the values a block uses copied when it is made. Messages run
+# arrays. A block sees its parameters and the file's top-level values. Messages run
 # left to right: subtotal + i * j adds i, then multiplies by j.
 
 import "stdio" stdout
@@ -18,7 +18,7 @@ let small squares
 small filter [ keep square | keep < square limit ]
 small map [ square | square + limit ]
 let sum 0
-sum fold squares [ total square | total + square + sum ]
+sum fold squares [ total square | total + square ]
 let big 0
 big find squares [ answer square | answer > square 40 ]
 let none -1
@@ -35,14 +35,18 @@ squares each [ square | count + square ]
 let seen 0
 ten each [ number | seen + number ]
 let nested 0
-nested fold ten [ total i | let inner 0; inner fold ten [ subtotal j | subtotal + i * j ]; total + inner ]
+nested fold ten [ total i | let inner 0; frame for ten [ pass j | pass.inner + pass.i * j ]; total + inner ]
 let bump 5
 let bumped 0
 bumped fold ten [ total number | bump + 1; total + bump ]
 let self Ints
 self push 1 push 2
 self fold self [ copy element | copy push element ]
-Point define spread [ point factor Int | let spreadTags Ints; spreadTags collect point.tags [ spreadTag tag | spreadTag := tag * factor + point.x ]; point.tags := spreadTags ]
+Point define spread [ point factor Int |
+	let spreadTags Ints
+	frame for point.tags [ method tag | let spreadTag tag * method.factor + method.point.x; method.spreadTags push spreadTag ]
+	point.tags := spreadTags
+]
 let spreadPoint points.0
 spreadPoint spread 10
 let line String
@@ -57,30 +61,27 @@ send stdout line
 # item do action index: action runs on item, with index. The method is compiled once for each block.
 Ints define twice [ items action Block |
 	let index 0
-	for item items [
-		item do action index
-		items put index item
-		index + 1
+	frame for items [ method item |
+		item do method.action method.index
+		method.items put method.index item
+		method.index + 1
 	]
 ]
-# A block goes on, to other methods and into blocks.
-Points define each2 [ items action Block |
-	for point items [ point do action ]
-]
+# A block goes on, to other methods and, in a frame, into blocks.
 Points define shifted [ items offset Point action Block |
-	items each2 [ point |
-		point.x + offset.x
-		point do action
+	frame for items [ method point |
+		point.x + method.offset.x
+		point do method.action
 	]
 ]
 # The same block, all the way down.
 Int define times [ count action Block |
 	let more Bool > count 0
-	if more [
-		let left count
+	frame if more [ method |
+		let left method.count
 		left - 1
-		count do action
-		left times action
+		method.count do method.action
+		left times method.action
 	]
 ]
 let scale 10
@@ -89,7 +90,7 @@ numbers push 1 push 2 push 3
 numbers twice [ number index Int | number * scale; number + index ]
 let offset Point
 offset.x := 100
-# A block changes its own copies of the values it uses: total stays 0.
+# A block changing a top-level value changes its own copy: total stays 0.
 let total 0
 points shifted offset [ point |
 	total + point.x

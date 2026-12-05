@@ -7,17 +7,17 @@ import "stdio" stdout
 
 let keeper Address run Nil [ _ |
 	let saved stdout
-	loop [
+	frame loop [ actor |
 		receive message sender
 		let registering Bool == message 0
-		ifElse registering
-			[
-				saved := sender
-				send sender "registered"
+		frame ifElse registering
+			[ pass |
+				pass.actor.saved := pass.sender
+				send pass.sender "registered"
 			]
-			[
-				send saved "stale: sent to an actor that has ended"
-				send sender "fresh"
+			[ pass |
+				send pass.actor.saved "stale: sent to an actor that has ended"
+				send pass.sender "fresh"
 			]
 	]
 ]
@@ -45,7 +45,7 @@ call asker 0 gone                   # nil, once asker has ended
 # a generation later each time, so the table stays small. A call to one
 # gets nil once it has ended, so its slot is free before the next starts.
 let rounds Range until 100000
-for round rounds [
+frame for rounds [ top round |
 	let worker Address run Nil [ _ | receive question ]
 	call worker 0 answer
 ]

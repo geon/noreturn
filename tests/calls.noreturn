@@ -9,11 +9,11 @@ import "stdio" stdout
 let Shop Address of String
 
 let prices Shop run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive item sender               # a String
 		let price 5
 		let apple Bool == item "apple"
-		if apple [ price := 3 ]
+		frame if apple [ pass | pass.price := 3 ]
 		send sender price
 		send sender "a second reply, to nowhere"
 	]
@@ -22,7 +22,7 @@ let prices Shop run Nil [ _ |
 # The shop asks prices for each order's price, while more orders queue up
 # behind; a receive there would have taken the next order as the price.
 let shop Shop run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive order sender
 		let price Int
 		call prices order price          # an Int answer, checked as it comes

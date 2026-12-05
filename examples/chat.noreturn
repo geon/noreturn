@@ -26,55 +26,63 @@ let Session Address of Line
 #   a Leave       its connection leaves
 let room Room run Nil [ _ |
 	let members Connections
-	loop [
+	frame loop [ actor |
 		receive message
-		match message
-			Connection [ joiner | members push joiner ]
-			String [ said | members each [ member | send member said ] ]
-			Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
+		actor match message
+			Connection [ actor joiner | actor.members push joiner ]
+			String [ actor said | frame for actor.members [ case member | send member case.said ] ]
+			Leave [ actor gone |
+				let staying Connections
+				frame for actor.members [ case member |
+					let other Bool != member case.gone.connection
+					frame if other [ pass | pass.case.staying push pass.member ]
+				]
+				actor.members := staying
+			]
 	]
 ]
 
 # The lobby listens: for each new connection it starts a session.
 let lobby Listener run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive message
-		match message
-			Connection [ connection |
-				let session Session run Nil [ _ |
+		frame match message
+			Connection [ pass connection |
+				let session Session run connection [ connection |
 					let attach Attach
 					send connection attach        # connection's lines now come to this session
 					send connection "your name?\n"
 					receive answer
-					match answer
-						String [ name |
-							send room connection
+					frame match answer
+						String [ session name |
+							send room session.connection
 							let hello String
 							hello append "welcome to the room, " append name append "\n"
-							send connection hello
+							send session.connection hello
 
-							loop [
+							let talking true
+							frame while [ more case | more := case.talking ] [ case |
 								receive line          # nil when the client disconnects
-								match line
-									String [ text |
+								frame match line
+									String [ pass text |
 										let said String
-										said append name append ": " append text append "\n"
+										said append pass.case.name append ": " append text append "\n"
 										send room said
 									]
-									Nil [ stop ]
+									Nil [ pass | pass.case.talking := false ]
 							]
 
 							let left Leave
-							left.connection := connection
+							left.connection := session.connection
 							send room left
 							let bye String
 							bye append name append " left\n"
 							send room bye
 						]
-						Nil [ ]
+						Nil [ session | ]
 				]
 			]
-			Nil [ ]
+			Nil [ pass | ]
 	]
 ]
 

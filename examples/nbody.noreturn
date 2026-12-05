@@ -33,16 +33,17 @@ Body define init [ body x Float y Float z Float vx Float vy Float vz Float mass 
 
 Bodies define advance [ bodies dt Float |
 	let indexes Range until 5
-	for i indexes [
+	frame for indexes [ method i |
 		let next i + 1
 		let others Range from next until 5
-		for j others [
-			let dx bodies.i.x
-			dx - bodies.j.x
-			let dy bodies.i.y
-			dy - bodies.j.y
-			let dz bodies.i.z
-			dz - bodies.j.z
+		frame for others [ pass j |
+			let i pass.i
+			let dx pass.method.bodies.i.x
+			dx - pass.method.bodies.j.x
+			let dy pass.method.bodies.i.y
+			dy - pass.method.bodies.j.y
+			let dz pass.method.bodies.i.z
+			dz - pass.method.bodies.j.z
 			let dSquared dx
 			dSquared * dx
 			let dySquared dy
@@ -55,38 +56,38 @@ Bodies define advance [ bodies dt Float |
 			distance sqrt
 			let distanceCubed dSquared
 			distanceCubed * distance
-			let magnitude dt
+			let magnitude pass.method.dt
 			magnitude / distanceCubed
 			let dvx dx
-			dvx * bodies.j.mass * magnitude
-			bodies.i.vx - dvx
+			dvx * pass.method.bodies.j.mass * magnitude
+			pass.method.bodies.i.vx - dvx
 			let dvy dy
-			dvy * bodies.j.mass * magnitude
-			bodies.i.vy - dvy
+			dvy * pass.method.bodies.j.mass * magnitude
+			pass.method.bodies.i.vy - dvy
 			let dvz dz
-			dvz * bodies.j.mass * magnitude
-			bodies.i.vz - dvz
+			dvz * pass.method.bodies.j.mass * magnitude
+			pass.method.bodies.i.vz - dvz
 			let dvx dx
-			dvx * bodies.i.mass * magnitude
-			bodies.j.vx + dvx
+			dvx * pass.method.bodies.i.mass * magnitude
+			pass.method.bodies.j.vx + dvx
 			let dvy dy
-			dvy * bodies.i.mass * magnitude
-			bodies.j.vy + dvy
+			dvy * pass.method.bodies.i.mass * magnitude
+			pass.method.bodies.j.vy + dvy
 			let dvz dz
-			dvz * bodies.i.mass * magnitude
-			bodies.j.vz + dvz
+			dvz * pass.method.bodies.i.mass * magnitude
+			pass.method.bodies.j.vz + dvz
 		]
 	]
-	for index indexes [
-		let dx dt
-		dx * bodies.index.vx
-		bodies.index.x + dx
-		let dy dt
-		dy * bodies.index.vy
-		bodies.index.y + dy
-		let dz dt
-		dz * bodies.index.vz
-		bodies.index.z + dz
+	frame for indexes [ method index |
+		let dx method.dt
+		dx * method.bodies.index.vx
+		method.bodies.index.x + dx
+		let dy method.dt
+		dy * method.bodies.index.vy
+		method.bodies.index.y + dy
+		let dz method.dt
+		dz * method.bodies.index.vz
+		method.bodies.index.z + dz
 	]
 ]
 
@@ -95,27 +96,28 @@ let Floats Array of Float
 # The energy is summed into the receiver, total.0: a method changes only its receiver.
 Floats define energy [ total bodies Bodies |
 	let indexes Range until 5
-	for i indexes [
-		let speedSquared bodies.i.vx
-		speedSquared * bodies.i.vx
-		let vySquared bodies.i.vy
-		vySquared * bodies.i.vy
+	frame for indexes [ method i |
+		let speedSquared method.bodies.i.vx
+		speedSquared * method.bodies.i.vx
+		let vySquared method.bodies.i.vy
+		vySquared * method.bodies.i.vy
 		speedSquared + vySquared
-		let vzSquared bodies.i.vz
-		vzSquared * bodies.i.vz
+		let vzSquared method.bodies.i.vz
+		vzSquared * method.bodies.i.vz
 		speedSquared + vzSquared
 		let kinetic 0.5
-		kinetic * bodies.i.mass * speedSquared
-		total.0 + kinetic
+		kinetic * method.bodies.i.mass * speedSquared
+		method.total.0 + kinetic
 		let next i + 1
 		let others Range from next until 5
-		for j others [
-			let dx bodies.i.x
-			dx - bodies.j.x
-			let dy bodies.i.y
-			dy - bodies.j.y
-			let dz bodies.i.z
-			dz - bodies.j.z
+		frame for others [ pass j |
+			let i pass.i
+			let dx pass.method.bodies.i.x
+			dx - pass.method.bodies.j.x
+			let dy pass.method.bodies.i.y
+			dy - pass.method.bodies.j.y
+			let dz pass.method.bodies.i.z
+			dz - pass.method.bodies.j.z
 			let distance dx
 			distance * dx
 			let dySquared dy
@@ -125,9 +127,9 @@ Floats define energy [ total bodies Bodies |
 			dzSquared * dz
 			distance + dzSquared
 			distance sqrt
-			let potential bodies.i.mass
-			potential * bodies.j.mass / distance
-			total.0 - potential
+			let potential pass.method.bodies.i.mass
+			potential * pass.method.bodies.j.mass / distance
+			pass.method.total.0 - potential
 		]
 	]
 ]
@@ -152,16 +154,16 @@ let px 0.0
 let py 0.0
 let pz 0.0
 let indexes Range until 5
-for index indexes [
-	let bodyPx bodies.index.vx
-	bodyPx * bodies.index.mass
-	px + bodyPx
-	let bodyPy bodies.index.vy
-	bodyPy * bodies.index.mass
-	py + bodyPy
-	let bodyPz bodies.index.vz
-	bodyPz * bodies.index.mass
-	pz + bodyPz
+frame for indexes [ top index |
+	let bodyPx top.bodies.index.vx
+	bodyPx * top.bodies.index.mass
+	top.px + bodyPx
+	let bodyPy top.bodies.index.vy
+	bodyPy * top.bodies.index.mass
+	top.py + bodyPy
+	let bodyPz top.bodies.index.vz
+	bodyPz * top.bodies.index.mass
+	top.pz + bodyPz
 ]
 px / solarMass
 py / solarMass
@@ -172,7 +174,7 @@ bodies.0.vz := 0.0 - pz
 
 let steps 250000
 let allSteps Range until steps
-for step allSteps [ bodies advance 0.01 ]
+frame for allSteps [ top step | top.bodies advance 0.01 ]
 
 let total Floats
 total push 0.0

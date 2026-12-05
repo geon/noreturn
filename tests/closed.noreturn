@@ -30,13 +30,13 @@ line append shapes
 send stdout line
 
 let number 0
-match shapes.0
-	Int [ held | number := held ]
-	else [ ]
+frame match shapes.0
+	Int [ top held | top.number := held ]
+	else [ top | ]
 let text String
-match shapes.1
-	String [ word | text := word ]
-	else [ ]
+frame match shapes.1
+	String [ top word | top.text := word ]
+	else [ top | ]
 let wide Wide
 wide := shapes.3                        # wider: holds all a Shape may hold
 let firstIsThree Bool == shapes.0 3
@@ -46,7 +46,7 @@ line append number append " " append text append " " append wide append " " appe
 send stdout line
 
 # echo sends back what it gets: an Object, checked where it is received.
-let echo Address run Nil [ _ | loop [ receive message sender; send sender message ] ]
+let echo Address run Nil [ _ | frame loop [ actor | receive message sender; send sender message ] ]
 let answer Shape
 call echo 7 answer                      # an Int: one of Shape's classes
 shapes add answer

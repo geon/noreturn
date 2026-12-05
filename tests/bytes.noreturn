@@ -28,6 +28,6 @@ let text "A"
 let Things Array of Object
 let boxes Things
 boxes push text.0
-match boxes.0
-	Int [ number | send stdout number ]
-	else [ send stdout "not an Int" ]
+frame match boxes.0
+	Int [ top number | send top.stdout number ]
+	else [ top | send top.stdout "not an Int" ]

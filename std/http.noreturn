@@ -38,47 +38,46 @@ let Answer Object of String Nil
 Request define readFrom [ request connection Connection |
 	let first Answer
 	call connection 0 first
-	match first
-		String [ text |
+	frame match first
+		String [ method text |
 			let parts Strings
 			parts split text " "
 			let wellFormed Bool == parts.length 3
-			if wellFormed [
-				request.method := parts.0
-				request.path := parts.1
-				request.version := parts.2
-				request.complete := true
+			frame if wellFormed [ case |
+				case.method.request.method := case.parts.0
+				case.method.request.path := case.parts.1
+				case.method.request.version := case.parts.2
+				case.method.request.complete := true
 			]
 		]
-		Nil [ ]
+		Nil [ method | ]
 
 	# Headers, one per line, up to an empty line.
 	let reading request.complete
-	loop [
-		unless reading [ stop ]
+	frame while [ more method | more := method.reading ] [ method |
 		let line Answer
-		call connection 0 line
-		match line
-			String [ text |
+		call method.connection 0 line
+		method match line
+			String [ method text |
 				let blank Bool == text.length 0
-				ifElse blank [ reading := false ] [
+				frame ifElse blank [ case | case.method.reading := false ] [ case |
 					let colon -1
-					colon indexOf text ":"
+					colon indexOf case.text ":"
 					let hasColon Bool > colon 0
-					if hasColon [
+					frame if hasColon [ branch |
 						let header Header
-						header.name slice text 0 colon
+						header.name slice branch.case.text 0 branch.colon
 						header.name toLowerCase
-						let start colon + 1
-						header.value slice text start text.length
+						let start branch.colon + 1
+						header.value slice branch.case.text start branch.case.text.length
 						header.value trim
-						request.headers push header
+						branch.case.method.request.headers push header
 					]
 				]
 			]
-			Nil [
-				reading := false
-				request.complete := false
+			Nil [ method |
+				method.reading := false
+				method.request.complete := false
 			]
 	]
 
@@ -88,13 +87,13 @@ Request define readFrom [ request connection Connection |
 	found find request.headers [ answer header | answer == header.name "content-length" ]
 	size parse found.value
 	let hasBody Bool > size 0
-	if hasBody [
-		if request.complete [
+	frame if hasBody [ method |
+		method if method.request.complete [ method |
 			let body Answer
-			call connection size body
-			match body
-				String [ text | request.body := text ]
-				Nil [ request.complete := false ]
+			call method.connection method.size body
+			method match body
+				String [ method text | method.request.body := text ]
+				Nil [ method | method.request.complete := false ]
 		]
 	]
 ]
@@ -104,11 +103,16 @@ Request define readFrom [ request connection Connection |
 String define headerFrom [ value request Request name String |
 	let key String
 	key append name toLowerCase
-	let found Header
-	found.name append key
-	found.value := value
-	found find request.headers [ answer header | answer == header.name key ]
-	value := found.value
+	let found false                     # the first such header counts
+	frame for request.headers [ method header |
+		let first Bool == header.name method.key
+		let unseen Bool == method.found false
+		first && unseen
+		frame if first [ pass |
+			pass.method.value := pass.header.value
+			pass.method.found := true
+		]
+	]
 ]
 
 let Reason Record
@@ -150,19 +154,22 @@ Response define header [ response name String value String |
 Response define sendTo [ response connection Connection |
 	let status response.status
 	let unset Bool == status 0
-	if unset [ status := 200 ]
+	frame if unset [ method | method.status := 200 ]
 	let reason Reason
 	reason.text append "Unknown"
-	reason find reasons [ answer entry | answer == entry.code status ]
+	frame for reasons [ method entry |
+		let same Bool == entry.code method.status
+		frame if same [ pass | pass.method.reason := pass.entry ]
+	]
 	let type response.type
 	let untyped Bool == type.length 0
-	if untyped [ type append "text/plain; charset=utf-8" ]
+	frame if untyped [ method | method.type append "text/plain; charset=utf-8" ]
 
 	let out String
 	out append "HTTP/1.1 " append status append " " append reason.text append "\r\n"
 	out append "Content-Type: " append type append "\r\n"
-	for header response.headers [
-		out append header.name append ": " append header.value append "\r\n"
+	frame for response.headers [ method header |
+		method.out append header.name append ": " append header.value append "\r\n"
 	]
 	out append "Content-Length: " append response.body.length append "\r\n"
 	out append "Connection: close\r\n\r\n" append response.body

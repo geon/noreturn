@@ -13,15 +13,15 @@ let BoolArray Array of Bool
 Int define sieve [ primeCount flags BoolArray size Int |
 	let end size + 1
 	let candidates Range from 2 until end
-	for number candidates [
+	frame for candidates [ method number |
 		let index number - 1
-		if flags.index [
-			primeCount + 1
-			let first number + number
-			let multiples Range from first until end by number
-			for multiple multiples [
+		frame if method.flags.index [ pass |
+			pass.method.primeCount + 1
+			let first pass.number + pass.number
+			let multiples Range from first until pass.method.end by pass.number
+			pass.method for multiples [ method multiple |
 				let index multiple - 1
-				flags.index := false
+				method.flags.index := false
 			]
 		]
 	]
@@ -31,13 +31,13 @@ let iterations 3000
 let runs Range until iterations
 let positions Range until 5000
 let allCorrect true
-for run runs [
+frame for runs [ top run |
 	let flags BoolArray
-	for position positions [ flags push true ]
+	frame for top.positions [ pass position | pass.flags push true ]
 	let count 0
 	count sieve flags 5000
 	let wrong Bool != count 669
-	if wrong [ allCorrect := false ]
+	top if wrong [ top | top.allCorrect := false ]
 ]
 
 let line String

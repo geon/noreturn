@@ -37,7 +37,7 @@ send stdout line
 let sum 0
 sum fold squares [ total square | total + square ]
 let largest 0
-largest fold squares [ maximum square | let larger Bool > square maximum; if larger [ maximum := square ] ]
+largest fold squares [ maximum square | let larger Bool > square maximum; frame if larger [ block | block.maximum := block.square ] ]
 let line String
 line append "sum " append sum append ", largest " append largest
 send stdout line
@@ -51,7 +51,7 @@ send stdout line
 let joined String
 joined fold labels [ text label |
 	let notFirst Bool > text.length 0
-	if notFirst [ text append ", " ]
+	frame if notFirst [ block | block.text append ", " ]
 	text append label
 ]
 send stdout joined

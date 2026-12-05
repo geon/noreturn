@@ -14,16 +14,17 @@ let Words Address of String
 
 let counter Counter run Nil [ _ |
 	let total 0
-	loop [
+	let counting true
+	frame while [ more actor | more := actor.counting ] [ actor |
 		receive message
-		match message
-			Int [ amount | total + amount ]
-			String [ label |
+		frame match message
+			Int [ pass amount | pass.actor.total + amount ]
+			String [ pass label |
 				let line String
-				line append label append total
+				line append label append pass.actor.total
 				send stdout line
 			]
-			Nil [ stop ]
+			Nil [ pass | pass.actor.counting := false ]
 	]
 ]
 send counter 2
@@ -39,7 +40,7 @@ words := anything
 
 # A plain actor answers with the length of what it got.
 let measure Address run Nil [ _ |
-	loop [
+	frame loop [ actor |
 		receive word sender
 		let text String
 		text append word

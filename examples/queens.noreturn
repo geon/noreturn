@@ -18,31 +18,38 @@ let Board Record
 # Place a queen in the given column and every column after it, or leave the board as it was.
 Board define placeQueen [ board column Int |
 	let rows Range until 8
-	for row rows [
-		let maxIndex column + row
-		let minIndex column - row + 7
-		if board.freeRows.row [
-			if board.freeMaxs.maxIndex [
-				if board.freeMins.minIndex [
-					board.queenRows.row := column
-					board.freeRows.row := false
-					board.freeMaxs.maxIndex := false
-					board.freeMins.minIndex := false
-					let lastColumn Bool == column 7
-					ifElse lastColumn [ board.solved := true ] [
-						let nextColumn column + 1
-						board placeQueen nextColumn
-					]
-					unless board.solved [
-						board.freeRows.row := true
-						board.freeMaxs.maxIndex := true
-						board.freeMins.minIndex := true
-					]
-				]
-			]
-		]
-		if board.solved [ stop ]
+	frame for rows [ method row | method.board tryRow row method.column ]
+]
+
+# A queen at row and column, then the rest after it, if it fits and the board
+# isn't solved yet.
+Board define tryRow [ board row Int column Int |
+	let maxIndex column + row
+	let minIndex column - row + 7
+	let fits board.solved
+	fits ! && board.freeRows.row && board.freeMaxs.maxIndex && board.freeMins.minIndex
+	frame if fits [ method | method.board placeAt method.row method.column ]
+]
+
+# A queen at row and column, then the rest after it, or none if they don't fit.
+Board define placeAt [ board row Int column Int |
+	board.queenRows.row := column
+	board mark row column false
+	let lastColumn Bool == column 7
+	frame ifElse lastColumn [ method | method.board.solved := true ] [ method |
+		let nextColumn method.column + 1
+		method.board placeQueen nextColumn
 	]
+	frame unless board.solved [ method | method.board mark method.row method.column true ]
+]
+
+# The row and the two diagonals through row and column become free, or not.
+Board define mark [ board row Int column Int free Bool |
+	let maxIndex column + row
+	let minIndex column - row + 7
+	board.freeRows.row := free
+	board.freeMaxs.maxIndex := free
+	board.freeMins.minIndex := free
 ]
 
 let iterations 2000
@@ -51,19 +58,19 @@ let tries Range until 10
 let rows Range until 8
 let diagonals Range until 16
 let allCorrect true
-for run runs [
-	for try tries [
+frame for runs [ top run |
+	top for top.tries [ top try |
 		let board Board
-		for index rows [
-			board.freeRows push true
-			board.queenRows push -1
+		frame for top.rows [ pass index |
+			pass.board.freeRows push true
+			pass.board.queenRows push -1
 		]
-		for index diagonals [
-			board.freeMaxs push true
-			board.freeMins push true
+		frame for top.diagonals [ pass index |
+			pass.board.freeMaxs push true
+			pass.board.freeMins push true
 		]
 		board placeQueen 0
-		unless board.solved [ allCorrect := false ]
+		top unless board.solved [ top | top.allCorrect := false ]
 	]
 ]
 

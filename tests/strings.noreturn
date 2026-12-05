@@ -18,11 +18,11 @@ let first hello.0
 let index 4
 let fifth hello.index
 let sum 0
-for byte hello [ sum + byte ]
+frame for hello [ top byte | top.sum + byte ]
 let upper hello
 upper map [ byte |
 	let lower Bool >= byte 97
-	if lower [ byte - 32 ]
+	frame if lower [ block | block.byte - 32 ]
 ]
 let letters hello
 letters filter [ keep byte | keep != byte 32 ]

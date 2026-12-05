@@ -22,10 +22,14 @@ parameters, `for` variables and an actor's state.
 - A value that is set before it is read starts as its class:
   `let written Bool writeFile path text`, `let ok Bool`. A literal start,
   `let allCorrect true`, says that start value matters.
-- An actor starts with `run Nil [ _ | ... ]`, and `_` is never read or
-  changed. The actor declares its state with `let` at the top of the block,
-  and uses values from where it was made directly, copying one only to
-  change it.
+- An actor that needs nothing from where it is made starts with
+  `run Nil [ _ | ... ]`, and `_` is never read or changed; one that does is
+  given it: `run spot [ spot | ... ]`. The actor declares its state with `let`
+  at the top of the block.
+- A block given a frame names it for whose frame it is: `method`, `top` (the
+  file's), `actor` (a run block's), `pass` (a loop's block), `branch` (an
+  `if`'s), `case` (a match case's), `format`. Nested blocks follow the chain:
+  `pass.method.count`.
 - Classes are capitalized, an array class is the plural of its element
   (`let Points Array of Point`), and values are camelCase.
 
@@ -59,11 +63,9 @@ parameter names, then what it does:
   it, named for what it means:
 
   ```
-  loop [
-  	let more Bool < index items.length
-  	unless more [ stop ]
-  	...
-  	index + 1
+  frame for items [ method item |
+  	let small Bool < item method.limit
+  	frame if small [ pass | pass.method.count + 1 ]
   ]
   ```
 

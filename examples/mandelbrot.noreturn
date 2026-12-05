@@ -12,9 +12,9 @@ import "process" process
 import "./lib/mandelbrot-gradient" stops
 
 let given Bool > process.arguments.length 0
-unless given [
-	send stderr "usage: mandelbrot output.bmp"
-	process exit 2
+frame unless given [ top |
+	send top.stderr "usage: mandelbrot output.bmp"
+	top.process exit 2
 ]
 let path process.arguments.0
 let width 800
@@ -36,15 +36,14 @@ halfWidth / 2
 Int define escape [ iterations point Complex |
 	let z Complex
 	iterations := 0
-	loop [
-		let more Bool < iterations limit
-		unless more [ stop ]
-		let normSquared Float norm z
-		let escaped Bool > normSquared 4.0
-		if escaped [ stop ]
-		z square
-		z + point
-		iterations + 1
+	frame while [ more method |
+		let normSquared Float norm method.z
+		let near Bool <= normSquared 4.0
+		more < method.iterations limit && near
+	] [ method |
+		method.z square
+		method.z + method.point
+		method.iterations + 1
 	]
 ]
 
@@ -53,7 +52,7 @@ Int define escape [ iterations point Complex |
 Byte define shade [ index iterations Int |
 	let inside Bool == iterations limit
 	let entry 0
-	unless inside [ entry := iterations; entry % 255 + 1 ]
+	frame unless inside [ method | method.entry := method.iterations; method.entry % 255 + 1 ]
 	index fromInt entry
 ]
 
@@ -63,8 +62,8 @@ let Row Record
 	field pixels Pixels
 
 let rows Range until height
-for y rows [
-	let worker Address run Nil [ _ |
+frame for rows [ top y |
+	let worker Address run y [ y |
 		receive go sender
 		# Row 0 is the top: the imaginary part goes down the image.
 		let halfHeight height
@@ -77,17 +76,17 @@ for y rows [
 		let line Row
 		line.y := y
 		let columns Range until width
-		for x columns [
+		frame for columns [ actor x |
 			let re Float
 			let column x
 			column - halfWidth
 			re fromInt column
 			re * step + centerRe
 			let point Complex
-			point set re im
+			point set re actor.im
 			let iterations Int escape point
 			let index Byte shade iterations
-			line.pixels push index
+			actor.line.pixels push index
 		]
 		send sender line
 	]
@@ -104,15 +103,15 @@ picture
 	addGradient stops 255
 
 let inside 0
-for y rows [
+frame for rows [ top y |
 	let line Row
 	receive line
-	let columns Range until width
-	for x columns [
-		let index line.pixels.x
-		picture plot x line.y index
+	let columns Range until top.width
+	frame for columns [ pass x |
+		let index pass.line.pixels.x
+		pass.top.picture plot x pass.line.y index
 		let black Bool == index 0
-		if black [ inside + 1 ]
+		pass.top if black [ top | top.inside + 1 ]
 	]
 ]
 

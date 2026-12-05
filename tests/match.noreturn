@@ -12,11 +12,11 @@ let Shapes Array of Shape
 let Things Array of Object
 
 String define describe [ text shape Shape |
-	match shape
-		Int [ number | text append "the Int " append number ]
-		Point [ point | text append "a Point at " append point.x append "," append point.y ]
-		String [ word | text append "the String " append word ]
-		Nil [ text append "nothing" ]
+	frame match shape
+		Int [ method number | method.text append "the Int " append number ]
+		Point [ method point | method.text append "a Point at " append point.x append "," append point.y ]
+		String [ method word | method.text append "the String " append word ]
+		Nil [ method | method.text append "nothing" ]
 ]
 
 let point Point
@@ -24,18 +24,21 @@ point.x := 3
 point.y := 4
 let shapes Shapes
 shapes push 7 push point push "seven" push nil
-for shape shapes [
+frame for shapes [ top shape |
 	let text String
 	text describe shape
-	send stdout text
+	send top.stdout text
 ]
 
-# Only some cases, with else; and stop inside a case.
+# Only some cases, with else; counting ends at the first String.
 let count 0
-for shape shapes [
-	match shape
-		String [ word | stop ]
-		else [ count + 1 ]
+let counting true
+frame for shapes [ top shape |
+	frame if top.counting [ pass |
+		frame match pass.shape
+			String [ case word | case.pass.top.counting := false ]
+			else [ case | case.pass.top.count + 1 ]
+	]
 ]
 let line String
 line append "before the String: " append count
@@ -44,26 +47,26 @@ send stdout line
 # An Object: else is required.
 let things Things
 things push 1.5 push point push "x" push true
-for thing things [
+frame for things [ top thing |
 	let said String
-	match thing
-		Float [ number | said append "Float " append number ]
-		Bool [ flag | said append "Bool " append flag ]
-		else [ said append "something else: " append thing ]
-	send stdout said
+	frame match thing
+		Float [ pass number | pass.said append "Float " append number ]
+		Bool [ pass flag | pass.said append "Bool " append flag ]
+		else [ pass | pass.said append "something else: " append pass.thing ]
+	send top.stdout said
 ]
 
 # The case changes the value it matched; its variable kept a copy.
 let mine Shape
 mine := "first"
-match mine
-	String [ first |
-		mine := 2
+frame match mine
+	String [ top first |
+		top.mine := 2
 		let both String
-		both append first append " then " append mine
-		send stdout both
+		both append first append " then " append top.mine
+		send top.stdout both
 	]
-	else [ ]
+	else [ top | ]
 
 # A message received into a Shape is checked as it comes in.
 let echo Address run Nil [ _ | receive message sender; send sender 1.5 ]

@@ -56,10 +56,10 @@ send stdout line
 let seed 12345
 let random IntArray
 let draws Range until 2000
-for draw draws [
-	seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
-	let value seed % 1000
-	random push value
+frame for draws [ top draw |
+	top.seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
+	let value top.seed % 1000
+	top.random push value
 ]
 
 let lastRandom random.length - 1

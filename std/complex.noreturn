@@ -77,6 +77,6 @@ Complex format [ text z |
 	text append z.re
 	let negative Bool < z.im 0.0
 	let im z.im
-	ifElse negative [ text append "-"; im * -1.0 ] [ text append "+" ]
+	frame ifElse negative [ format | format.text append "-"; format.im * -1.0 ] [ format | format.text append "+" ]
 	text append im append "i"
 ]

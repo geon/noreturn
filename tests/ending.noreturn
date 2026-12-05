@@ -1,7 +1,7 @@
 # ending.noreturn: actors made with run, and how they end. The block works on
 # its own copy of the value and may use values from outside. receive binds
-# the sender too. An actor ends when its block returns, here after a stop out
-# of a loop from inside a for over an array, and one last receive: its
+# the sender too. An actor ends when its block returns, here after its loop,
+# which ends when a block sets going to false, and one last receive: its
 # address reaches nothing, and the next actor reuses its slot a generation
 # later. A call to an actor that ends without answering gets nil once it has
 # ended, so the main program knows its slot is free. A thousand actors made
@@ -17,18 +17,20 @@ let base 10
 let echo Address run Nil [ _ |
 	let items numbers
 	items push 4                    # its own copy
-	loop [
+	let going true
+	frame while [ more actor | more := actor.going ] [ actor |
 		receive message sender
-		let sum base                # a value from outside, copied when run started
+		let sum base                # a top-level value of the file
 		let found false
-		for item items [
-			sum + item
-			found == item 4
-			if found [ stop ]       # leaves the for only
+		frame for actor.items [ actor item |
+			frame unless actor.found [ pass |     # the items up to the 4
+				pass.actor.sum + pass.item
+				pass.actor.found == pass.item 4
+			]
 		]
 		send sender sum
 		let done Bool is message String
-		if done [ stop ]            # leaves the loop: the block returns and the actor ends
+		frame if done [ pass | pass.actor.going := false ]   # the loop ends: the block returns and the actor ends
 	]
 	send stdout "the block goes on after its loop, then ends"
 	receive bye                     # main's call: echo ends without answering it
@@ -49,12 +51,10 @@ line append next
 send stdout line
 
 let rounds 0
-loop [
-	let more Bool < rounds 1000
-	unless more [ stop ]
+frame while [ more top | more < top.rounds 1000 ] [ top |
 	let worker Address run Nil [ _ | receive message ]
 	call worker 0 answer
-	rounds + 1
+	top.rounds + 1
 ]
 let last Address run Nil [ _ | receive message ]
 line := "after 1000 actors that ended: "

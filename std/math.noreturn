@@ -23,17 +23,17 @@
 #     number log          number becomes its natural logarithm; NaN below 0, -inf at 0
 #     number pow exponent number becomes number to the power of exponent
 
-Int define abs [ number | let negative Bool < number 0; if negative [ number * -1 ] ]
+Int define abs [ number | let negative Bool < number 0; frame if negative [ method | method.number * -1 ] ]
 Int define neg [ number | number * -1 ]
-Int define min [ number other Int | let smaller Bool < other number; if smaller [ number := other ] ]
-Int define max [ number other Int | let larger Bool > other number; if larger [ number := other ] ]
+Int define min [ number other Int | let smaller Bool < other number; frame if smaller [ method | method.number := method.other ] ]
+Int define max [ number other Int | let larger Bool > other number; frame if larger [ method | method.number := method.other ] ]
 
 # A NaN compares false with everything: abs and neg keep it NaN, and min and
 # max keep the receiver when either side is NaN.
-Float define abs [ number | let negative Bool < number 0.0; if negative [ number * -1.0 ] ]
+Float define abs [ number | let negative Bool < number 0.0; frame if negative [ method | method.number * -1.0 ] ]
 Float define neg [ number | number * -1.0 ]
-Float define min [ number other Float | let smaller Bool < other number; if smaller [ number := other ] ]
-Float define max [ number other Float | let larger Bool > other number; if larger [ number := other ] ]
+Float define min [ number other Float | let smaller Bool < other number; frame if smaller [ method | method.number := method.other ] ]
+Float define max [ number other Float | let larger Bool > other number; frame if larger [ method | method.number := method.other ] ]
 
 Float define sqrt [ number | `$number = sqrt($number);` ]
 Float define cbrt [ number | `$number = cbrt($number);` ]

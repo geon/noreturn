@@ -32,9 +32,9 @@ bag add 4
 bags push bag push bag
 bags.0 add 6
 bags.1.items.0 := 8
-for element bags [ element add 1 ]
+frame for bags [ top element | element add 1 ]
 let total 0
-for gridRow grid [ for cell gridRow [ total + cell ] ]
+frame for grid [ top gridRow | top for gridRow [ top cell | top.total + cell ] ]
 let line String
 line append grid.length append " " append grid.0.length append " " append grid.1.length append " " append grid.2.length
 line append " " append shared.0.0 append " " append shared.0.length append " " append grid.0.0 append " " append row.length

@@ -39,11 +39,11 @@ Srgb define fromHex [ color code Int |
 # The sRGB transfer function: dark levels are linear, the rest a power curve.
 Float define decodeSrgb [ level |
 	let dark Bool <= level 0.04045
-	ifElse dark [ level / 12.92 ] [ level + 0.055 / 1.055 pow 2.4 ]
+	frame ifElse dark [ method | method.level / 12.92 ] [ method | method.level + 0.055 / 1.055 pow 2.4 ]
 ]
 Float define encodeSrgb [ level |
 	let dark Bool <= level 0.0031308
-	ifElse dark [ level * 12.92 ] [ level pow 0.4166666666666667 * 1.055 - 0.055 ]   # 1 / 2.4
+	frame ifElse dark [ method | method.level * 12.92 ] [ method | method.level pow 0.4166666666666667 * 1.055 - 0.055 ]   # 1 / 2.4
 ]
 
 # `byte fromLinear level`: linear light from 0 to 1, encoded and rounded to the

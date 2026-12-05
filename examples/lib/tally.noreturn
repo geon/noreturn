@@ -7,11 +7,11 @@ import "./geometry" Point
 let Tally Address of Point
 let tally Tally run Nil [ _ |
 	let total 0
-	loop [
+	frame loop [ actor |
 		receive point             # a Point
-		total + point.x + point.y
+		actor.total + point.x + point.y
 		let line String
-		line append "tally got " append point append ", total " append total
+		line append "tally got " append point append ", total " append actor.total
 		send stdout line
 	]
 ]

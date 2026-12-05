@@ -20,8 +20,8 @@ remainder := count
 remainder % 5
 let countdown Range from 5 until 0 by -2
 let total 0
-for step countdown [ total + step ]
-for element original [ original push 0; total + element ]
+frame for countdown [ top step | top.total + step ]
+frame for original [ top element | top.original push 0; top.total + element ]
 let line String
 line append "original0=" append original.0 append " copy0=" append copy.0 append " len=" append original.length append " remainder=" append remainder append " total=" append total
 send stdout line

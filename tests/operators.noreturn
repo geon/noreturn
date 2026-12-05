@@ -13,11 +13,9 @@ Tally define == [ tally first Int second Int | tally.count := first; tally.count
 
 String define * [ text times Int |
 	let once text
-	loop [
-		let more Bool > times 1
-		unless more [ stop ]
-		text append once
-		times - 1
+	frame while [ more method | more > method.times 1 ] [ method |
+		method.text append method.once
+		method.times - 1
 	]
 ]
 

@@ -113,72 +113,97 @@ A method is a block defined on a class:
   the comparisons (Bool). `std/complex` defines `+ - * /`. `:=` is reserved:
   it replaces a value of any class the same way.
 
+## Frames and blocks
+
+A block, `[ receiver parameter ... | ... ]`, is code with parameters. It sees
+its parameters, its own `let`s and the top-level values of its file, and
+nothing else: not the variables of the code around it. Its first parameter
+is its receiver, the one value it may change. Every pair of brackets is a
+block: there are no bodies, and a block without parameters is an error.
+
+A frame holds one running method's, block's or file's variables: its
+parameters, its `let`s, and what `receive`, `call` and `match` bind. `frame`
+is the current one. A frame is a value whose fields are its variables, so a
+block that is given a frame as its receiver changes that frame's variables:
+
+    Int define countSmall [ count numbers Ints limit Int |
+        frame for numbers [ method number |
+            let small Bool < number method.limit
+            frame if small [ pass | pass.method.count + 1 ]
+        ]
+    ]
+
+Inside the `for` block, `frame` is that block's own frame: `method`,
+`number` and `small`. The `if` block reaches the method's variables through
+it, `pass.method.count`. A frame goes only where a receiver goes, so it is
+never copied: `let saved frame` and `let other pass.method` are errors, and
+a path through a frame reads or changes the variable it ends at. An index
+in a path is a variable of the block it is written in, so one from an outer
+frame is read into a local first: `let row pass.row`, then
+`pass.board.cells.row`.
+
+A block passed directly to a message takes its parameter classes from that
+message: `doubles collect numbers [ double number | double := number * 2 ]`.
+Declared classes must agree with it.
+
+A method takes a block with a parameter declared `Block`, and runs it with
+`do`: `item do action first second` runs action on item, with first and
+second, everything after action in the statement. The block's parameter
+classes are those of item, first and second. A method is compiled once per
+block it is given, and `do` is a direct C call. A block goes down only: to
+`do`, to a `Block` parameter and to `run`, and is reached through a frame by
+the blocks inside the method it was given to. It is never stored in a variable,
+a field, an array or a box, and never sent, so it can't outlive the call it
+was given to. A block run with two sets of classes in one place isn't
+supported yet.
+
 ## Control flow
 
-Control flow is statements, not messages:
+Control flow is messages, defined in the prelude, each running blocks on its
+receiver:
 
-    if found [ ... ]
-    ifElse ok [ ... ] [ ... ]
-    unless done [ ... ]
-    loop [ ... ]                     runs its body until a stop
-    stop                             ends the innermost loop or for
-    for number numbers [ ... ]       number is set to each element in turn
+    frame if found [ pass | ... ]                runs the block if found is true
+    frame unless done [ pass | ... ]             if done is false
+    frame ifElse ok [ pass | ... ] [ pass | ... ]
+    frame while [ more pass | ... ] [ pass | ... ]
+                                                 before each pass, the first block sets more,
+                                                 a Bool that starts false; the second runs
+                                                 while it is true
+    frame for numbers [ pass number | ... ]      the block once per element, in order
+    frame loop [ pass | ... ]                    the block again and again, for good
+
+Their receiver is often `frame`, but any value will do: `count if found [
+count | count + 1 ]`. A condition is a Bool, set beforehand:
+`let small Bool < number limit`. The source of `for` is an Array, a String or
+a Range.
+
+`match` takes an Object or a closed Object and runs the first case naming its
+class exactly, on its receiver, with a copy of the value as that class:
+
+    frame match shape
+        Circle [ pass circle | ... ]
+        Nil [ pass | ... ]
+        else [ pass | ... ]                      any other class
+
+A closed Object's cases cover every class it holds, unless an `else` takes
+the rest; an Object can be any class, so its match needs an `else`. A case
+for a class the value can't hold, a repeated case and an `else` that never
+runs are compile errors.
+
+Messages between actors are statements:
+
     send address message
     receive reply                    waits for a message to this actor
     receive reply sender             and binds the Address to reply to
     call address message answer      sends from a reply address of its own, and waits
                                      for the first message to it: the answer
-    match value                      runs the case for value's class
-        Circle [ circle | ... ]      circle is value, as a Circle
-        Nil [ ... ]
-        else [ ... ]                 any other class
 
-A condition is a Bool variable, set by comparisons beforehand:
+There is no `stop`: a loop that can end early is a `while` whose first block
+reads a variable the second one sets.
 
-    let more Bool
-    loop [
-        more < index 10
-        unless more [ stop ]
-        ...
-    ]
-
-The source of `for` is an Array, a String or a Range (a prelude record; `for`
-knows it by name and loops over its fields in C).
-
-`match` takes an Object or a closed Object and runs the first case naming
-its class exactly. A case's parameter is a local of the method or block, like `for`'s
-variable, set to a copy of the value; a case's body, like `if`'s, is this
-scope, so a stop in it ends the loop around the match. A closed Object's
-cases cover every class it holds, unless an `else` takes the rest; an Object
-can be any class, so its match needs an `else`. A case for a class the value
-can't hold, a repeated case and an `else` that never runs are compile errors.
-
-## Bodies and blocks
-
-Brackets make one of two things, told apart by parameters:
-
-- **A body**, `[ ... ]`, is statements of the scope it is written in, like
-  `{ }` in C. It is the argument of a control flow statement and nothing else.
-  Its names are the variables of that scope, and a `let` in it declares one.
-- **A block**, `[ receiver argument | ... ]`, is a value: a scope of its own, like a C
-  function. It sees its parameters, and copies of the values it uses from
-  where it was made, taken when it is made. Its first parameter is its
-  receiver.
-
-A block passed directly to a message takes its parameter classes from that
-message: `doubles collect numbers [ double number | double := number * 2 ]`. Declared classes must agree with it.
-
-A method takes a block with a parameter declared `Block`, and runs it with
-`do`: `item do action first second` runs action on item, with first and
-second, everything after action in the statement. The block's parameter
-classes are those of item, first and second. A method
-is compiled once per block it is given, `do` is a direct C call, and the
-copies the block uses travel as extra C arguments. A block goes down only:
-to `do`, to a `Block` parameter, to `run`, and into
-the blocks written inside the method it was given to. It is never stored in
-a variable, a field, an array or a box, and never sent, so it can't outlive
-the call it was given to. A block run with two sets of classes in one place
-isn't supported yet.
+The prelude writes the control flow messages with primitives only it can use,
+as it writes others in C: `if`, `ifElse`, `unless`, `loop`, `stop` and `for`
+statements, whose bodies are statements of the method around them.
 
 A method parameter without a class is typed by use, like a block's: the
 method is compiled once per class it is given. In a method's body, a class
@@ -238,7 +263,7 @@ reads as `Object of Circle Nil Square`.
 
 ## Actors
 
-`address run value [ _ | ... ]` makes address a new actor, which runs the
+`address run value [ state | ... ]` makes address a new actor, which runs the
 block once, on a copy of value, on one of the pool's threads. An actor has no
 stack of its own: code that can wait (a `receive`, a `call`, or a method or
 block that reaches one) keeps its variables in frames on the heap, so a
@@ -290,10 +315,6 @@ the library. A literal is a String holding its UTF-8 bytes.
 
 ## Not yet
 
-- **Control flow as messages.** The goal is control flow written as ordinary
-  message sends, with no special receiver for them. The obstacle: a body must change the
-  variables of the scope it is written in, and under value semantics a value
-  passed to a message can't reach back into its sender's scope.
 - **Buffer as the primitive.** A fixed-size C array would be the one heap
   primitive, with Array a library Record of a Buffer and a length. That needs
   paths, iteration and inlining to work on library classes first.

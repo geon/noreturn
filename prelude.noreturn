@@ -154,6 +154,44 @@ Object define fold [ total source combine Block |
 	for element source [ total do combine element ]
 ]
 
+# ---- Control flow: messages that run blocks on their receiver, usually a
+# frame, written with the primitive statements only the prelude has.
+
+# `state if condition [ pass | ... ]`: the block runs on state if condition is true.
+Object define if [ state condition Bool action Block | if condition [ state do action ] ]
+
+# `state unless condition [ pass | ... ]`: the block runs on state if condition is false.
+Object define unless [ state condition Bool action Block | unless condition [ state do action ] ]
+
+# `state ifElse condition [ pass | ... ] [ pass | ... ]`: the first block if
+# condition is true, else the second.
+Object define ifElse [ state condition Bool action Block otherwise Block |
+	ifElse condition [ state do action ] [ state do otherwise ]
+]
+
+# `state while [ more pass | ... ] [ pass | ... ]`: before each pass, test
+# sets more, which starts false, from state; action runs on state while it is true.
+Object define while [ state test Block action Block |
+	loop [
+		let more Bool
+		more do test state
+		unless more [ stop ]
+		state do action
+	]
+]
+
+# `state loop [ pass | ... ]`: the block runs on state over and over, as an
+# actor that serves messages does until it ends.
+Object define loop [ state action Block |
+	loop [ state do action ]
+]
+
+# `state for source [ pass element | ... ]`: the block runs on state once per
+# element of source, in order: an array's elements, or a Range's Ints.
+Object define for [ state source action Block |
+	for element source [ state do action element ]
+]
+
 # `found find source [ answer element | ... ]`: the first element the block
 # answers true for. If none does, the receiver stays as it was.
 Object define find [ found source test Block |

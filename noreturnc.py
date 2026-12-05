@@ -73,6 +73,10 @@ BUILTINS = {
 #   match shape  Circle [ c | ... ]  Square [ s | ... ]  else [ ... ]
 CONTROL = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
                   "send": 2, "receive": 1, "call": 3, "match": 1}
+# Control flow names that are also messages, defined in the prelude: frame if ok [ pass | ... ]
+CONTROL_MESSAGES = ("if", "ifElse", "unless", "for", "loop", "match")
+# The statements the prelude writes those messages with: only it can use them.
+PRIMITIVES = ("if", "ifElse", "unless", "loop", "stop", "for", "match")
 # The arguments of each that are bodies: [ ... ], statements of this scope.
 BODIES = {"if": (1,), "ifElse": (1, 2), "unless": (1,), "loop": (0,), "for": (2,)}
 # The standard library: where an import is looked for last.
@@ -95,7 +99,7 @@ OPERATOR_OWNERS = {"+": NUMBERS, "-": NUMBERS, "*": NUMBERS, "/": NUMBERS, "%": 
 OPERATORS = tuple(OPERATOR_OWNERS)
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
-RESERVED = {"let", "define", "length", "import", "as", "declare", *CONTROL} | set(LITERALS)
+RESERVED = {"let", "define", "length", "import", "as", "declare", "frame", *CONTROL} | set(LITERALS)
 
 
 class Loc(int):
@@ -338,10 +342,11 @@ def rename_classes(stmts, names):
 
 
 class Parser:
-    def __init__(self, toks, imported_classes=(), params=(), trusted=False):
+    def __init__(self, toks, imported_classes=(), params=(), trusted=False, primitive=False):
         self.toks = toks
         self.pos = 0
         self.trusted = trusted  # the prelude or std/: C text allowed
+        self.primitive = primitive  # the prelude: the control flow statements allowed
         self.declarations = []  # `declare` C text, for file scope
         self.depth = 0  # how many blocks deep the parser is
         # Classes: the built-in ones, the imported ones, and every capitalized let at the top level.
@@ -390,7 +395,7 @@ class Parser:
                 j += 1
             if toks[j].kind != "|" or not params:
                 raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
-            if name.val in RESERVED or name.val in CONTROL or name.val in CLASS_MESSAGES:
+            if (name.val in RESERVED and name.val not in CONTROL_MESSAGES) or name.val in CLASS_MESSAGES:
                 raise CompileError(t.line, f"'{name.val}' is reserved")
             n = len(params) - 1
             if operator:
@@ -472,7 +477,7 @@ class Parser:
             target = ("class", start.val)
         elif start.val in ("import", "declare"):
             raise CompileError(start.line, f"{start.val} goes at the top level, at the start of a line")
-        elif start.val in RESERVED:
+        elif start.val in RESERVED and start.val != "frame":
             raise CompileError(start.line, f"'{start.val}' cannot be a receiver")
         else:
             target = ("var", start.val)
@@ -553,6 +558,11 @@ class Parser:
     def parse_control(self, start, base):
         """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive."""
         name = start.val
+        if name in PRIMITIVES and not self.primitive:
+            form = {"stop": "frame while [ more pass | ... ] [ pass | ... ], whose first block decides",
+                    "match": "frame match value  Int [ pass number | ... ]",
+                    "for": "frame for source [ pass element | ... ]"}.get(name, f"frame {name} ... [ pass | ... ]")
+            raise CompileError(start.line, f"{name}: a message, as in: {form}")
         if name == "match":
             return self.parse_match(start, base)
         args = [self.parse_arg(base, name) for _ in range(CONTROL[name])]
@@ -789,7 +799,7 @@ class Compiler:
                     imported.append(alias)
                 elif name not in dep.values:
                     raise CompileError(iline, f"{dep.label} has no top-level value {name}")
-        parser = Parser(toks, imported + self.everywhere, self.param_names, trusted)
+        parser = Parser(toks, imported + self.everywhere, self.param_names, trusted, primitive=not self.modules)
         stmts = parser.parse_program()
         self.param_names = parser.params
         own = [c for c in parser.classes if c not in BUILTIN_CLASSES and c not in imported

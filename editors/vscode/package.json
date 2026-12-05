@@ -1,20 +1,29 @@
 {
   "name": "noreturn",
   "displayName": "noreturn",
-  "description": "The noreturn language: definitions, references, hover and errors, from noreturn_lsp.py.",
+  "description": "The noreturn language: syntax highlighting, and definitions, references, hover and errors from noreturn_lsp.py.",
   "version": "0.1.0",
   "publisher": "noreturn",
   "license": "UNLICENSED",
-  "repository": { "type": "git", "url": "." },
-  "engines": { "vscode": "^1.82.0" },
+  "repository": {
+    "type": "git",
+    "url": "."
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
   "main": "./extension.js",
   "activationEvents": [],
   "contributes": {
     "languages": [
       {
         "id": "noreturn",
-        "aliases": ["noreturn"],
-        "extensions": [".noreturn"],
+        "aliases": [
+          "noreturn"
+        ],
+        "extensions": [
+          ".noreturn"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -33,12 +42,21 @@
         },
         "noreturn.libraryDirs": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "description": "Directories imports are looked for in, as noreturnc.py's -I."
         }
       }
-    }
+    },
+    "grammars": [
+      {
+        "language": "noreturn",
+        "scopeName": "source.noreturn",
+        "path": "./noreturn.tmLanguage.json"
+      }
+    ]
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"

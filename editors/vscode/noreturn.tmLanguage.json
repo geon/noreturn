@@ -1,0 +1,116 @@
+{
+  "name": "noreturn",
+  "scopeName": "source.noreturn",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#ctext" },
+    { "include": "#string" },
+    { "include": "#number" },
+    { "include": "#let" },
+    { "include": "#define" },
+    { "include": "#block-parameters" },
+    { "include": "#keyword" },
+    { "include": "#class-message" },
+    { "include": "#literal" },
+    { "include": "#class" },
+    { "include": "#operator" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "#.*$",
+      "name": "comment.line.number-sign.noreturn"
+    },
+    "ctext": {
+      "begin": "`",
+      "end": "`",
+      "name": "string.interpolated.c.noreturn",
+      "patterns": [
+        { "match": "\\$[A-Za-z_][A-Za-z0-9_]*", "name": "variable.other.noreturn" }
+      ]
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.noreturn",
+      "patterns": [
+        { "match": "\\\\[nrt\"\\\\]", "name": "constant.character.escape.noreturn" }
+      ]
+    },
+    "number": {
+      "patterns": [
+        { "match": "(?<![\\w.])-?0[xX][0-9a-fA-F]+\\b", "name": "constant.numeric.hex.noreturn" },
+        { "match": "(?<![\\w.])-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?\\b", "name": "constant.numeric.noreturn" }
+      ]
+    },
+    "let": {
+      "patterns": [
+        {
+          "match": "\\b(let)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.let.noreturn" },
+            "2": { "name": "entity.name.type.class.noreturn" }
+          }
+        },
+        {
+          "match": "\\b(let)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.let.noreturn" },
+            "2": { "name": "variable.other.definition.noreturn" }
+          }
+        }
+      ]
+    },
+    "define": {
+      "match": "\\b(define)\\s+([A-Za-z_][A-Za-z0-9_]*|[-+*/%!<>=&|]+)",
+      "captures": {
+        "1": { "name": "keyword.other.define.noreturn" },
+        "2": { "name": "entity.name.function.noreturn" }
+      }
+    },
+    "block-parameters": {
+      "match": "(\\[)((?:\\s*[A-Za-z_][A-Za-z0-9_]*)+)\\s*(\\|)",
+      "captures": {
+        "1": { "name": "punctuation.section.block.begin.noreturn" },
+        "2": {
+          "patterns": [
+            { "match": "\\b[A-Z][A-Za-z0-9_]*\\b", "name": "entity.name.type.noreturn" },
+            { "match": "\\b[a-z_][A-Za-z0-9_]*\\b", "name": "variable.parameter.noreturn" }
+          ]
+        },
+        "3": { "name": "punctuation.separator.parameters.noreturn" }
+      }
+    },
+    "keyword": {
+      "patterns": [
+        { "match": "\\b(if|ifElse|unless|loop|stop|for|match|else)\\b", "name": "keyword.control.noreturn" },
+        { "match": "\\b(send|receive|call|run|do)\\b", "name": "keyword.control.message.noreturn" },
+        { "match": "\\b(let|define|import|as|declare)\\b", "name": "keyword.other.noreturn" }
+      ]
+    },
+    "class-message": {
+      "match": "\\b(of|field|param|format|is)\\b",
+      "name": "keyword.other.class.noreturn"
+    },
+    "literal": {
+      "match": "\\b(true|false|nil)\\b",
+      "name": "constant.language.noreturn"
+    },
+    "class": {
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+      "name": "entity.name.type.noreturn"
+    },
+    "operator": {
+      "match": ":=|==|!=|<=|>=|&&|\\|\\||[-+*/%!<>]",
+      "name": "keyword.operator.noreturn"
+    },
+    "punctuation": {
+      "patterns": [
+        { "match": "\\[", "name": "punctuation.section.block.begin.noreturn" },
+        { "match": "\\]", "name": "punctuation.section.block.end.noreturn" },
+        { "match": ";", "name": "punctuation.terminator.noreturn" },
+        { "match": "\\|", "name": "punctuation.separator.parameters.noreturn" }
+      ]
+    }
+  }
+}

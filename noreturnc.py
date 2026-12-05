@@ -224,11 +224,15 @@ def lex(src, file=None):
 # ---------------------------------------------------------------- AST
 
 class Stmt:
-    def __init__(self, target, let, msgs, line):
+    def __init__(self, target, let, msgs, line, words=None):
         self.target = target  # ("var", name) | ("path", root, segs) | ("control",) | ("class", name)
         self.let = let        # (name, Arg) or None
         self.msgs = msgs
         self.line = line
+        # A value's chain, before it is split into messages: how many arguments
+        # each message takes depends on the receiver's class, which the checker
+        # knows. Until then msgs is one Msg named None holding the words.
+        self.words = words
 
 
 class Msg:
@@ -315,12 +319,11 @@ def rename_classes(stmts, names):
 
 
 class Parser:
-    def __init__(self, toks, arity=None, imported_classes=(), params=(), trusted=False):
+    def __init__(self, toks, imported_classes=(), params=(), trusted=False):
         self.toks = toks
         self.pos = 0
         self.trusted = trusted  # the prelude or std/: C text allowed
         self.declarations = []  # `declare` C text, for file scope
-        self.arity = dict(arity or BUILTINS)  # every method's arity so far, all modules
         self.depth = 0  # how many blocks deep the parser is
         # Classes: the built-in ones, the imported ones, and every capitalized let at the top level.
         self.classes = list(BUILTIN_CLASSES) + list(imported_classes)
@@ -334,12 +337,12 @@ class Parser:
                     raise CompileError(t.line, f"class {toks[k + 1].val} already exists")
                 self.classes.append(toks[k + 1].val)
         # Class parameters (`param Item`): names a field or method parameter may use
-        # as a class. Program-wide, like arities: the prelude's Item is known everywhere.
+        # as a class. Program-wide: the prelude's Item is known everywhere.
         self.params = set(params)
         for k, t in enumerate(toks):
             if t.kind == "name" and t.val == "param" and toks[k + 1].kind == "name":
                 self.params.add(toks[k + 1].val)
-        self.collect_method_arities()
+        self.check_defines()
 
     def peek(self):
         return self.toks[self.pos]
@@ -349,8 +352,8 @@ class Parser:
         self.pos += 1
         return t
 
-    def collect_method_arities(self):
-        """First pass: user method arities are needed to parse implicit chains."""
+    def check_defines(self):
+        """First pass: check each define's name and parameters."""
         toks = self.toks
         for k, t in enumerate(toks):
             if not (t.kind == "name" and t.val == "define"):
@@ -378,9 +381,6 @@ class Parser:
                 continue
             if name.val in BUILTINS:
                 raise CompileError(t.line, f"'{name.val}' is a builtin message")
-            if self.arity.get(name.val, n) != n:
-                raise CompileError(t.line, f"method '{name.val}' defined with different arities")
-            self.arity[name.val] = n
 
     @staticmethod
     def continues(t, base):
@@ -458,7 +458,7 @@ class Parser:
         if target[0] == "class" and self.depth:
             raise CompileError(start.line, "classes are created and changed only at the top level")
         msgs = []
-        while self.continues(self.peek(), base):
+        while target[0] == "class" and self.continues(self.peek(), base):
             t = self.next()
             if t.kind in ("int", "float") and t.val < 0:
                 raise CompileError(t.line, f"expected a message, got the number {t.val}; "
@@ -505,21 +505,21 @@ class Parser:
                 elif sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
                 msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
-            else:
-                if t.val in CONTROL or t.val == "define" or t.val in CLASS_MESSAGES:
-                    raise CompileError(t.line, f"'{t.val}' is not a message for values")
-                if t.val not in self.arity:
-                    raise CompileError(t.line, f"unknown message '{t.val}'")
-                if t.val == "do":  # x do f a b: the block, then the rest of the statement
-                    args = [self.parse_arg(base, "do")]
-                    while self.continues(self.peek(), base):
-                        args.append(self.parse_arg(base, "do"))
-                    msgs.append(Msg("do", args, t.line))
-                    continue
-                args = [self.parse_arg(base, t.val) for _ in range(self.arity[t.val])]
-                if t.val == "is":
-                    self.class_arg(args[1], t.line)
-                msgs.append(Msg(t.val, args, t.line))
+        if target[0] != "class":
+            # Messages and their arguments, as words: the checker splits them.
+            words = []
+            while self.continues(self.peek(), base):
+                t = self.peek()
+                if t.kind == "op":
+                    self.next()
+                    words.append(Arg("op", t.val, t.line))
+                else:
+                    words.append(self.parse_arg(base, "a message"))
+            if words:
+                msgs = [Msg(None, words, words[0].line)]
+            if not words and not let:
+                raise CompileError(start.line, f"'{start.val}' is sent no message")
+            return Stmt(target, let, msgs, start.line, words)
         if not msgs and not let:
             raise CompileError(start.line, f"'{start.val}' is sent no message")
         return Stmt(target, let, msgs, start.line)
@@ -755,9 +755,8 @@ class Compiler:
                     imported.append(alias)
                 elif name not in dep.values:
                     raise CompileError(iline, f"{dep.label} has no top-level value {name}")
-        parser = Parser(toks, self.arity, imported + self.everywhere, self.param_names, trusted)
+        parser = Parser(toks, imported + self.everywhere, self.param_names, trusted)
         stmts = parser.parse_program()
-        self.arity = parser.arity  # method arities are program-wide
         self.param_names = parser.params
         own = [c for c in parser.classes if c not in BUILTIN_CLASSES and c not in imported
                and c not in self.everywhere]
@@ -822,7 +821,6 @@ class Compiler:
         self.display = {}   # program-wide class name -> the name it was written with
         self.classes = list(BUILTIN_CLASSES)
         self.everywhere = []  # the prelude's classes: known in every file by their own names
-        self.arity = dict(BUILTINS)
         self.param_names = set()
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False, trusted=True)
         self.load(path or "main.noreturn", [], None, src)

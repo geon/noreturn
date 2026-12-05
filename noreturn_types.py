@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError
+from noreturnc import CLASS_MESSAGES, CONTROL, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError, Msg
 
 OBJECT = "Object"
 
@@ -537,8 +537,64 @@ class Checker:
         else:
             _, root, segs = s.target
             t = self.path_type(root, segs, scope, s.line)
+        self.split_chain(s, t)
         for m in s.msgs:
             self.check_msg(t, m, scope)
+
+    def split_chain(self, s, t):
+        """Split a statement's words into messages to its receiver, of class t:
+        each message takes as many arguments as t's method of that name has
+        parameters after the receiver, or as the built-in message takes. A
+        statement checked again, in a method checked for another class, must
+        split the same way."""
+        if s.words is None:
+            return
+        msgs, k, words = [], 0, s.words
+        while k < len(words):
+            w = words[k]
+            if w.kind in ("int", "float") and w.val < 0:
+                raise CompileError(w.line, f"expected a message, got the number {w.val}; "
+                                           f"to subtract, write - {-w.val}")
+            if w.kind not in ("name", "op"):
+                what = "a block" if w.kind == "block" else repr(w.val)
+                raise CompileError(w.line, f"expected a message, got {what}")
+            name = w.val
+            if name in CONTROL or name == "define" or name in CLASS_MESSAGES:
+                raise CompileError(w.line, f"'{name}' is not a message for values")
+            if name == "do":  # x do f a b: the block, then the rest of the statement
+                n = len(words) - k - 1
+                if n == 0:
+                    raise CompileError(w.line, "missing argument for 'do'")
+            else:
+                n = self.arity(t, name, w.line)
+            args = words[k + 1:k + 1 + n]
+            if len(args) < n:
+                raise CompileError(w.line, f"missing argument for '{name}'")
+            for a in args:
+                if a.kind == "op":
+                    raise CompileError(a.line, f"expected an argument for '{name}', got {a.val!r}")
+            if name == "is" and not (args[1].kind == "name" and args[1].val[0].isupper()):
+                raise CompileError(w.line, f"expected a class, got {args[1].val!r}")
+            msgs.append(Msg(name, args, w.line))
+            k += 1 + n
+        shape = [(m.name, len(m.args)) for m in msgs]
+        if s.msgs and s.msgs[0].name is not None:  # split before, for another class
+            if [(m.name, len(m.args)) for m in s.msgs] != shape:
+                raise CompileError(s.line, f"this chain reads differently for {name_of(t)} than for the "
+                                           "class it was first checked with")
+            return
+        s.msgs = msgs
+
+    def arity(self, t, name, line):
+        """How many arguments the message name takes, sent to a value of class t."""
+        if isinstance(t, str) and not self.classes.dynamic(t):
+            block = self.classes.find_method(t, name)
+            if block is not None:
+                return len(block.val[0]) - 1
+        if name in BUILTINS:
+            return BUILTINS[name]
+        self.opaque(t, line, name)
+        raise CompileError(line, f"{name_of(t)} does not understand '{name}'")
 
     # -- expressions
 

@@ -38,10 +38,7 @@ Image define size [ picture width Int height Int |
 ]
 
 Image define addColor [ picture red Int green Int blue Int |
-	let color Srgb
-	color.r := red
-	color.g := green
-	color.b := blue
+	let color Srgb set red green blue
 	picture.palette push color
 ]
 

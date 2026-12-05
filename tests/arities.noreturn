@@ -1,0 +1,23 @@
+# arities.noreturn: how many arguments a message takes comes from the
+# receiver's class, so two classes can give one name different numbers, and a
+# chain splits by its receiver's class.
+
+import "stdio" stdout
+
+let Point Record
+	field x Int
+	field y Int
+let Span Record
+	field from Int
+	field until Int
+	field step Int
+
+Point define place [ point x Int y Int | point.x := x; point.y := y ]
+Span define place [ span from Int until Int step Int | span.from := from; span.until := until; span.step := step ]
+Point define shift [ point by Int | point.x + by; point.y + by ]
+
+let point Point place 1 2 shift 10      # place takes two here, then shift one
+let span Span place 0 10 2              # and three here
+let line String
+line append point append " " append span
+send stdout line

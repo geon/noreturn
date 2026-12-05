@@ -8,7 +8,7 @@ An object-oriented language where nothing returns. A message mutates its receive
 receiver message arg arg message arg
 ```
 
-Messages chain. Indented lines continue the chain:
+Each message takes as many arguments as the receiver's class says, so the chain splits by the receiver's class: `z set 1.0 2.0` on a `Complex` takes two, `color set 255 165 0` on an `Srgb` three. Messages chain. Indented lines continue the chain:
 
 ```
 numbers

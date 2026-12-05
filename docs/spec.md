@@ -98,6 +98,10 @@ A method is a block defined on a class:
 - Copies of the class have the method too. It is compiled once per class it is
   used on, so each copy gets code for its own layout.
 - Which method runs is decided when compiling, from the receiver's class.
+- So is how many arguments a message takes: the receiver class's method's
+  parameters after the receiver, or the built-in message's. Two classes may
+  give one name different numbers (`Complex set re im`, `Srgb set r g b`).
+  A method checked for several classes must read the same way for each.
 - An operator is a message like any other, spelled with symbols. A class may
   define one as a method, with the operator's arity, unless the class has it
   built in: `+ - * /` (Int, Float, Byte), `%` (Int, Byte), and `! && ||` and

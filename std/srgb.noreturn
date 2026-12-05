@@ -4,10 +4,15 @@
 #
 #     import "srgb" Srgb
 #     let orange Srgb
-#     orange.r := 255
-#     orange.g := 165                  blue stays 0
+#     orange set 255 165 0           red 255, green 165, blue 0
 
 let Srgb Record
 	field r Int
 	field g Int
 	field b Int
+
+Srgb define set [ color red Int green Int blue Int |
+	color.r := red
+	color.g := green
+	color.b := blue
+]

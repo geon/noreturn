@@ -28,7 +28,7 @@ let letters hello
 letters filter [ keep byte | keep != byte 32 ]
 let codes Range from 48 until 58
 let digits String
-digits collect codes [ digit code | digit := code ]
+digits collect codes [ digit code | digit fromInt code ]
 let popped "abc"
 popped pop
 let words Strings
@@ -37,7 +37,7 @@ words add "two"
 words push hello
 let raw Bytes
 raw push 1 push 255
-raw collect codes [ value code | value := code - 48 ]
+raw collect codes [ value code | value fromInt code - 48 ]
 let line String
 line append hello append " | " append changed append " | " append upper append " | " append letters
 send stdout line
@@ -47,9 +47,11 @@ send stdout line
 line := ""
 line append digits append " " append popped append " " append words append " " append raw
 send stdout line
-# A Byte wraps as it is stored, an Int as it overflows.
+# A Byte wraps: fromInt keeps an Int's low 8 bits, and Byte arithmetic goes
+# round modulo 256. An Int wraps as it overflows.
 let wrapped "abc"
-wrapped put 0 300           # 300 - 256: 44, a comma
+let comma Byte fromInt 300  # 300 - 256: 44
+wrapped put 0 comma
 wrapped.1 - 98              # 0, then - 1: 255
 wrapped.1 - 1
 wrapped.2 + 256             # unchanged

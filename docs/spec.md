@@ -23,7 +23,7 @@ operations on it, the built-in messages.
 | Int            | 64-bit integer, wrapping on overflow    | `+ - * / %`, conversions                   |
 | Float          | 64-bit IEEE 754                         | `+ - * /`, rounding, `sqrt`, conversions   |
 | Bool           | true or false                           | `! && \|\|`, and the comparisons below     |
-| Byte           | an Int from 0 to 255, in one byte       | read as an Int; stored modulo 256          |
+| Byte           | 0 to 255, in one byte, wrapping         | `+ - * / %`, `fromInt`, `fromFloat`        |
 | Address        | a reference to a mailbox                | `actor`                                    |
 | Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
 | Record         | named fields, each of one class         | paths                                      |
@@ -37,6 +37,11 @@ A comparison is a message to a Bool, which becomes its result:
     isPoint is value Point      value's class is exactly Point
 
 Every value is of exactly one class, and every class is made from one primitive.
+
+A Byte goes wherever an Int is wanted, and into a box as an Int: nothing is
+lost. An Int goes where a Byte is wanted only through `fromInt`, which keeps
+its low 8 bits, or as a literal from 0 to 255. Int and Float never mix:
+`fromInt` and `fromFloat` convert.
 
 ## Classes
 

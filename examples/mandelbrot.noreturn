@@ -48,9 +48,11 @@ Int define escape [ iterations point Complex |
 
 # The palette index for a point's iterations: 0, black, inside the set, else
 # 1 to 255, going round the palette every 255 iterations.
-Int define shade [ index iterations Int |
+Byte define shade [ index iterations Int |
 	let inside Bool == iterations limit
-	ifElse inside [ index := 0 ] [ index := iterations; index % 255 + 1 ]
+	let entry 0
+	unless inside [ entry := iterations; entry % 255 + 1 ]
+	index fromInt entry
 ]
 
 # What a row's actor sends back.
@@ -82,7 +84,7 @@ for y rows [
 			let point Complex
 			point set re im
 			let iterations Int escape point
-			let index Int shade iterations
+			let index Byte shade iterations
 			line.pixels push index
 		]
 		send sender line
@@ -107,9 +109,9 @@ for level shades [
 	green * rest * rest * fraction * fraction * 255.0
 	let blue 8.5
 	blue * rest * rest * rest * fraction * 255.0
-	let redByte Int fromFloat red
-	let greenByte Int fromFloat green
-	let blueByte Int fromFloat blue
+	let redByte Byte fromFloat red
+	let greenByte Byte fromFloat green
+	let blueByte Byte fromFloat blue
 	picture addColor redByte greenByte blueByte
 ]
 

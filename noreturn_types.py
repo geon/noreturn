@@ -268,10 +268,8 @@ class Classes:
         return isinstance(t, str) and self.inherits(t, "Array")
 
     def element(self, t):
-        """The class of an array's elements as code reads them: a Byte reads as
-        an Int."""
-        e = self.elem.get(t, OBJECT)
-        return "Int" if e == "Byte" else e
+        """The class of an array's elements."""
+        return self.elem.get(t, OBJECT)
 
     def holds_bytes(self, t):
         """Whether an array holds Bytes: an element is stored modulo 256."""
@@ -308,12 +306,10 @@ class Classes:
                     and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
         if cls in self.closed:  # its prototype is nil, if it may hold nil
             return "Nil" in self.closed[cls]
-        return cls not in (OBJECT, "Block", "Byte")
+        return cls not in (OBJECT, "Block")
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
-        if cls == "Byte":
-            return "; Byte is only an array's element class, read as an Int"
         if cls == "Array":
             return "; give a copy an element class, as in: let Items Array of Object"
         if self.unbound(cls):
@@ -409,6 +405,8 @@ class Checker:
         d = self.classes.dynamic
         if is_block(expected) or is_block(actual):
             return False  # a block goes only where a block is run: check_function
+        if actual == "Byte" and expected != "Byte":
+            actual = "Int"  # a Byte goes anywhere an Int does: nothing is lost
         if d(expected) and d(actual):
             return self.classes.holds_all(expected, actual)
         if d(expected):
@@ -434,6 +432,27 @@ class Checker:
         self.opaque(t, line, what)
         if not self.classes.is_address(t):
             raise CompileError(line, f"{what}: expected an Address, got {name_of(t)}")
+
+    def stores(self, expected, actual, arg):
+        """Whether the argument arg, of class actual, may be stored where expected
+        is: what fits, or an Int literal from 0 to 255 into a Byte."""
+        if self.fits(expected, actual):
+            return True
+        return (expected == "Byte" and actual == "Int" and arg is not None
+                and arg.kind == "int" and 0 <= arg.val <= 255)
+
+    def expect_store(self, expected, actual, arg, line, what):
+        """Like expect, for storing arg: an Int goes into a Byte only through
+        fromInt, unless it is a literal that fits."""
+        if self.stores(expected, actual, arg):
+            return
+        if expected == "Byte" and actual == "Int":
+            if arg is not None and arg.kind == "int":
+                raise CompileError(line, f"{what}: {arg.val} doesn't fit a Byte, 0 to 255; "
+                                         "fromInt keeps its low 8 bits")
+            raise CompileError(line, f"{what}: expected Byte, got Int; convert with fromInt, "
+                                     "which keeps the low 8 bits")
+        self.expect(expected, actual, line, what)
 
     def expect(self, expected, actual, line, what):
         if not self.classes.dynamic(expected):
@@ -630,7 +649,7 @@ class Checker:
 
     def class_named(self, name, scope, line):
         """What a class name means here: in a method, one of its receiver's class
-        parameters means its binding (a Byte read as an Int)."""
+        parameters means its binding."""
         if name in self.classes.parent or name not in self.classes.all_params():
             return name
         cls = scope.receiver_class()
@@ -638,7 +657,7 @@ class Checker:
         if found is None:
             raise CompileError(line, f"{name} is a class parameter: it means a class only in a method "
                                      "of a class it is bound in")
-        return "Int" if found == "Byte" else found
+        return found
 
     def path_type(self, root, segs, scope, line):
         t = scope.lookup(root)
@@ -696,7 +715,7 @@ class Checker:
         self.check_stmts(stmts, scope)
         self.loops = loops
 
-    def check_method(self, name, cls, arg_types, line):
+    def check_method(self, name, cls, arg_types, line, arg_nodes=()):
         block = self.classes.find_method(cls, name)
         if block is None:
             raise CompileError(line, f"{cls} does not understand '{name}'")
@@ -705,7 +724,8 @@ class Checker:
         # One without a class takes the class it is given.
         declared = [c if c in (None, "Block") else self.classes.resolve(cls, c) or OBJECT
                     for c in block.param_classes[1:]]
-        for p, want, got in zip(params[1:], declared, arg_types):
+        nodes = list(arg_nodes) + [None] * (len(arg_types) - len(arg_nodes))
+        for p, want, got, node in zip(params[1:], declared, arg_types, nodes):
             if want is None:
                 continue
             if want == "Block":
@@ -714,8 +734,8 @@ class Checker:
                 continue
             if not self.classes.dynamic(want):
                 self.opaque(got, line, f"{name}: {p}")
-            if not self.fits(want, got):
-                raise CompileError(line, f"{name}: {p} is {want}, got {name_of(got)}")
+            if want == "Byte" or not self.fits(want, got):
+                self.expect_store(want, got, node, line, f"{name}: {p}")
         # The body is checked once per receiver class, with the declared classes,
         # and once per block given to a Block parameter (it runs that block) and
         # per class given to a parameter without one.
@@ -854,7 +874,7 @@ class Checker:
             return
         args = [self.type_of(a, scope) for a in m.args]
         if name in OPERATORS and isinstance(t, str) and self.classes.find_method(t, name):
-            self.check_method(name, t, args, line)  # the class's own operator
+            self.check_method(name, t, args, line, m.args)  # the class's own operator
             return
         # A block goes to a method's Block parameter, or to a message that runs it.
         runs = {"do": 0, "run": 1}
@@ -867,7 +887,9 @@ class Checker:
         if name == ":=":
             if self.classes.dynamic(args[0]) and not self.classes.dynamic(t):
                 self.opaque(args[0], line, ":=")
-            if not self.same(t, args[0]):
+            if t == "Byte":
+                self.expect_store("Byte", args[0], m.args[0], line, ":=")
+            elif not self.same(t, args[0]):
                 why = ""
                 if self.classes.is_address(t) and self.classes.is_address(args[0]):
                     why = (f": {name_of(t)} may be sent {name_of(self.classes.accepts(t))}, "
@@ -878,7 +900,7 @@ class Checker:
             if t == "Float":
                 self.expect("Float", args[0], line, name)
             else:
-                self.expect("Int", t, line, f"{name} receiver (an Int or a Float)")
+                self.expect("Int", t, line, f"{name} receiver (an Int, a Byte or a Float)")
                 self.expect("Int", args[0], line, name)
         elif name == "%":
             self.expect("Int", t, line, "% receiver")
@@ -915,10 +937,10 @@ class Checker:
             if name == "pop":
                 pass
             elif name == "push":
-                self.expect(elem, args[0], line, f"push into {t}")
+                self.expect_store(elem, args[0], m.args[0], line, f"push into {t}")
             elif name == "put":
                 self.expect("Int", args[0], line, "put index")
-                self.expect(elem, args[1], line, f"put into {t}")
+                self.expect_store(elem, args[1], m.args[1], line, f"put into {t}")
             else:
                 self.expect("Int", args[0], line, "swap")
                 self.expect("Int", args[1], line, "swap")
@@ -938,7 +960,7 @@ class Checker:
         else:
             if not isinstance(t, str):
                 raise CompileError(line, f"{name_of(t)} does not understand '{name}'")
-            self.check_method(name, t, args, line)
+            self.check_method(name, t, args, line, m.args)
 
 
 def check(modules, closed=None):

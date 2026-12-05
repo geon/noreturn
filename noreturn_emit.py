@@ -20,8 +20,9 @@ A record is a C struct, held inline. A class is "managed" if its values hold
 counted buffers: arrays, Strings, and records with such fields. Managed classes
 get _retain, _release and _assign functions; storing a value retains it.
 
-String is Array of Byte, NrString in the runtime. A Byte reads as an Int, and
-storing one checks it is 0 to 255. A literal is a buffer made where it is first
+String is Array of Byte, NrString in the runtime. A Byte is a uint8_t: C widens
+it where an Int is wanted, and the checker lets an Int into one only through
+fromInt or as a literal that fits. A literal is a buffer made where it is first
 used and held there, shared by every copy.
 
 An Object is a box (NrBox): the value's class and the value; NULL is nil. A
@@ -55,8 +56,8 @@ from noreturn_types import C_NAME_RE, Scope, c_names
 C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t",
            "String": "NrString *", "Object": "NrBox *", "Address": "int64_t", "Nil": "void *"}
 PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "String": "NULL",
-              "Object": "NULL", "Address": "-1", "Nil": "NULL"}  # an Address is nowhere until actor binds it
-SCALARS = ("Int", "Float", "Bool", "Address")
+              "Object": "NULL", "Address": "-1", "Nil": "NULL", "Byte": "0"}  # an Address is nowhere until actor binds it
+SCALARS = ("Int", "Float", "Bool", "Address", "Byte")
 # How a method named for an operator is spelled in its C function's name.
 OPERATOR_NAMES = {"+": "plus", "-": "minus", "*": "times", "/": "over", "%": "mod",
                   "!": "not", "&&": "and", "||": "or", "<": "less", ">": "greater",
@@ -809,15 +810,9 @@ class Frame:
                 # The arguments are read before the place is made unique.
                 args = self.args(m, depth)
                 p, t = self.path_ref(root, segs, s.line)
-                byte = self.classes.holds_bytes(self.em.checker.path_type(root, segs[:-1], self.scope, s.line))
                 self.emit("{", depth)
-                pe = self.decl(f"{'uint8_t' if byte else self.em.ctype(t, s.line)} *", p, depth + 1)
-                if byte:  # changed as an Int, wrapped as it goes back
-                    e = self.decl("int64_t", f"*{pe}", depth + 1)
-                    self.send(f"&{e}", "Int", m, args, depth + 1)
-                    self.emit(f"*{pe} = (uint8_t){e};", depth + 1)
-                else:
-                    self.send(pe, t, m, args, depth + 1)
+                pe = self.decl(f"{self.em.ctype(t, s.line)} *", p, depth + 1)
+                self.send(pe, t, m, args, depth + 1)
                 self.emit("}", depth)
 
     def copy_to(self, target, t, c, depth):
@@ -847,6 +842,8 @@ class Frame:
         unboxed where it meets a class: fmt is the error if the box holds
         another, with %s for the class it holds."""
         dyn = self.em.dyn
+        if frm == "Byte" and dyn(to):
+            frm = "Int"  # a Byte goes into a box as the Int it reads as
         if frm == to or not (dyn(to) or dyn(frm)):
             return c
         if dyn(to) and dyn(frm):  # a box already: check it may be here
@@ -972,8 +969,10 @@ class Frame:
                 self.emit(f"{x} = 0;", depth)
             else:
                 self.emit(f"{x} = nr_class_of({a[0]}) == {self.em.class_id(cls)};", depth)
-        elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float"):
-            if t == "Int" and name in ("/", "%"):
+        elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float", "Byte"):
+            if t == "Byte" and name in ("/", "%"):  # wraps as it goes back
+                self.emit(f"{x} = (uint8_t)nr_{'div' if name == '/' else 'mod'}({x}, {a[0]});", depth)
+            elif t == "Int" and name in ("/", "%"):
                 self.emit(f"{x} = nr_{'div' if name == '/' else 'mod'}({x}, {a[0]});", depth)
             else:
                 self.emit(f"{x} {name}= {a[0]};", depth)
@@ -1135,7 +1134,7 @@ class Frame:
             if want is None:  # typed by use: the version takes the class given
                 a.append(f"&{c}" if self.classes.is_record(at) else c)
                 continue
-            if at != want and not self.em.checker.fits(want, at):
+            if at != want and not self.em.checker.fits(want, at) and not (want == "Byte" and at == "Int"):
                 raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
             c = self.convert(c, at, want, f"{m.name}: {param} is {self.em.display(want)}, got %s", depth, release)
             a.append(f"&{c}" if self.classes.is_record(want) else c)

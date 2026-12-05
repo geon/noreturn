@@ -50,9 +50,11 @@ Int define escape [ iterations point Complex |
 
 # The palette index for a point's iterations: 0, black, inside the set, else
 # 1 to 255, going round the palette every 255 iterations.
-Int define shade [ index iterations Int |
+Byte define shade [ index iterations Int |
 	let inside Bool == iterations limit
-	ifElse inside [ index := 0 ] [ index := iterations; index % 255 + 1 ]
+	let entry 0
+	unless inside [ entry := iterations; entry % 255 + 1 ]
+	index fromInt entry
 ]
 
 # What a pixel's actor is given, and what it sends back.
@@ -62,7 +64,7 @@ let Spot Record
 let Shaded Record
 	field x Int
 	field y Int
-	field index Int
+	field index Byte
 
 let halfHeight height
 halfHeight / 2
@@ -114,9 +116,9 @@ for level shades [
 	green * rest * rest * fraction * fraction * 255.0
 	let blue 8.5
 	blue * rest * rest * rest * fraction * 255.0
-	let redByte Int fromFloat red
-	let greenByte Int fromFloat green
-	let blueByte Int fromFloat blue
+	let redByte Byte fromFloat red
+	let greenByte Byte fromFloat green
+	let blueByte Byte fromFloat blue
 	picture addColor redByte greenByte blueByte
 ]
 

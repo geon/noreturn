@@ -1,0 +1,33 @@
+# bytes.noreturn: Byte is a class of its own, 0 to 255. An Int becomes one
+# only through fromInt, which keeps its low 8 bits, or as a literal that fits.
+# A Byte goes wherever an Int does, and into a box as an Int.
+
+import "stdio" stdout
+
+let Shade Record
+	field level Byte
+	field weight Int
+
+let small Byte fromInt 250
+small + 10                      # wraps: 4
+let wide 0
+wide := small                   # widens: nothing is lost
+wide + 1000
+let low Byte fromInt -1         # the low 8 bits of -1: 255
+let truncated Byte fromFloat 300.7
+let shade Shade
+shade.level := 200              # a literal that fits
+shade.level + 100               # wraps: 44
+shade.weight := shade.level     # widens
+let line String
+line append small append " " append wide append " " append low append " " append truncated
+line append " " append shade
+send stdout line
+
+let text "A"
+let Things Array of Object
+let boxes Things
+boxes push text.0
+match boxes.0
+	Int [ number | send stdout number ]
+	else [ send stdout "not an Int" ]

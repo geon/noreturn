@@ -18,7 +18,8 @@ String define pushLittleEndian [ out value Int bytes Int |
 	loop [
 		let more Bool < index bytes
 		unless more [ stop ]
-		out push value                # a Byte keeps the low 8 bits
+		let low Byte fromInt value
+		out push low
 		value shiftRight 8
 		index + 1
 	]

@@ -16,6 +16,10 @@ String define appendAddress [ text address Address | `nr_str_append_address(&$te
 Float define fromInt [ number integer Int | `$number = (double)$integer;` ]
 # `integer fromFloat number`: integer becomes number without its fraction.
 Int define fromFloat [ integer number Float | `$integer = (int64_t)$number;` ]
+# `byte fromInt integer`: byte becomes integer's low 8 bits, 0 to 255.
+Byte define fromInt [ byte integer Int | `$byte = (uint8_t)$integer;` ]
+# `byte fromFloat number`: number without its fraction, then its low 8 bits.
+Byte define fromFloat [ byte number Float | `$byte = (uint8_t)(int64_t)$number;` ]
 
 # Bitwise operations on an Int's 64 bits, two's complement.
 Int define bitAnd [ number mask Int | `$number &= $mask;` ]
@@ -48,6 +52,8 @@ Record format [ text record | text appendFields record ]     # {x: 3, y: 4}
 Nil format [ text value | text appendString "nil" ]
 
 Int format [ text value | text appendDecimal value ]
+
+Byte format [ text value | text appendDecimal value ]
 
 Float format [ text value | text appendFloat value ]       # 2.0, 0.1, 6.02e+23
 
@@ -287,7 +293,7 @@ Int define parse [ number text String |
 	loop [
 		let more Bool < index text.length
 		unless more [ stop ]
-		let digit text.index
+		let digit Int := text.index      # an Int: below '0' goes negative
 		digit - 48
 		let wrong Bool < digit 0
 		let high Bool > digit 9

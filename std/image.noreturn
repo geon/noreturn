@@ -37,7 +37,7 @@ Image define size [ picture width Int height Int |
 	picture.pixels := pixels
 ]
 
-Image define addColor [ picture red Int green Int blue Int |
+Image define addColor [ picture red Byte green Byte blue Byte |
 	let color Srgb set red green blue
 	picture.palette push color
 ]
@@ -53,7 +53,7 @@ Int define pixelIndex [ index picture Image x Int y Int |
 	index * width + x
 ]
 
-Image define plot [ picture x Int y Int entry Int |
+Image define plot [ picture x Int y Int entry Byte |
 	let index Int pixelIndex picture x y
 	picture.pixels put index entry
 ]

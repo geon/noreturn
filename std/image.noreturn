@@ -2,10 +2,13 @@
 # palette, a Byte, so a palette has at most 256 colors.
 #
 #     import "image" Image
+#     import "srgb" Srgb
 #     let picture Image
 #     picture size 320 200           320 by 200 pixels, every one index 0
-#     picture addColor 0 0 0         palette entry 0: black (red, green, blue, 0 to 255)
-#     picture addColor 255 0 0       entry 1: red
+#     let black Srgb
+#     let red Srgb fromHex 0xFF0000
+#     picture addColor black         palette entry 0: black
+#     picture addColor red           entry 1: red
 #     picture plot 10 20 1           the pixel at column 10, row 20 becomes entry 1
 #     let entry 0
 #     entry pixelAt picture 10 20    entry becomes that pixel's palette entry: 1
@@ -37,8 +40,7 @@ Image define size [ picture width Int height Int |
 	picture.pixels := pixels
 ]
 
-Image define addColor [ picture red Byte green Byte blue Byte |
-	let color Srgb set red green blue
+Image define addColor [ picture color Srgb |
 	picture.palette push color
 ]
 

@@ -5,13 +5,16 @@
 
 import "stdio" stdout
 import "image" Image
+import "srgb" Srgb
 import "bmp"
 
 let Ints Array of Int
 let picture Image
 picture size 3 2
-picture addColor 0 0 0
-picture addColor 255 0 0
+let black Srgb
+let red Srgb fromHex 0xFF0000
+picture addColor black
+picture addColor red
 picture plot 0 0 1
 picture plot 2 1 1
 let corner Int pixelAt picture 2 1

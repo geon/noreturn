@@ -6,7 +6,6 @@
 import "stdio" stdout stderr
 import "complex" Complex
 import "srgb" Srgb
-import "oklab" Oklab
 import "image" Image Pixels
 import "bmp"
 import "process" process
@@ -99,14 +98,10 @@ let picture Image
 picture size width height
 # The palette: entry 0 is black, inside the set. Entries 1 to 255 go once
 # round the gradient.
-picture addColor 0 0 0
-let shades Range until 255
-for shade shades [
-	let position Float fromInt shade / 255.0
-	let color Oklab gradientAt stops position
-	let shadeColor Srgb fromOklab color
-	picture addColor shadeColor.r shadeColor.g shadeColor.b
-]
+let insideColor Srgb                # black
+picture
+	addColor insideColor
+	addGradient stops 255
 
 let inside 0
 for y rows [

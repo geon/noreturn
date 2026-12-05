@@ -3,10 +3,12 @@
 # blue, blended in Oklab so that equal steps look equal.
 #
 #     import "./lib/mandelbrot-gradient" stops
+#     picture addGradient stops count         count palette entries, once round
 #     color gradientAt stops position         color becomes the point position of the way round, 0.0 to 1.0
 
 import "srgb" Srgb
 import "oklab" Oklab
+import "image" Image
 
 let Oklabs Array of Oklab
 Oklabs define pushHex [ stops hex Int |
@@ -41,3 +43,16 @@ stops
 	pushHex 0xEDFFFF
 	pushHex 0xFFAA00
 	pushHex 0x000200
+
+# `picture addGradient stops count`: count palette entries, going once round
+# the gradient from its first stop.
+Image define addGradient [ picture stops Oklabs count Int |
+	let floatCount Float fromInt count
+	let shades Range until count
+	for shade shades [
+		let position Float fromInt shade / floatCount
+		let color Oklab gradientAt stops position
+		let srgb Srgb fromOklab color
+		picture addColor srgb
+	]
+]

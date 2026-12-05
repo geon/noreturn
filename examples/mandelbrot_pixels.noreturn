@@ -113,7 +113,12 @@ Oklabs define pushHex [ stops code Int |
 	stops push inOklab
 ]
 let stops Oklabs
-stops pushHex 0x000764 pushHex 0x206BCB pushHex 0xEDFFFF pushHex 0xFFAA00 pushHex 0x000200
+stops
+	pushHex 0x000764
+	pushHex 0x206BCB
+	pushHex 0xEDFFFF
+	pushHex 0xFFAA00
+	pushHex 0x000200
 let stopCount Float fromInt stops.length
 picture addColor 0 0 0
 let shades Range until 255

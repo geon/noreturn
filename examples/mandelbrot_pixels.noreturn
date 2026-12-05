@@ -130,8 +130,7 @@ for shade shades [
 	let fraction position - whole
 	let next segment + 1 % stops.length
 	let color stops.segment
-	let toNext stops.next - color * fraction
-	color + toNext
+	color mix stops.next fraction
 	let shadeColor Srgb fromOklab color
 	picture addColor shadeColor.r shadeColor.g shadeColor.b
 ]

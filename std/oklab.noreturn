@@ -12,9 +12,10 @@
 #     color - other                     and the difference
 #     color * factor                    color becomes each component times a Float
 #     color / divisor                   and divided by one
+#     color mix other fraction          color moves fraction of the way to other
 #     orange fromOklab color            the nearest sRGB color, clipped to what sRGB holds
 #
-# Halfway between two colors: let middle first; middle + second / 2.0
+# Halfway between two colors: let middle first; middle mix second 0.5
 
 import "math"
 import "srgb" Srgb
@@ -49,6 +50,13 @@ Oklab define / [ color divisor Float |
 	color.lightness / divisor
 	color.greenRed / divisor
 	color.blueYellow / divisor
+]
+
+# `color mix other fraction`: color moves fraction of the way to other, in a
+# straight line: 0.0 leaves it as it is, 1.0 makes it other.
+Oklab define mix [ color other Oklab fraction Float |
+	other - color * fraction            # the part of the way from color to other
+	color + other
 ]
 
 # `sum weightedSum x y z xWeight yWeight zWeight`: a row of a 3 by 3 matrix

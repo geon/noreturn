@@ -6,12 +6,12 @@ Usage:
 
 A benchmark is examples/<name>.noreturn, with a C baseline of the same
 structure in benchmarks/<name>.c. Both print one line, which must match.
+The builds go to build/benchmarks/.
 Each program runs N times (default 5); the table shows the fastest run.
 """
 import os
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,16 +58,17 @@ def main(argv):
     header = f"{'benchmark':<10} {'C ms':>8} {'noreturn ms':>12} {'ratio':>7}"
     print(header)
     ok = True
-    with tempfile.TemporaryDirectory() as out_dir:
-        for name in names:
-            c_time, c_out = fastest(build_c(out_dir, name), runs)
-            nr_time, nr_out = fastest(build_nr(out_dir, name), runs)
-            row = f"{name:<10} {c_time * 1000:>8.1f} {nr_time * 1000:>12.1f} {nr_time / c_time:>6.1f}x"
-            notes = []
-            if c_out != nr_out:
-                ok = False
-                notes.append(f"MISMATCH: C says {c_out!r}, noreturn says {nr_out!r}")
-            print(row + "".join("  " + n for n in notes))
+    out_dir = os.path.join(ROOT, "build", "benchmarks")
+    os.makedirs(out_dir, exist_ok=True)
+    for name in names:
+        c_time, c_out = fastest(build_c(out_dir, name), runs)
+        nr_time, nr_out = fastest(build_nr(out_dir, name), runs)
+        row = f"{name:<10} {c_time * 1000:>8.1f} {nr_time * 1000:>12.1f} {nr_time / c_time:>6.1f}x"
+        notes = []
+        if c_out != nr_out:
+            ok = False
+            notes.append(f"MISMATCH: C says {c_out!r}, noreturn says {nr_out!r}")
+        print(row + "".join("  " + n for n in notes))
     return 0 if ok else 1
 
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Starts examples/chat, connects three clients, names them and checks the broadcasts."""
+"""Starts build/examples/chat, connects three clients, names them and checks the broadcasts."""
 import socket
 import subprocess
 import sys
 import time
 
-SERVER = sys.argv[1] if len(sys.argv) > 1 else "examples/chat"
+SERVER = sys.argv[1] if len(sys.argv) > 1 else "build/examples/chat"
 
 
 def port_free(port):

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Checks std/http, over raw sockets so the tests control exactly how the bytes
-arrive: first against examples/http_test (a server made for this), then the
-web chat in examples/http."""
+arrive: first against build/examples/http_test (a server made for this), then the
+web chat in build/examples/http."""
 import socket
 import subprocess
 import sys
 import time
 
-TEST_SERVER = sys.argv[1] if len(sys.argv) > 1 else "examples/http_test"
-CHAT_SERVER = sys.argv[2] if len(sys.argv) > 2 else "examples/http"
+TEST_SERVER = sys.argv[1] if len(sys.argv) > 1 else "build/examples/http_test"
+CHAT_SERVER = sys.argv[2] if len(sys.argv) > 2 else "build/examples/http"
 PORT = 8082
 
 

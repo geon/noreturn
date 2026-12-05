@@ -465,4 +465,6 @@ python3 noreturnc.py program.noreturn -I my-libraries --run
 benchmarks/run.py
 ```
 
+Everything built goes to `build/`, at the source's path: `examples/quicksort.noreturn` becomes `build/examples/quicksort.c` and the executable `build/examples/quicksort`. Programs still run from the repository root, since paths like `examples/http.html` are read from the working directory.
+
 `benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), and Headers, a String benchmark shaped like reading HTTP headers, each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times. Against C, on one machine: Permute 1.0x, NBody 1.2x, Bounce and Towers 1.5x, Queens 1.9x, Sieve 2.1x, Headers 3.3x.

@@ -4,6 +4,9 @@
 Usage:
     noreturnc.py program.noreturn [-o program.c] [--run]
 
+Without -o, the C goes to build/, at the source's path from the working
+directory: examples/sieve.noreturn becomes build/examples/sieve.c.
+
 See README.md and docs/spec.md for the language. In short:
 
     receiver message arg arg message arg      only the receiver is changed
@@ -826,7 +829,11 @@ def main(argv):
               file=sys.stderr)
         return 2
     src_path = args[0]
-    out_path = out_path or os.path.splitext(src_path)[0] + ".c"
+    if not out_path:
+        rel = os.path.relpath(src_path)
+        if rel.startswith(os.pardir + os.sep):  # outside the working directory: keep only the name
+            rel = os.path.basename(src_path)
+        out_path = os.path.join("build", os.path.splitext(rel)[0] + ".c")
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "noreturn_runtime.c")) as f:
         runtime = f.read()
@@ -846,6 +853,7 @@ def main(argv):
                 msg = re.sub(rf"\b{mangled}\b", name, msg)
         print(f"{where}: {msg}", file=sys.stderr)
         return 1
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     with open(out_path, "w") as f:
         f.write(c)
     if run:

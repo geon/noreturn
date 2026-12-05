@@ -1,14 +1,2 @@
 __pycache__
-
-# Compiled examples: the generated C, the executables (no extension) and
-# their debug symbols. Sources (.noreturn), expected output, scripts and
-# assets all have extensions, so they stay tracked.
-examples/*
-!examples/*.*
-!examples/*/
-examples/*.c
-
-# Benchmark executables; the hand-written baselines (benchmarks/*.c) stay.
-benchmarks/*
-!benchmarks/*.*
-!benchmarks/*/
+build/

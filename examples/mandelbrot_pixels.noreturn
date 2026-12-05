@@ -1,13 +1,21 @@
 # mandelbrot_pixels.noreturn: examples/mandelbrot.noreturn with an actor
 # for each pixel instead of each row: 480,000 actors. The same image, written
-# to examples/mandelbrot_pixels.bmp. It is slower than the rows: a pixel is a
-# few µs of work, and the main program alone makes every actor and takes
+# to the path given on the command line. It is slower than the rows: a pixel
+# is a few µs of work, and the main program alone makes every actor and takes
 # every result, about 1 µs each, so past 8 workers it is what they wait for.
 
-import "stdio" stdout
+import "stdio" stdout stderr
 import "complex" Complex
 import "image" Image
 import "bmp"
+import "process" process
+
+let given Bool > process.arguments.length 0
+unless given [
+    send stderr "usage: mandelbrot_pixels output.bmp"
+    process exit 2
+]
+let path process.arguments.0
 
 let width 800
 let height 600
@@ -134,7 +142,7 @@ for k all [
 ]
 
 let written false
-written writeBMP "examples/mandelbrot_pixels.bmp" picture
+written writeBMP path picture
 let report String
 report append "written: " append written append ", " append width append " by " append height
 report append ", " append inside append " pixels inside the set"

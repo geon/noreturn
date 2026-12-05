@@ -1,14 +1,20 @@
 # mandelbrot.noreturn: the Mandelbrot set, 800 by 600, written as a BMP to
-# examples/mandelbrot.bmp, a path from the working directory: run it from
-# the repository's top, as run_tests.sh does. Each row is worked out by an
-# actor of its own, so the rows are done side by side; the main program puts
-# them into a palettized image as they come.
+# the path given on the command line. Each row is worked out by an actor of
+# its own, so the rows are done side by side; the main program puts them
+# into a palettized image as they come.
 
-import "stdio" stdout
+import "stdio" stdout stderr
 import "complex" Complex
 import "image" Image Pixels
 import "bmp"
+import "process" process
 
+let given Bool > process.arguments.length 0
+unless given [
+    send stderr "usage: mandelbrot output.bmp"
+    process exit 2
+]
+let path process.arguments.0
 let width 800
 let height 600
 # The view: deep in Seahorse Valley, around the center of Wikimedia Commons'
@@ -129,7 +135,7 @@ for y rows [
 ]
 
 let written false
-written writeBMP "examples/mandelbrot.bmp" picture
+written writeBMP path picture
 let report String
 report append "written: " append written append ", " append width append " by " append height
 report append ", " append inside append " pixels inside the set"

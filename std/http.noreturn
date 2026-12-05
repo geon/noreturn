@@ -85,7 +85,7 @@ Request define readFrom [ request connection Connection |
     # The body: exactly Content-Length bytes.
     let size 0
     let found Header
-    found find request.headers [ answer h | answer == h.name "content-length" ]
+    found find request.headers [ answer header | answer == header.name "content-length" ]
     size parse found.value
     let hasBody Bool > size 0
     if hasBody [
@@ -107,7 +107,7 @@ String define headerFrom [ value request Request name String |
     let found Header
     found.name append key
     found.value := value
-    found find request.headers [ answer h | answer == h.name key ]
+    found find request.headers [ answer header | answer == header.name key ]
     value := found.value
 ]
 
@@ -153,7 +153,7 @@ Response define sendTo [ response connection Connection |
     if unset [ status := 200 ]
     let reason Reason
     reason.text append "Unknown"
-    reason find reasons [ answer r | answer == r.code status ]
+    reason find reasons [ answer entry | answer == entry.code status ]
     let type response.type
     let untyped Bool == type.length 0
     if untyped [ type append "text/plain; charset=utf-8" ]

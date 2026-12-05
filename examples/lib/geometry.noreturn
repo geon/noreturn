@@ -5,13 +5,13 @@ let Point Record
     field y Int
 let Points Array of Point
 
-Point define translate [ p dx Int dy Int |
-    p.x + dx
-    p.y + dy
+Point define translate [ point dx Int dy Int |
+    point.x + dx
+    point.y + dy
 ]
 
 # Formats and methods belong to the class, so they apply wherever Points go.
-Point format [ text p | text append "(" append p.x append ", " append p.y append ")" ]
+Point format [ text point | text append "(" append point.x append ", " append point.y append ")" ]
 
 let origin Point
 let unit Point

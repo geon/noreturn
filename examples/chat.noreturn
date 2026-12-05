@@ -35,7 +35,7 @@ let room Room run Connections [ members |
 ]
 
 # The lobby listens: for each new connection it starts a session.
-let lobby Listener run 0 [ s |
+let lobby Listener run 0 [ state |
     loop [
         receive message
         match message

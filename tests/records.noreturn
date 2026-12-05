@@ -11,26 +11,26 @@ let Pair Record
     field left Bag
     field right Bag
     field span Range
-Bag define add [ b n Int | b.items push n; b.size + 1 ]
-Bag define absorb [ b other Bag | for x other.items [ b add x ] ]
-Bag define grab [ b other Bag | other add 100; b.size + other.size ]
-Pair define fill [ p | p.left add 1; p.right := p.left; p.right add 2 ]
-let p Pair
-p fill
-let q p
-q.left.items.0 := 42
-p.left absorb p.right
-p.left absorb p.left
-let g Bag
-g add 5
-g grab g
-p.span from 3 until 9 by 3
+Bag define add [ bag item Int | bag.items push item; bag.size + 1 ]
+Bag define absorb [ bag other Bag | for item other.items [ bag add item ] ]
+Bag define grab [ bag other Bag | other add 100; bag.size + other.size ]
+Pair define fill [ pair | pair.left add 1; pair.right := pair.left; pair.right add 2 ]
+let pair Pair
+pair fill
+let copy pair
+copy.left.items.0 := 42
+pair.left absorb pair.right
+pair.left absorb pair.left
+let bag Bag
+bag add 5
+bag grab bag
+pair.span from 3 until 9 by 3
 let total 0
-for k p.span [ total + k ]
+for number pair.span [ total + number ]
 let line String
-line append p.left.size append " " append p.left.items.length append " " append p.left.items.0
-line append " " append q.left.items.0 append " " append p.right.size append " " append g.size
-line append " " append g.items.length append " " append total
+line append pair.left.size append " " append pair.left.items.length append " " append pair.left.items.0
+line append " " append copy.left.items.0 append " " append pair.right.size append " " append bag.size
+line append " " append bag.items.length append " " append total
 send stdout line
 
 # A field can start at a number or a Bool other than its class's prototype;
@@ -40,9 +40,9 @@ let Gauge Record
     field on Bool true
     field count Int -3
 let Dial Gauge field turns Int
-let d Dial
-d.count + 1
-let r Range until 3
+let dial Dial
+dial.count + 1
+let range Range until 3
 let line String
-line append d append " " append r
+line append dial append " " append range
 send stdout line

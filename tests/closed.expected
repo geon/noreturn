@@ -1,4 +1,4 @@
 [3, three, nil, 4, other, nil]
 3 three 4 true false
 7 2.5 7
-noreturn runtime error: call s: it holds Object of Int Nil String, cannot hold Address
+noreturn runtime error: call answer: it holds Object of Int Nil String, cannot hold Address

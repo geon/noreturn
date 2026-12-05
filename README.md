@@ -1,6 +1,6 @@
 # noreturn
 
-An object-oriented language where nothing returns. A message mutates its receiver; arguments are immutable copies.
+An object-oriented language where nothing returns. A message mutates its receiver; arguments are copies, which a method may change without affecting the caller.
 
 ## Statements
 
@@ -26,7 +26,7 @@ Arithmetic and logic are messages named after their C operators: `+`, `-`, `*`, 
 
 ## Paths
 
-`items.index` is element `index` of `items`. `items.length` is its length. `p.x` is field `x` of the record `p`. Paths go as deep as the values do: `ps.i.x`.
+`items.index` is element `index` of `items`. `items.length` is its length. `point.x` is field `x` of the record `point`. Paths go as deep as the values do: `points.index.x`.
 
 A path can be a receiver. The message changes what is inside the local, and nothing else:
 
@@ -101,15 +101,15 @@ match message
     else [ ]                 # an Object can be anything: its match needs an else
 ```
 
-An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `isPoint is v Point` tests a value's exact class.
+An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `isPoint is value Point` tests a value's exact class.
 
 A message to an Object, a path through one (`message.x`) or an Object where a class is wanted is a compile error, so every message is checked before the program runs. To change a value in a box, take it out, change it, and put it back:
 
 ```
 match things.0
-    Point [ p |
-        p.x + 1
-        things put 0 p
+    Point [ point |
+        point.x + 1
+        things put 0 point
     ]
     else [ ]
 ```
@@ -123,10 +123,10 @@ Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, 
 `Int` is a 64-bit integer. `Float` is a 64-bit IEEE 754 number, written with a point or an exponent: `1.5`, `-0.25`, `6.02e23`. `+`, `-`, `*` and `/` work on both, and `<`, `>`, `<=`, `>=` compare both, but never one with the other. Since a value never changes its class, converting is a message to a value of the other class:
 
 ```
-let f 0.0
-f fromInt n         # the Float closest to n
+let real 0.0
+real fromInt count     # the Float closest to count
 let whole 0
-whole fromFloat f   # f without its fraction; an error if it doesn't fit
+whole fromFloat real   # real without its fraction; an error if it doesn't fit
 ```
 
 An Int wraps when it overflows: the largest plus 1 is the smallest. `%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`, prelude methods written in C text, like `fromInt` and `fromFloat`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
@@ -138,11 +138,11 @@ An array understands `push`, `pop` (drop the last element), `put`, `swap` and `f
 To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:
 
 ```
-squares map [ n | n + 1 ]                      # change every element in place
-labels collect squares [ t n | t append n ]      # one new element per source element
-total fold squares [ sum n | sum + n ]         # the receiver takes in every element
-firstBig find squares [ answer n | answer > n 40 ]   # the first element answering true
-squares each [ n | send stdout n ]         # on a copy: for sending, not changing
+squares map [ square | square + 1 ]                          # change every element in place
+labels collect squares [ label square | label append square ]  # one new element per source element
+total fold squares [ sum square | sum + square ]               # the receiver takes in every element
+firstBig find squares [ answer square | answer > square 40 ]   # the first element answering true
+squares each [ square | send stdout square ]                   # on a copy: for sending, not changing
 ```
 
 `find`'s block is a condition, like `filter`'s. The search stops at the first match; if there is none, the receiver keeps its value, so it can start as "not found", like `-1`.
@@ -151,8 +151,8 @@ squares each [ n | send stdout n ]         # on a copy: for sending, not changin
 
 ```
 let names Strings
-    collect people [ t p | t append p.name ]
-    filter [ keep t | keep != t.length 0 ]
+    collect people [ name person | name append person.name ]
+    filter [ keep name | keep != name.length 0 ]
 ```
 
 A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`, `by` at a time. Range is a record made in the prelude, with fields `from`, `until` and `step` (which starts at 1) and methods `from`, `until` and `by` that set them. A negative step counts down:
@@ -161,7 +161,7 @@ A source is an array or a `Range`: the Ints from `from` up to, but not including
 let ten Range until 10                    # 0 to 9
 let odds Range from 1 until 10 by 2       # 1, 3, 5, 7, 9
 let disks Range from 13 until -1 by -1    # 13 down to 0
-let squares Ints collect ten [ s i | s := i * i ]
+let squares Ints collect ten [ square number | square := number * number ]
 ```
 
 All six are prelude methods, written with `do` (see Blocks and methods), and they call the block directly, with no closure. See `examples/pipelines.noreturn`.
@@ -259,25 +259,25 @@ Blocks capture outer variables by value, when they are made. A method sees the t
 A method takes a block with a `Block` parameter, and runs it on a value with `do`. Whatever follows the block in the statement is passed to it:
 
 ```
-Int define times [ n f Block |
-    let k 0
+Int define times [ count action Block |
+    let index 0
     loop [
-        let more Bool < k n
+        let more Bool < index count
         unless more [ stop ]
-        k do f n                # f on k, with n
-        k + 1
+        index do action count   # action on index, with count
+        index + 1
     ]
 ]
 
-let count 3
-count times [ k n Int |
+let rounds 3
+rounds times [ round total Int |
     let line String
-    line append k append " of " append n
+    line append round append " of " append total
     send stdout line
 ]
 ```
 
-A block's parameter classes come from how it is run: `k do f n` runs it on an Int with an Int, so its parameters are Ints. A method is compiled once for each block it is given, and `do` is a direct call to the block's function, with copies of the values the block uses passed along. A block can be passed on to other methods and used by blocks inside them, but it can't be stored: not in a variable, a field or an array, and not sent. It runs while the method it was given to runs, and no longer.
+A block's parameter classes come from how it is run: `index do action count` runs it on an Int with an Int, so its parameters are Ints. A method is compiled once for each block it is given, and `do` is a direct call to the block's function, with copies of the values the block uses passed along. A block can be passed on to other methods and used by blocks inside them, but it can't be stored: not in a variable, a field or an array, and not sent. It runs while the method it was given to runs, and no longer.
 
 ## Control flow
 
@@ -289,7 +289,7 @@ ifElse ok [ ... ] [ ... ]
 unless done [ ... ]
 loop [ ... ]                  # until a stop
 stop                          # ends the innermost loop or for
-for n numbers [ ... ]         # n is set to each element in turn
+for number numbers [ ... ]    # number is set to each element in turn
 ```
 
 A condition is any Bool: a variable, a field, `true`. A comparison is a message to a Bool, which becomes its result: `small < count 10` sets `small`. The same goes for `>`, `<=`, `>=`, `==`, `!=`, and `is`, which tests a class: `isPoint is v Point`. `==` and `!=` compare what two values of the same class hold: records, arrays and Strings element by element. A `Bool` used as a value is `false`, so a condition is usually one line before its statement:
@@ -355,7 +355,7 @@ An address that takes more can be held where one that takes less is wanted, and 
 `receive` in the block reads the actor's own mailbox, so requests and replies to its own requests arrive in one queue. To ask and wait for the answer alone, use `call`: it sends from an address made for the call, waits for the first message to it, and frees it, so requests that arrive meanwhile wait their turn in the actor's mailbox:
 
 ```
-let shop Address run 0 [ s |
+let shop Address run 0 [ state |
     loop [
         receive order sender
         let price 0
@@ -466,5 +466,7 @@ benchmarks/run.py
 ```
 
 Everything built goes to `build/`, at the source's path: `examples/quicksort.noreturn` becomes `build/examples/quicksort.c` and the executable `build/examples/quicksort`. Programs still run from the repository root, since paths like `examples/http.html` are read from the working directory.
+
+The examples, tests and libraries follow the style in `docs/style.md`.
 
 `benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), and Headers, a String benchmark shaped like reading HTTP headers, each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times. Against C, on one machine: Permute 1.0x, NBody 1.2x, Bounce and Towers 1.5x, Queens 1.9x, Sieve 2.1x, Headers 3.3x.

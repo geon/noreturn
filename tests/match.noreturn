@@ -11,19 +11,19 @@ let Shape Object of Int Point String Nil
 let Shapes Array of Shape
 let Things Array of Object
 
-String define describe [ text s Shape |
-    match s
-        Int [ n | text append "the Int " append n ]
-        Point [ p | text append "a Point at " append p.x append "," append p.y ]
+String define describe [ text shape Shape |
+    match shape
+        Int [ number | text append "the Int " append number ]
+        Point [ point | text append "a Point at " append point.x append "," append point.y ]
         String [ word | text append "the String " append word ]
         Nil [ text append "nothing" ]
 ]
 
-let p Point
-p.x := 3
-p.y := 4
+let point Point
+point.x := 3
+point.y := 4
 let shapes Shapes
-shapes push 7 push p push "seven" push nil
+shapes push 7 push point push "seven" push nil
 for shape shapes [
     let text String
     text describe shape
@@ -43,12 +43,12 @@ send stdout line
 
 # An Object: else is required.
 let things Things
-things push 1.5 push p push "x" push true
+things push 1.5 push point push "x" push true
 for thing things [
     let said String
     match thing
-        Float [ f | said append "Float " append f ]
-        Bool [ b | said append "Bool " append b ]
+        Float [ number | said append "Float " append number ]
+        Bool [ flag | said append "Bool " append flag ]
         else [ said append "something else: " append thing ]
     send stdout said
 ]
@@ -66,6 +66,6 @@ match mine
     else [ ]
 
 # A message received into a Shape is checked as it comes in.
-let echo Address run 0 [ e | receive m sender; send sender 1.5 ]
+let echo Address run 0 [ state | receive message sender; send sender 1.5 ]
 let shape Shape
 call echo 0 shape

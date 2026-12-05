@@ -27,34 +27,34 @@ let centerIm 0.13182590420531197
 let viewWidth 0.000000002          # 2e-9: about a billion times closer than the whole set
 let limit 4000                      # iterations before a point counts as inside
 let step viewWidth                  # the distance between two pixels
-let w 0.0
-w fromInt width
-step / w
+let floatWidth 0.0
+floatWidth fromInt width
+step / floatWidth
 let halfWidth width
 halfWidth / 2
 
-# Iterations of z := z² + c until |z| > 2, at most limit.
-Int define escape [ n c Complex |
+# Iterations of z := z² + point until |z| > 2, at most limit.
+Int define escape [ iterations point Complex |
     let z Complex
-    n := 0
+    iterations := 0
     loop [
-        let more Bool < n limit
+        let more Bool < iterations limit
         unless more [ stop ]
-        let size 0.0
-        size norm z
-        let out Bool > size 4.0
-        if out [ stop ]
+        let normSquared 0.0
+        normSquared norm z
+        let escaped Bool > normSquared 4.0
+        if escaped [ stop ]
         z square
-        z add c
-        n + 1
+        z add point
+        iterations + 1
     ]
 ]
 
-# The palette index for n iterations: 0, black, inside the set, else 1 to
-# 255, going round the palette every 255 iterations.
-Int define shade [ index n Int |
-    let inside Bool == n limit
-    ifElse inside [ index := 0 ] [ index := n; index % 255 + 1 ]
+# The palette index for a point's iterations: 0, black, inside the set, else
+# 1 to 255, going round the palette every 255 iterations.
+Int define shade [ index iterations Int |
+    let inside Bool == iterations limit
+    ifElse inside [ index := 0 ] [ index := iterations; index % 255 + 1 ]
 ]
 
 # What a pixel's actor is given, and what it sends back.
@@ -66,8 +66,8 @@ let Shaded Record
     field y Int
     field index Int
 
-let half height
-half / 2
+let halfHeight height
+halfHeight / 2
 let rows Range until height
 let columns Range until width
 for y rows [
@@ -75,27 +75,27 @@ for y rows [
         let spot Spot
         spot.x := x
         spot.y := y
-        let worker Address run spot [ p |
+        let worker Address run spot [ pixel |
             receive go sender
             # Row 0 is the top: the imaginary part goes down the image.
-            let k half
-            k - p.y
+            let rowOffset halfHeight
+            rowOffset - pixel.y
             let im 0.0
-            im fromInt k
+            im fromInt rowOffset
             im * step + centerIm
-            let column p.x
+            let column pixel.x
             column - halfWidth
             let re 0.0
             re fromInt column
             re * step + centerRe
-            let c Complex
-            c set re im
-            let n 0
-            n escape c
+            let point Complex
+            point set re im
+            let iterations 0
+            iterations escape point
             let result Shaded
-            result.x := p.x
-            result.y := p.y
-            result.index shade n
+            result.x := pixel.x
+            result.y := pixel.y
+            result.index shade iterations
             send sender result
         ]
         send worker 0
@@ -105,35 +105,35 @@ for y rows [
 let picture Image
 picture size width height
 # The palette: from black through blue and white to orange, a smooth curve
-# of t in 0 to 1 for each of red, green and blue.
+# of fraction in 0 to 1 for each of red, green and blue.
 picture addColor 0 0 0
 let shades Range from 1 until 256
-for k shades [
-    let t 0.0
-    t fromInt k
-    t / 255.0
-    let s 1.0
-    s - t
-    let r 9.0
-    r * s * t * t * t * 255.0
-    let g 15.0
-    g * s * s * t * t * 255.0
-    let b 8.5
-    b * s * s * s * t * 255.0
-    let ri 0
-    ri fromFloat r
-    let gi 0
-    gi fromFloat g
-    let bi 0
-    bi fromFloat b
-    picture addColor ri gi bi
+for level shades [
+    let fraction 0.0
+    fraction fromInt level
+    fraction / 255.0
+    let rest 1.0
+    rest - fraction
+    let red 9.0
+    red * rest * fraction * fraction * fraction * 255.0
+    let green 15.0
+    green * rest * rest * fraction * fraction * 255.0
+    let blue 8.5
+    blue * rest * rest * rest * fraction * 255.0
+    let redByte 0
+    redByte fromFloat red
+    let greenByte 0
+    greenByte fromFloat green
+    let blueByte 0
+    blueByte fromFloat blue
+    picture addColor redByte greenByte blueByte
 ]
 
 let inside 0
-let count width
-count * height
-let all Range until count
-for k all [
+let pixelCount width
+pixelCount * height
+let allPixels Range until pixelCount
+for pixel allPixels [
     let result Shaded
     receive result
     picture plot result.x result.y result.index

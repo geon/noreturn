@@ -15,33 +15,33 @@ let Board Record
     field queenRows Ints
     field solved Bool
 
-# Place a queen in column c and every column after it, or leave the board as it was.
-Board define placeQueen [ b c Int |
+# Place a queen in the given column and every column after it, or leave the board as it was.
+Board define placeQueen [ board column Int |
     let rows Range until 8
-    for r rows [
-        let maxIndex c + r
-        let minIndex c - r + 7
-        if b.freeRows.r [
-            if b.freeMaxs.maxIndex [
-                if b.freeMins.minIndex [
-                    b.queenRows.r := c
-                    b.freeRows.r := false
-                    b.freeMaxs.maxIndex := false
-                    b.freeMins.minIndex := false
-                    let lastColumn Bool == c 7
-                    ifElse lastColumn [ b.solved := true ] [
-                        let next c + 1
-                        b placeQueen next
+    for row rows [
+        let maxIndex column + row
+        let minIndex column - row + 7
+        if board.freeRows.row [
+            if board.freeMaxs.maxIndex [
+                if board.freeMins.minIndex [
+                    board.queenRows.row := column
+                    board.freeRows.row := false
+                    board.freeMaxs.maxIndex := false
+                    board.freeMins.minIndex := false
+                    let lastColumn Bool == column 7
+                    ifElse lastColumn [ board.solved := true ] [
+                        let nextColumn column + 1
+                        board placeQueen nextColumn
                     ]
-                    unless b.solved [
-                        b.freeRows.r := true
-                        b.freeMaxs.maxIndex := true
-                        b.freeMins.minIndex := true
+                    unless board.solved [
+                        board.freeRows.row := true
+                        board.freeMaxs.maxIndex := true
+                        board.freeMins.minIndex := true
                     ]
                 ]
             ]
         ]
-        if b.solved [ stop ]
+        if board.solved [ stop ]
     ]
 ]
 
@@ -53,17 +53,17 @@ let diagonals Range until 16
 let allCorrect true
 for run runs [
     for try tries [
-        let b Board
-        for k rows [
-            b.freeRows push true
-            b.queenRows push -1
+        let board Board
+        for index rows [
+            board.freeRows push true
+            board.queenRows push -1
         ]
-        for k diagonals [
-            b.freeMaxs push true
-            b.freeMins push true
+        for index diagonals [
+            board.freeMaxs push true
+            board.freeMins push true
         ]
-        b placeQueen 0
-        unless b.solved [ allCorrect := false ]
+        board placeQueen 0
+        unless board.solved [ allCorrect := false ]
     ]
 ]
 

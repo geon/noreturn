@@ -8,28 +8,28 @@ import "stdio" stdout
 
 let relay Address run stdout [ target |
     loop [
-        receive msg sender
-        let registering Bool == msg 0
+        receive message sender
+        let registering Bool == message 0
         ifElse registering
             [ target := sender ]
-            [ send target msg ]
+            [ send target message ]
     ]
 ]
 
-# a waits for main, replies, then waits for a go-ahead that only main can
+# waiter waits for main, replies, then waits for a go-ahead that only main can
 # trigger, after main has resumed.
-let a Address run 0 [ s |
+let waiter Address run 0 [ state |
     receive start from
     send relay 0
     send from 1
     receive go
     let line String
-    line append "a got go: " append go
+    line append "waiter got go: " append go
     send stdout line
     send from 2                     # done: main goes on to part 2
 ]
 
-send a 0
+send waiter 0
 receive one
 let line String
 line append "main resumed with " append one
@@ -39,7 +39,7 @@ receive done
 
 # 2. Fairness: an actor that keeps messaging itself doesn't starve another,
 #    even on one thread (NR_THREADS=1): it spins until the other stops it.
-let spinner Address run 0 [ n |
+let spinner Address run 0 [ state |
     loop [
         receive message sender
         match message
@@ -51,8 +51,8 @@ let spinner Address run 0 [ n |
             else [ ]
     ]
 ]
-let late Address run 0 [ s |
-    receive msg
+let late Address run 0 [ state |
+    receive message
     send stdout "late got its message"
     send spinner "the spinner stops"
 ]

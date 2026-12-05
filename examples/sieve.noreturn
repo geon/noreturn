@@ -8,7 +8,8 @@ import "stdio" stdout
 
 let BoolArray Array of Bool
 
-# Count the primes up to size. flags.n says whether n + 1 may still be prime.
+# Count the primes up to size. flags.index says whether index + 1 may still be
+# prime.
 Int define sieve [ primeCount flags BoolArray size Int |
     let end size + 1
     let candidates Range from 2 until end
@@ -28,11 +29,11 @@ Int define sieve [ primeCount flags BoolArray size Int |
 
 let iterations 3000
 let runs Range until iterations
-let all Range until 5000
+let positions Range until 5000
 let allCorrect true
 for run runs [
     let flags BoolArray
-    for i all [ flags push true ]
+    for position positions [ flags push true ]
     let count 0
     count sieve flags 5000
     let wrong Bool != count 669

@@ -15,75 +15,75 @@ let Line Record
     field end Point
     field label String
 
-Point define translate [ p dx Int dy Int |
-    p.x + dx
-    p.y + dy
+Point define translate [ point dx Int dy Int |
+    point.x + dx
+    point.y + dy
 ]
 
 # ---- a record is a value ----
 
-let p Point                         # a copy of the prototype: x 0, y 0
-p.x := 3
-p.y + 4
-let q p                             # a copy
-q translate 10 10
+let point Point                     # a copy of the prototype: x 0, y 0
+point.x := 3
+point.y + 4
+let moved point                     # a copy
+moved translate 10 10
 
 let line String
-line append "p " append p append ", q " append q
+line append "point " append point append ", moved " append moved
 send stdout line
 
-let r Point3
-r.z := 7
-r translate 1 1                     # Point3 understands what Point does
+let point3 Point3
+point3.z := 7
+point3 translate 1 1                # Point3 understands what Point does
 let line String
-line append "r " append r
+line append "point3 " append point3
 send stdout line
 
 # ---- paths change what is inside, in place ----
 
-let ps Points
-ps push p push q
-let saved ps                        # shares ps until one of them changes
-ps.0.x + 100
-ps.1 translate -10 -10
-let i 1
-ps.i.y * 2
+let points Points
+points push point push moved
+let saved points                    # shares points until one of them changes
+points.0.x + 100
+points.1 translate -10 -10
+let index 1
+points.index.y * 2
 
 let line String
-line append "ps    " append ps
+line append "points " append points
 send stdout line
 let line String
-line append "saved " append saved
+line append "saved  " append saved
 send stdout line
 
-let l Line
-l.label append "diagonal"
-l.end.x := 5
-l.end.y := 5
+let diagonal Line
+diagonal.label append "diagonal"
+diagonal.end.x := 5
+diagonal.end.y := 5
 let line String
-line append "l " append l append ", end.x " append l.end.x
+line append "diagonal " append diagonal append ", end.x " append diagonal.end.x
 send stdout line
 
 # ---- equality compares the fields ----
 
-let a Point
-a.x := 13
-a.y := 14
+let other Point
+other.x := 13
+other.y := 14
 let same false
-let equal Bool == a q
+let equal Bool == other moved
 if equal [ same := true ]
 let line String
-line append "a == q: " append same
+line append "other == moved: " append same
 send stdout line
 
-let equal Bool == ps.1 p
-if equal [ send stdout "ps.1 == p" ]
+let equal Bool == points.1 point
+if equal [ send stdout "points.1 == point" ]
 
 # ---- records in boxes ----
 
 let Things Array of Object
 let things Things
-things push p push 5
+things push point push 5
 match things.0                    # a box is opened with match
     Point [ boxed |
         boxed.x + 1
@@ -100,13 +100,13 @@ let Tally Record
     field count Int
     field sum Int
 let Adder Address of Int
-let tally Adder run Tally [ t |
+let tally Adder run Tally [ counts |
     loop [
         receive amount            # an Int
-        t.count + 1
-        t.sum + amount
+        counts.count + 1
+        counts.sum + amount
         let line String
-        line append "tally " append t
+        line append "tally " append counts
         send stdout line
     ]
 ]

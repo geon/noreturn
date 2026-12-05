@@ -30,7 +30,7 @@ numbers quicksort 0 last
 
 let limit 10
 let small numbers
-small filter [ answer n | answer < n limit ]   # the block captures a copy of limit
+small filter [ answer number | answer < number limit ]   # the block captures a copy of limit
 
 let line String
 line
@@ -55,8 +55,8 @@ send stdout line
 
 let seed 12345
 let random IntArray
-let count Range until 2000
-for k count [
+let draws Range until 2000
+for draw draws [
     seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
     let value seed % 1000
     random push value

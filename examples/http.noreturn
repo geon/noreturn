@@ -24,20 +24,20 @@ let Room Record
 # to get its messages once it has more than N.
 let RoomRequest Object of Int String
 let RoomAddress Address of RoomRequest
-let room RoomAddress run Room [ r |
+let room RoomAddress run Room [ state |
     loop [
         receive message sender
         match message
             String [ text |
-                r.messages push text
-                for reader r.waiting [ send reader r.messages ]
-                r.waiting := Addresses
+                state.messages push text
+                for reader state.waiting [ send reader state.messages ]
+                state.waiting := Addresses
             ]
             Int [ after |
-                let behind Bool != after r.messages.length
+                let behind Bool != after state.messages.length
                 ifElse behind
-                    [ send sender r.messages ]
-                    [ r.waiting push sender ]
+                    [ send sender state.messages ]
+                    [ state.waiting push sender ]
             ]
     ]
 ]
@@ -88,7 +88,7 @@ Response define route [ response request Request |
         if ahead [ after := 0 ]
         response.body append messages.length
         let newer Range from after until messages.length
-        for i newer [ response.body append "\n" append messages.i ]
+        for index newer [ response.body append "\n" append messages.index ]
     ] [
         response.status := 404
         response.body append "nothing at " append request.path append "\n"
@@ -96,7 +96,7 @@ Response define route [ response request Request |
 ]
 
 # Every connection gets a session of its own.
-let server Listener run 0 [ s |
+let server Listener run 0 [ state |
     loop [
         receive message
         match message

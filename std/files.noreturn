@@ -71,24 +71,24 @@ let WriteFile Record field path String field text String
 let FileRequest Object of ReadFile WriteFile
 let Files Address of FileRequest
 
-let files Files run 0 [ f |
+let files Files run 0 [ state |
     loop [
         receive message sender
         let requester sender
         match message
-            ReadFile [ r |
-                let reader Address run r [ q |
-                    let path q.path
+            ReadFile [ read |
+                let reader Address run read [ request |
+                    let path request.path
                     let contents String
                     let ok false
                     ` $ok = nr_read_file($path, &$contents); `
                     ifElse ok [ send requester contents ] [ send requester nil ]
                 ]
             ]
-            WriteFile [ w |
-                let writer Address run w [ q |
-                    let path q.path
-                    let text q.text
+            WriteFile [ write |
+                let writer Address run write [ request |
+                    let path request.path
+                    let text request.text
                     let ok false
                     ` $ok = nr_write_file($path, $text); `
                     send requester ok

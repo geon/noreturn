@@ -7,41 +7,41 @@ Array param Item
 
 # Writing a value into a String, without asking its class's format. A format
 # that replaces the built-in one uses these to write the value itself.
-String define appendDecimal [ text n Int | `nr_str_append_int(&$text, $n);` ]
-String define appendFloat [ text x Float | `nr_str_append_float(&$text, $x);` ]   # 2.0, 0.1, 6.02e+23
-String define appendString [ text s String | `nr_str_append_str(&$text, $s);` ]
-String define appendAddress [ text a Address | `nr_str_append_address(&$text, $a);` ]
+String define appendDecimal [ text number Int | `nr_str_append_int(&$text, $number);` ]
+String define appendFloat [ text number Float | `nr_str_append_float(&$text, $number);` ]   # 2.0, 0.1, 6.02e+23
+String define appendString [ text string String | `nr_str_append_str(&$text, $string);` ]
+String define appendAddress [ text address Address | `nr_str_append_address(&$text, $address);` ]
 
-Float define sqrt [ x | `$x = sqrt($x);` ]
-Float define floor [ x | `$x = floor($x);` ]
-Float define ceil [ x | `$x = ceil($x);` ]
-Float define round [ x | `$x = round($x);` ]         # halves away from 0
-Float define truncate [ x | `$x = trunc($x);` ]      # toward 0
+Float define sqrt [ number | `$number = sqrt($number);` ]
+Float define floor [ number | `$number = floor($number);` ]
+Float define ceil [ number | `$number = ceil($number);` ]
+Float define round [ number | `$number = round($number);` ]         # halves away from 0
+Float define truncate [ number | `$number = trunc($number);` ]      # toward 0
 
-# `x fromInt n`: x becomes the Float closest to n.
-Float define fromInt [ x n Int | `$x = (double)$n;` ]
-# `n fromFloat x`: n becomes x without its fraction.
-Int define fromFloat [ n x Float | `$n = (int64_t)$x;` ]
+# `number fromInt integer`: number becomes the Float closest to integer.
+Float define fromInt [ number integer Int | `$number = (double)$integer;` ]
+# `integer fromFloat number`: integer becomes number without its fraction.
+Int define fromFloat [ integer number Float | `$integer = (int64_t)$number;` ]
 
 # ---- Formats: how append writes the built-in classes. A program replaces any
 # of these with its own `format`, as with any class. appendFields is built in:
 # it writes a record's fields, each by its class's format.
 
-Record format [ text r | text appendFields r ]     # {x: 3, y: 4}
+Record format [ text record | text appendFields record ]     # {x: 3, y: 4}
 
-Nil format [ text n | text appendString "nil" ]
+Nil format [ text value | text appendString "nil" ]
 
-Int format [ text n | text appendDecimal n ]
+Int format [ text value | text appendDecimal value ]
 
-Float format [ text x | text appendFloat x ]       # 2.0, 0.1, 6.02e+23
+Float format [ text value | text appendFloat value ]       # 2.0, 0.1, 6.02e+23
 
-Bool format [ text b |
-    ifElse b [ text appendString "true" ] [ text appendString "false" ]
+Bool format [ text value |
+    ifElse value [ text appendString "true" ] [ text appendString "false" ]
 ]
 
-String format [ text t | text appendString t ]
+String format [ text value | text appendString value ]
 
-Address format [ text a | text appendAddress a ]
+Address format [ text address | text appendAddress address ]
 
 Array format [ text items |
     text appendString "["
@@ -58,7 +58,7 @@ Array format [ text items |
 ]
 
 # ---- Range: the Ints from `from` up to, but not including, `until`, `step`
-# at a time. `let r Range from 2 until 10 by 2` is 2, 4, 6, 8. `for` steps
+# at a time. `let range Range from 2 until 10 by 2` is 2, 4, 6, 8. `for` steps
 # through one as a plain C loop.
 
 let Range Record
@@ -66,34 +66,34 @@ let Range Record
     field until Int
     field step Int 1
 
-Range define from [ r n Int | r.from := n ]
-Range define until [ r n Int | r.until := n ]
-Range define by [ r n Int | r.step := n ]
+Range define from [ range from Int | range.from := from ]
+Range define until [ range until Int | range.until := until ]
+Range define by [ range step Int | range.step := step ]
 
 # ---- Stepping through arrays and Ranges with a block. ----
 
 # `items each [ element | ... ]`: the block on a copy of each element.
-Array define each [ items f Block |
-    for element items [ element do f ]
+Array define each [ items action Block |
+    for element items [ element do action ]
 ]
-Range define each [ r f Block |
-    for i r [ i do f ]
+Range define each [ range action Block |
+    for element range [ element do action ]
 ]
 
 # `items map [ element | ... ]`: the block changes every element in place.
-Array define map [ items f Block |
+Array define map [ items change Block |
     let index 0
     loop [
         let more Bool < index items.length
         unless more [ stop ]
-        items.index do f
+        items.index do change
         index + 1
     ]
 ]
 
 # `items filter [ keep element | ... ]`: keep the elements the block answers
 # true for, in order. The kept ones move to the front, then the rest is dropped.
-Array define filter [ items f Block |
+Array define filter [ items test Block |
     let index 0
     let kept 0
     loop [
@@ -101,7 +101,7 @@ Array define filter [ items f Block |
         unless more [ stop ]
         let element items.index
         let keep Bool
-        keep do f element
+        keep do test element
         if keep [
             items put kept element
             kept + 1
@@ -119,25 +119,25 @@ Array define filter [ items f Block |
 
 # `items collect source [ item element | ... ]`: one new item per element,
 # starting as a copy of the prototype, filled in by the block.
-Array define collect [ items source f Block |
+Array define collect [ items source fill Block |
     for element source [
         let item Item
-        item do f element
+        item do fill element
         items push item
     ]
 ]
 
 # `total fold source [ total element | ... ]`: the receiver takes in each element.
-Object define fold [ total source f Block |
-    for element source [ total do f element ]
+Object define fold [ total source combine Block |
+    for element source [ total do combine element ]
 ]
 
 # `found find source [ answer element | ... ]`: the first element the block
 # answers true for. If none does, the receiver stays as it was.
-Object define find [ found source f Block |
+Object define find [ found source test Block |
     for element source [
         let answer Bool
-        answer do f element
+        answer do test element
         if answer [
             found := element
             stop
@@ -150,25 +150,24 @@ Object define find [ found source f Block |
 # `position indexOfFrom text needle start`: where needle first occurs in text,
 # at or after start. Unchanged if it doesn't.
 Int define indexOfFrom [ position text String needle String start Int |
-    let at start
     loop [
-        let room at
+        let room start
         room + needle.length
         let fits Bool <= room text.length
         unless fits [ stop ]
         let same true
-        let k 0
+        let offset 0
         loop [
-            let more Bool < k needle.length
+            let more Bool < offset needle.length
             unless more [ stop ]
-            let i at
-            i + k
-            same == text.i needle.k
+            let index start
+            index + offset
+            same == text.index needle.offset
             unless same [ stop ]
-            k + 1
+            offset + 1
         ]
-        if same [ position := at; stop ]
-        at + 1
+        if same [ position := start; stop ]
+        start + 1
     ]
 ]
 
@@ -180,12 +179,11 @@ Int define indexOf [ position text String needle String |
 # `part slice text from until`: part becomes the bytes from up to, not including, until.
 String define slice [ part text String from Int until Int |
     part := String
-    let k from
     loop [
-        let more Bool < k until
+        let more Bool < from until
         unless more [ stop ]
-        part push text.k
-        k + 1
+        part push text.from
+        from + 1
     ]
 ]
 
@@ -211,11 +209,11 @@ Array define split [ parts text String separator String |
 
 # `text toLowerCase`: ASCII letters only; other bytes stay.
 String define toLowerCase [ text |
-    text map [ b |
-        let upper Bool >= b 65
-        let letter Bool <= b 90
+    text map [ byte |
+        let upper Bool >= byte 65
+        let letter Bool <= byte 90
         upper && letter
-        if upper [ b + 32 ]
+        if upper [ byte + 32 ]
     ]
 ]
 
@@ -259,20 +257,21 @@ String define trim [ text |
     ]
 ]
 
-# `n parse text`: n becomes the Int text spells, the whole of it: digits, after
-# an optional -. Unchanged if text isn't one, or the number doesn't fit an Int.
-Int define parse [ n text String |
-    let k 0
+# `number parse text`: number becomes the Int text spells, the whole of it:
+# digits, after an optional -. Unchanged if text isn't one, or the number
+# doesn't fit an Int.
+Int define parse [ number text String |
+    let index 0
     let negative Bool > text.length 0
     if negative [ negative == text.0 45 ]
-    if negative [ k := 1 ]
-    let ok Bool < k text.length
+    if negative [ index := 1 ]
+    let ok Bool < index text.length
     # The number read so far, negated: an Int has room for one more below 0 than above.
     let value 0
     loop [
-        let more Bool < k text.length
+        let more Bool < index text.length
         unless more [ stop ]
-        let digit text.k
+        let digit text.index
         digit - 48
         let wrong Bool < digit 0
         let high Bool > digit 9
@@ -286,7 +285,7 @@ Int define parse [ n text String |
         if wrong [ ok := false; stop ]
         value * 10
         value - digit
-        k + 1
+        index + 1
     ]
     let positive negative
     positive !
@@ -295,12 +294,12 @@ Int define parse [ n text String |
     if tooBig [ ok := false ]
     positive && ok
     if positive [ value * -1 ]
-    if ok [ n := value ]
+    if ok [ number := value ]
 ]
 
-# `x parse text`: x becomes the Float text spells, the whole of it: no spaces,
-# no +. Unchanged if text isn't one.
-Float define parse [ x text String |
+# `number parse text`: number becomes the Float text spells, the whole of it:
+# no spaces, no +. Unchanged if text isn't one.
+Float define parse [ number text String |
     `
         char buf[64];
         long n = NrString_len($text);
@@ -309,7 +308,7 @@ Float define parse [ x text String |
             buf[n] = 0;
             char *end;
             double v = strtod(buf, &end);
-            if (*end == 0 && strchr(" \t\r\n+", buf[0]) == NULL) $x = v;
+            if (*end == 0 && strchr(" \t\r\n+", buf[0]) == NULL) $number = v;
         }
     `
 ]

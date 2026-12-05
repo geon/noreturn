@@ -11,10 +11,10 @@ import "./lib/tally" tally
 
 let Board Record field cells Int    # geometry has a Board too; each file sees its own
 
-let a Vec                           # Point, under the name Vec here
-a translate 3 4
+let corner Vec                      # Point, under the name Vec here
+corner translate 3 4
 let path Points
-path push origin push a push unit
+path push origin push corner push unit
 
 let line String
 line append "path " append path      # Point's format came with the class
@@ -25,11 +25,11 @@ let line String
 line append "unit here " append unit append ", origin " append origin
 send stdout line
 
-let b Board
-b.cells := 64
+let board Board
+board.cells := 64
 let line String
-line append "board " append b
+line append "board " append board
 send stdout line
 
-send tally a                   # the actor tally.noreturn made
+send tally corner              # the actor tally.noreturn made
 send tally unit

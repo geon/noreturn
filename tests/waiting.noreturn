@@ -7,10 +7,10 @@ import "stdio" stdout
 
 # Answers each Int it is asked with twice the Int.
 let Doubler Address of Int
-let doubler Doubler run 0 [ d |
+let doubler Doubler run 0 [ state |
     loop [
-        receive n sender
-        let twice n
+        receive number sender
+        let twice number
         twice * 2
         send sender twice
     ]
@@ -22,12 +22,12 @@ let Pair Record
 
 # Both halves of a pair doubled, by asking: a record parameter kept across waits.
 Int define doubleBoth [ total pair Pair |
-    let a 0
-    call doubler pair.left a
-    let b 0
-    call doubler pair.right b
-    total := a
-    total + b
+    let left 0
+    call doubler pair.left left
+    let right 0
+    call doubler pair.right right
+    total := left
+    total + right
 ]
 
 # A method that waits, calling one that waits.
@@ -36,13 +36,12 @@ Int define quadrupleBoth [ total pair Pair |
     call doubler total total
 ]
 
-# Recursion through waits: 2^n, each level asking the doubler.
-Int define power [ result n Int |
-    let zero Bool == n 0
+# Recursion through waits: 2^exponent, each level asking the doubler.
+Int define power [ result exponent Int |
+    let zero Bool == exponent 0
     ifElse zero [ result := 1 ] [
-        let less n
-        less - 1
-        result power less
+        exponent - 1
+        result power exponent
         call doubler result result
     ]
 ]
@@ -71,23 +70,23 @@ let numbers Ints
 numbers push 1
 numbers push 2
 numbers push 3
-numbers map [ n | call doubler n n ]
+numbers map [ number | call doubler number number ]
 let line String
 line append "mapped: " append numbers
 send stdout line
 
 # A Range's each, and a for over an array, with a wait in the body.
 let sum 0
-let r Range until 4
-for k r [
-    let k2 0
-    call doubler k k2
-    sum + k2
+let firstFour Range until 4
+for number firstFour [
+    let doubled 0
+    call doubler number doubled
+    sum + doubled
 ]
-for k numbers [
-    let k2 0
-    call doubler k k2
-    sum + k2
+for number numbers [
+    let doubled 0
+    call doubler number doubled
+    sum + doubled
 ]
 let line String
 line append "sum: " append sum
@@ -100,10 +99,10 @@ let Counter Record
 Int define tally [ count |
     receive more
     match more
-        Int [ m | count + m ]
+        Int [ amount | count + amount ]
         else [ ]
 ]
-let counter Address run 0 [ c |
+let counter Address run 0 [ initial |
     let state Counter
     state.name := "counted"
     state.count tally

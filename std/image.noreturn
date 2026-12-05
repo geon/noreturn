@@ -3,12 +3,12 @@
 #
 #     import "image" Image Color
 #     let picture Image
-#     picture size 320 200        320 by 200 pixels, every one index 0
-#     picture addColor 0 0 0      palette entry 0: black (red, green, blue, 0 to 255)
-#     picture addColor 255 0 0    entry 1: red
-#     picture plot 10 20 1        the pixel at column 10, row 20 becomes entry 1
-#     let i 0
-#     i pixelAt picture 10 20     i becomes that pixel's index: 1
+#     picture size 320 200           320 by 200 pixels, every one index 0
+#     picture addColor 0 0 0         palette entry 0: black (red, green, blue, 0 to 255)
+#     picture addColor 255 0 0       entry 1: red
+#     picture plot 10 20 1           the pixel at column 10, row 20 becomes entry 1
+#     let entry 0
+#     entry pixelAt picture 10 20    entry becomes that pixel's palette entry: 1
 #
 # Row 0 is the top row. Plotting outside the image ends the program.
 
@@ -25,46 +25,47 @@ let Image Record
     field pixels Pixels      # row after row, from the top
     field palette Colors
 
-# `picture size w h`: w by h pixels, all index 0. The palette stays.
-Image define size [ picture w Int h Int |
-    ` if ($w < 0 || $h < 0) nr_fail("size: an image can't be %lld by %lld", (long long)$w, (long long)$h); `
+# `picture size width height`: width by height pixels, all index 0. The
+# palette stays.
+Image define size [ picture width Int height Int |
+    ` if ($width < 0 || $height < 0) nr_fail("size: an image can't be %lld by %lld", (long long)$width, (long long)$height); `
     let pixels Pixels
-    let n w
-    n * h
-    let all Range until n
-    pixels collect all [ p k | p := 0 ]
-    picture.width := w
-    picture.height := h
+    let count width
+    count * height
+    let all Range until count
+    pixels collect all [ pixel index | pixel := 0 ]
+    picture.width := width
+    picture.height := height
     picture.pixels := pixels
 ]
 
-Image define addColor [ picture r Int g Int b Int |
-    let c Color
-    c.r := r
-    c.g := g
-    c.b := b
-    picture.palette push c
+Image define addColor [ picture red Int green Int blue Int |
+    let color Color
+    color.r := red
+    color.g := green
+    color.b := blue
+    picture.palette push color
 ]
 
 # Where pixel x, y is in pixels; ends the program if it is outside.
-Int define pixelIndex [ k picture Image x Int y Int |
-    let w picture.width
-    let h picture.height
-    ` if ($x < 0 || $y < 0 || $x >= $w || $y >= $h)
+Int define pixelIndex [ index picture Image x Int y Int |
+    let width picture.width
+    let height picture.height
+    ` if ($x < 0 || $y < 0 || $x >= $width || $y >= $height)
           nr_fail("the pixel %lld, %lld is outside the %lld by %lld image",
-                  (long long)$x, (long long)$y, (long long)$w, (long long)$h); `
-    k := y
-    k * w + x
+                  (long long)$x, (long long)$y, (long long)$width, (long long)$height); `
+    index := y
+    index * width + x
 ]
 
-Image define plot [ picture x Int y Int index Int |
-    let k 0
-    k pixelIndex picture x y
-    picture.pixels put k index
+Image define plot [ picture x Int y Int entry Int |
+    let index 0
+    index pixelIndex picture x y
+    picture.pixels put index entry
 ]
 
-Int define pixelAt [ i picture Image x Int y Int |
-    let k 0
-    k pixelIndex picture x y
-    i := picture.pixels.k
+Int define pixelAt [ entry picture Image x Int y Int |
+    let index 0
+    index pixelIndex picture x y
+    entry := picture.pixels.index
 ]

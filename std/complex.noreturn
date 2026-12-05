@@ -3,17 +3,17 @@
 #     import "complex" Complex
 #     let z Complex
 #     z set 1.0 2.0          z becomes 1 + 2i
-#     z add w                z becomes z + w
-#     z sub w                z becomes z - w
-#     z mul w                z becomes z * w
-#     z div w                z becomes z / w
+#     z add other            z becomes z + other
+#     z sub other            z becomes z - other
+#     z mul other            z becomes z * other
+#     z div other            z becomes z / other
 #     z square               z becomes z * z
-#     z scale k              z becomes z * k, for a Float k
+#     z scale factor         z becomes z * factor, for a Float factor
 #     z conj                 z becomes its conjugate
 #     z neg                  z becomes -z
-#     r norm z               the Float r becomes |z|², the cheap one to compare
-#     r modulus z            r becomes |z|
-#     r argument z           r becomes z's angle, from -pi to pi
+#     squared norm z         the Float squared becomes |z|², the cheap one to compare
+#     magnitude modulus z    magnitude becomes |z|
+#     angle argument z       angle becomes z's angle, from -pi to pi
 #
 # Written as 1.0+2.0i. Division by 0 gives infinities and NaNs, as Floats do.
 
@@ -22,57 +22,56 @@ let Complex Record
     field im Float
 
 Complex define set [ z re Float im Float | z.re := re; z.im := im ]
-Complex define add [ z w Complex | z.re + w.re; z.im + w.im ]
-Complex define sub [ z w Complex | z.re - w.re; z.im - w.im ]
-Complex define scale [ z k Float | z.re * k; z.im * k ]
+Complex define add [ z other Complex | z.re + other.re; z.im + other.im ]
+Complex define sub [ z other Complex | z.re - other.re; z.im - other.im ]
+Complex define scale [ z factor Float | z.re * factor; z.im * factor ]
 Complex define conj [ z | z.im * -1.0 ]
 Complex define neg [ z | z.re * -1.0; z.im * -1.0 ]
 
 # (a + bi)(c + di) = (ac - bd) + (ad + bc)i. Both parts are worked out
 # before z changes, so z mul z squares.
-Complex define mul [ z w Complex |
+Complex define mul [ z other Complex |
     let re z.re
-    re * w.re
-    let t z.im
-    t * w.im
-    re - t
+    re * other.re
+    let imIm z.im
+    imIm * other.im
+    re - imIm
     let im z.re
-    im * w.im
-    let u z.im
-    u * w.re
-    im + u
+    im * other.im
+    let imRe z.im
+    imRe * other.re
+    im + imRe
     z.re := re
     z.im := im
 ]
 
-Complex define square [ z | let w z; z mul w ]
+Complex define square [ z | let original z; z mul original ]
 
 # (a + bi) / (c + di) = (a + bi)(c - di) / (c² + d²).
-Complex define div [ z w Complex |
-    let d w.re
-    d * w.re
-    let t w.im
-    t * w.im
-    d + t
-    let c w
-    c conj
-    z mul c
-    z.re / d
-    z.im / d
+Complex define div [ z divisor Complex |
+    let denominator divisor.re
+    denominator * divisor.re
+    let imSquared divisor.im
+    imSquared * divisor.im
+    denominator + imSquared
+    divisor conj
+    z mul divisor
+    z.re / denominator
+    z.im / denominator
 ]
 
-Float define norm [ r z Complex |
-    r := z.re
-    r * z.re
-    let t z.im
-    t * z.im
-    r + t
+Float define norm [ squared z Complex |
+    squared := z.re
+    squared * z.re
+    let imSquared z.im
+    imSquared * z.im
+    squared + imSquared
 ]
-Float define modulus [ r z Complex | r norm z; r sqrt ]
-Float define argument [ r z Complex |
+Float define modulus [ magnitude z Complex | magnitude norm z; magnitude sqrt ]
+Float define argument [ angle z Complex |
     let re z.re
     let im z.im
-    ` $r = atan2($im, $re); `
+    ` $angle = atan2($im, $re); `
 ]
 
 # 1.0+2.0i, 1.0-2.0i

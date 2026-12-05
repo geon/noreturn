@@ -1,18 +1,18 @@
 # math.noreturn: abs, neg, min and max for Ints and Floats.
 #
-#     n abs          n becomes its distance from 0
-#     n neg          n becomes -n
-#     n min other    n becomes the smaller of the two
-#     n max other    n becomes the larger of the two
+#     number abs          number becomes its distance from 0
+#     number neg          number becomes -number
+#     number min other    number becomes the smaller of the two
+#     number max other    number becomes the larger of the two
 
-Int define abs [ n | let negative Bool < n 0; if negative [ n * -1 ] ]
-Int define neg [ n | n * -1 ]
-Int define min [ n other Int | let smaller Bool < other n; if smaller [ n := other ] ]
-Int define max [ n other Int | let larger Bool > other n; if larger [ n := other ] ]
+Int define abs [ number | let negative Bool < number 0; if negative [ number * -1 ] ]
+Int define neg [ number | number * -1 ]
+Int define min [ number other Int | let smaller Bool < other number; if smaller [ number := other ] ]
+Int define max [ number other Int | let larger Bool > other number; if larger [ number := other ] ]
 
 # A NaN compares false with everything: abs and neg keep it NaN, and min and
 # max keep the receiver when either side is NaN.
-Float define abs [ x | let negative Bool < x 0.0; if negative [ x * -1.0 ] ]
-Float define neg [ x | x * -1.0 ]
-Float define min [ x other Float | let smaller Bool < other x; if smaller [ x := other ] ]
-Float define max [ x other Float | let larger Bool > other x; if larger [ x := other ] ]
+Float define abs [ number | let negative Bool < number 0.0; if negative [ number * -1.0 ] ]
+Float define neg [ number | number * -1.0 ]
+Float define min [ number other Float | let smaller Bool < other number; if smaller [ number := other ] ]
+Float define max [ number other Float | let larger Bool > other number; if larger [ number := other ] ]

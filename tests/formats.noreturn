@@ -6,7 +6,7 @@
 
 import "stdio" stdout
 
-Int format [ text n | text appendString "#" appendDecimal n ]
+Int format [ text number | text appendString "#" appendDecimal number ]
 
 let Point Record
     field x Int
@@ -18,7 +18,7 @@ let Shape Record
     field closed Bool
     field area Float
 let unit "cm"
-Point format [ text p | text append "(" append p.x append " " append unit append ", " append p.y append ")" ]
+Point format [ text point | text append "(" append point.x append " " append unit append ", " append point.y append ")" ]
 unit := "mm"
 let square Shape
 square.name := "square"

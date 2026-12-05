@@ -2,31 +2,32 @@
 #
 # Generates every permutation of 6 elements by swapping, counting the calls:
 # 8660 per run. The count and the elements live in one record, the receiver,
-# so the recursion changes them through paths: p.count, p.v.
+# so the recursion changes them through paths: permuter.count,
+# permuter.elements.
 
 import "stdio" stdout
 
 let Ints Array of Int
 let Permuter Record
     field count Int
-    field v Ints
+    field elements Ints
 
-Permuter define permute [ p n Int |
-    p.count + 1
-    let nonEmpty Bool != n 0
+Permuter define permute [ permuter size Int |
+    permuter.count + 1
+    let nonEmpty Bool != size 0
     if nonEmpty [
-        let n1 n - 1
-        p permute n1
+        let last size - 1
+        permuter permute last
         # A while, not a Range: the bounds change with every call, and a Range
         # made per call would cost an allocation in the hot path.
-        let i n1
+        let index last
         loop [
-            let more Bool >= i 0
+            let more Bool >= index 0
             unless more [ stop ]
-            p.v swap n1 i
-            p permute n1
-            p.v swap n1 i
-            i - 1
+            permuter.elements swap last index
+            permuter permute last
+            permuter.elements swap last index
+            index - 1
         ]
     ]
 ]
@@ -35,10 +36,10 @@ let iterations 2000
 let runs Range until iterations
 let allCorrect true
 for run runs [
-    let p Permuter
-    p.v push 0 push 0 push 0 push 0 push 0 push 0
-    p permute 6
-    let wrong Bool != p.count 8660
+    let permuter Permuter
+    permuter.elements push 0 push 0 push 0 push 0 push 0 push 0
+    permuter permute 6
+    let wrong Bool != permuter.count 8660
     if wrong [ allCorrect := false ]
 ]
 

@@ -4,33 +4,33 @@
 import "stdio" stdout
 
 let line String
-let a 2.0
-let b 0.1
-let c a
-c / 3.0
-let d 6.02e23
-let z 0.0
-let inf 1.0
-inf / z
-let ninf -1.0
-ninf / z
-let nan z
-nan / z
+let two 2.0
+let tenth 0.1
+let twoThirds two
+twoThirds / 3.0
+let avogadro 6.02e23
+let zero 0.0
+let infinity 1.0
+infinity / zero
+let negativeInfinity -1.0
+negativeInfinity / zero
+let nan zero
+nan / zero
 let big 1e300
 big * 1e10
-let r 2.5
-r round
-let t -2.7
-t truncate
-let s 2.0
-s sqrt
-let n 7
-let f 0.0
-f fromInt n
-let k 0
-k fromFloat t
-let less Bool < b a
-line append a append " " append b append " " append c append " " append d append " " append inf append " " append ninf
-line append " " append nan append " " append big append " " append r append " " append t append " " append s
-line append " " append f append " " append k append " " append less append " " append 1e-7 append " " append 100.0
+let rounded 2.5
+rounded round
+let truncated -2.7
+truncated truncate
+let root 2.0
+root sqrt
+let integer 7
+let asFloat 0.0
+asFloat fromInt integer
+let asInt 0
+asInt fromFloat truncated
+let less Bool < tenth two
+line append two append " " append tenth append " " append twoThirds append " " append avogadro append " " append infinity append " " append negativeInfinity
+line append " " append nan append " " append big append " " append rounded append " " append truncated append " " append root
+line append " " append asFloat append " " append asInt append " " append less append " " append 1e-7 append " " append 100.0
 send stdout line

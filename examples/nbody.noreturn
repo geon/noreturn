@@ -18,21 +18,21 @@ let Body Record
     field mass Float
 let Bodies Array of Body
 
-Body define init [ b x Float y Float z Float vx Float vy Float vz Float mass Float |
+Body define init [ body x Float y Float z Float vx Float vy Float vz Float mass Float |
     let solarMass 4.0
     solarMass * 3.141592653589793 * 3.141592653589793
-    b.x := x
-    b.y := y
-    b.z := z
-    b.vx := vx * 365.24
-    b.vy := vy * 365.24
-    b.vz := vz * 365.24
-    b.mass := mass * solarMass
+    body.x := x
+    body.y := y
+    body.z := z
+    body.vx := vx * 365.24
+    body.vy := vy * 365.24
+    body.vz := vz * 365.24
+    body.mass := mass * solarMass
 ]
 
 Bodies define advance [ bodies dt Float |
-    let five Range until 5      # the bodies' indexes
-    for i five [
+    let indexes Range until 5
+    for i indexes [
         let next i + 1
         let others Range from next until 5
         for j others [
@@ -44,68 +44,68 @@ Bodies define advance [ bodies dt Float |
             dz - bodies.j.z
             let dSquared dx
             dSquared * dx
-            let t dy
-            t * dy
-            dSquared + t
-            let t dz
-            t * dz
-            dSquared + t
+            let dySquared dy
+            dySquared * dy
+            dSquared + dySquared
+            let dzSquared dz
+            dzSquared * dz
+            dSquared + dzSquared
             let distance dSquared
             distance sqrt
-            let mag dSquared
-            mag * distance
-            let step dt
-            step / mag
-            let t dx
-            t * bodies.j.mass * step
-            bodies.i.vx - t
-            let t dy
-            t * bodies.j.mass * step
-            bodies.i.vy - t
-            let t dz
-            t * bodies.j.mass * step
-            bodies.i.vz - t
-            let t dx
-            t * bodies.i.mass * step
-            bodies.j.vx + t
-            let t dy
-            t * bodies.i.mass * step
-            bodies.j.vy + t
-            let t dz
-            t * bodies.i.mass * step
-            bodies.j.vz + t
+            let distanceCubed dSquared
+            distanceCubed * distance
+            let magnitude dt
+            magnitude / distanceCubed
+            let dvx dx
+            dvx * bodies.j.mass * magnitude
+            bodies.i.vx - dvx
+            let dvy dy
+            dvy * bodies.j.mass * magnitude
+            bodies.i.vy - dvy
+            let dvz dz
+            dvz * bodies.j.mass * magnitude
+            bodies.i.vz - dvz
+            let dvx dx
+            dvx * bodies.i.mass * magnitude
+            bodies.j.vx + dvx
+            let dvy dy
+            dvy * bodies.i.mass * magnitude
+            bodies.j.vy + dvy
+            let dvz dz
+            dvz * bodies.i.mass * magnitude
+            bodies.j.vz + dvz
         ]
     ]
-    for i five [
-        let t dt
-        t * bodies.i.vx
-        bodies.i.x + t
-        let t dt
-        t * bodies.i.vy
-        bodies.i.y + t
-        let t dt
-        t * bodies.i.vz
-        bodies.i.z + t
+    for index indexes [
+        let dx dt
+        dx * bodies.index.vx
+        bodies.index.x + dx
+        let dy dt
+        dy * bodies.index.vy
+        bodies.index.y + dy
+        let dz dt
+        dz * bodies.index.vz
+        bodies.index.z + dz
     ]
 ]
 
 let Floats Array of Float
 
-# The energy is summed into the receiver, e.0: a method changes only its receiver.
-Floats define energy [ e bodies Bodies |
-    let five Range until 5
-    for i five [
-        let v bodies.i.vx
-        v * bodies.i.vx
-        let t bodies.i.vy
-        t * bodies.i.vy
-        v + t
-        let t bodies.i.vz
-        t * bodies.i.vz
-        v + t
-        let k 0.5
-        k * bodies.i.mass * v
-        e.0 + k
+# The energy is summed into the receiver, total.0: a method changes only its receiver.
+Floats define energy [ total bodies Bodies |
+    let indexes Range until 5
+    for i indexes [
+        let speedSquared bodies.i.vx
+        speedSquared * bodies.i.vx
+        let vySquared bodies.i.vy
+        vySquared * bodies.i.vy
+        speedSquared + vySquared
+        let vzSquared bodies.i.vz
+        vzSquared * bodies.i.vz
+        speedSquared + vzSquared
+        let kinetic 0.5
+        kinetic * bodies.i.mass * speedSquared
+        total.0 + kinetic
         let next i + 1
         let others Range from next until 5
         for j others [
@@ -117,32 +117,32 @@ Floats define energy [ e bodies Bodies |
             dz - bodies.j.z
             let distance dx
             distance * dx
-            let t dy
-            t * dy
-            distance + t
-            let t dz
-            t * dz
-            distance + t
+            let dySquared dy
+            dySquared * dy
+            distance + dySquared
+            let dzSquared dz
+            dzSquared * dz
+            distance + dzSquared
             distance sqrt
-            let p bodies.i.mass
-            p * bodies.j.mass / distance
-            e.0 - p
+            let potential bodies.i.mass
+            potential * bodies.j.mass / distance
+            total.0 - potential
         ]
     ]
 ]
 
 let bodies Bodies
-let b Body
-b init 0.0 0.0 0.0 0.0 0.0 0.0 1.0
-bodies push b
-b init 4.84143144246472090e+00 -1.16032004402742839e+00 -1.03622044471123109e-01 1.66007664274403694e-03 7.69901118419740425e-03 -6.90460016972063023e-05 9.54791938424326609e-04
-bodies push b
-b init 8.34336671824457987e+00 4.12479856412430479e+00 -4.03523417114321381e-01 -2.76742510726862411e-03 4.99852801234917238e-03 2.30417297573763929e-05 2.85885980666130812e-04
-bodies push b
-b init 1.28943695621391310e+01 -1.51111514016986312e+01 -2.23307578892655734e-01 2.96460137564761618e-03 2.37847173959480950e-03 -2.96589568540237556e-05 4.36624404335156298e-05
-bodies push b
-b init 1.53796971148509165e+01 -2.59193146099879641e+01 1.79258772950371181e-01 2.68067772490389322e-03 1.62824170038242295e-03 -9.51592254519715870e-05 5.15138902046611451e-05
-bodies push b
+let body Body
+body init 0.0 0.0 0.0 0.0 0.0 0.0 1.0
+bodies push body
+body init 4.84143144246472090e+00 -1.16032004402742839e+00 -1.03622044471123109e-01 1.66007664274403694e-03 7.69901118419740425e-03 -6.90460016972063023e-05 9.54791938424326609e-04
+bodies push body
+body init 8.34336671824457987e+00 4.12479856412430479e+00 -4.03523417114321381e-01 -2.76742510726862411e-03 4.99852801234917238e-03 2.30417297573763929e-05 2.85885980666130812e-04
+bodies push body
+body init 1.28943695621391310e+01 -1.51111514016986312e+01 -2.23307578892655734e-01 2.96460137564761618e-03 2.37847173959480950e-03 -2.96589568540237556e-05 4.36624404335156298e-05
+bodies push body
+body init 1.53796971148509165e+01 -2.59193146099879641e+01 1.79258772950371181e-01 2.68067772490389322e-03 1.62824170038242295e-03 -9.51592254519715870e-05 5.15138902046611451e-05
+bodies push body
 
 # Offset the Sun's momentum, so the system as a whole stays put.
 let solarMass 4.0
@@ -150,17 +150,17 @@ solarMass * 3.141592653589793 * 3.141592653589793
 let px 0.0
 let py 0.0
 let pz 0.0
-let five Range until 5
-for i five [
-    let t bodies.i.vx
-    t * bodies.i.mass
-    px + t
-    let t bodies.i.vy
-    t * bodies.i.mass
-    py + t
-    let t bodies.i.vz
-    t * bodies.i.mass
-    pz + t
+let indexes Range until 5
+for index indexes [
+    let bodyPx bodies.index.vx
+    bodyPx * bodies.index.mass
+    px + bodyPx
+    let bodyPy bodies.index.vy
+    bodyPy * bodies.index.mass
+    py + bodyPy
+    let bodyPz bodies.index.vz
+    bodyPz * bodies.index.mass
+    pz + bodyPz
 ]
 px / solarMass
 py / solarMass
@@ -173,9 +173,9 @@ let steps 250000
 let allSteps Range until steps
 for step allSteps [ bodies advance 0.01 ]
 
-let e Floats
-e push 0.0
-e energy bodies
+let total Floats
+total push 0.0
+total energy bodies
 let line String
-line append "NBody: " append steps append " steps, energy " append e.0
+line append "NBody: " append steps append " steps, energy " append total.0
 send stdout line

@@ -1,4 +1,4 @@
 main resumed with 1
-a got go: 2
+waiter got go: 2
 late got its message
 the spinner stops

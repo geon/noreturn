@@ -33,8 +33,8 @@ operations on it, the built-in messages.
 A comparison is a message to a Bool, which becomes its result:
 
     small < count 10            small becomes count < 10
-    same == a b                 a and b of the same class
-    isPoint is v Point          v's class is exactly Point
+    same == first second        first and second of the same class
+    isPoint is value Point      value's class is exactly Point
 
 Every value is of exactly one class, and every class is made from one primitive.
 
@@ -62,7 +62,7 @@ only by copying one at the top level:
 A copy keeps its parent's primitive, fields, prototype, methods and format, and
 may add methods, a format, fields (a Record) and bindings (`of`). A copy is a
 class of its own: its values never go where its parent's are expected. To
-convert between two classes, copy the parts: `mine collect theirs [ m x | m := x ]`.
+convert between two classes, copy the parts: `mine collect theirs [ item element | item := element ]`.
 
 A class without a prototype is abstract and can't be used as a value: Record
 and Array themselves, a class with an unbound parameter, a Record with a field
@@ -81,7 +81,7 @@ method parameters of the class and its copies.
         field second Second
     let Entry Pair of String Int
 
-    Array define pushTwice [ items a Item b Item | items push a push b ]
+    Array define pushTwice [ items first Item second Item | items push first push second ]
 
 ## Messages and methods
 
@@ -90,7 +90,7 @@ primitive's built-in messages or a method of the receiver's class.
 
 A method is a block defined on a class:
 
-    Point define translate [ p dx Int dy Int | p.x + dx; p.y + dy ]
+    Point define translate [ point dx Int dy Int | point.x + dx; point.y + dy ]
 
 - Its first parameter is the receiver, of the class it is defined on; every
   other parameter declares its class.
@@ -108,14 +108,14 @@ Control flow is statements, not messages:
     unless done [ ... ]
     loop [ ... ]                     runs its body until a stop
     stop                             ends the innermost loop or for
-    for n numbers [ ... ]            n is set to each element in turn
+    for number numbers [ ... ]       number is set to each element in turn
     send address message
     receive reply                    waits for a message to this actor
     receive reply sender             and binds the Address to reply to
     call address message answer      sends from a reply address of its own, and waits
                                      for the first message to it: the answer
     match value                      runs the case for value's class
-        Circle [ c | ... ]           c is value, as a Circle
+        Circle [ circle | ... ]      circle is value, as a Circle
         Nil [ ... ]
         else [ ... ]                 any other class
 
@@ -123,7 +123,7 @@ A condition is a Bool variable, set by comparisons beforehand:
 
     let more false
     loop [
-        more < i 10
+        more < index 10
         unless more [ stop ]
         ...
     ]
@@ -146,17 +146,18 @@ Brackets make one of two things, told apart by parameters:
 - **A body**, `[ ... ]`, is statements of the scope it is written in, like
   `{ }` in C. It is the argument of a control flow statement and nothing else.
   Its names are the variables of that scope, and a `let` in it declares one.
-- **A block**, `[ a b | ... ]`, is a value: a scope of its own, like a C
+- **A block**, `[ receiver argument | ... ]`, is a value: a scope of its own, like a C
   function. It sees its parameters, and copies of the values it uses from
   where it was made, taken when it is made. Its first parameter is its
   receiver.
 
 A block passed directly to a message takes its parameter classes from that
-message: `ns collect numbers [ n k | n := k * 2 ]`. Declared classes must agree with it.
+message: `doubles collect numbers [ double number | double := number * 2 ]`. Declared classes must agree with it.
 
 A method takes a block with a parameter declared `Block`, and runs it with
-`do`: `x do f a b` runs f on x, with a and b, everything after f in the
-statement. The block's parameter classes are those of x, a and b. A method
+`do`: `item do action first second` runs action on item, with first and
+second, everything after action in the statement. The block's parameter
+classes are those of item, first and second. A method
 is compiled once per block it is given, `do` is a direct C call, and the
 copies the block uses travel as extra C arguments. A block goes down only:
 to `do`, to a `Block` parameter, to `run`, and into
@@ -195,9 +196,9 @@ opaque: it is used only as a whole.
 - A value stored where an Object goes is boxed, with its class.
 - A box can be stored, sent, received, appended (by the format of the class it
   holds) and compared with `==` and `!=`.
-- `isPoint is v Point` tests the box's class, exactly.
-- `match v` takes a copy of the value out, as the class it holds. That is the
-  only way to it: a message to a box, a path through one (`v.x`), or a box
+- `isPoint is value Point` tests the box's class, exactly.
+- `match value` takes a copy of the value out, as the class it holds. That is the
+  only way to it: a message to a box, a path through one (`value.x`), or a box
   where a class is wanted is a compile error. A changed value goes back with
   `:=`, `put` or `push`.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.
@@ -223,7 +224,7 @@ reads as `Object of Circle Nil Square`.
 
 ## Actors
 
-`address run value [ v | ... ]` makes address a new actor, which runs the
+`address run value [ state | ... ]` makes address a new actor, which runs the
 block once, on a copy of value, on one of the pool's threads. An actor has no
 stack of its own: code that can wait (a `receive`, a `call`, or a method or
 block that reaches one) keeps its variables in frames on the heap, so a

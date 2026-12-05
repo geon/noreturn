@@ -2,7 +2,7 @@
 #
 # Moves 100 balls in a 500 by 500 box, 50 steps each, counting the steps in
 # which a ball bounced off a wall: 1331 per run. The balls are records in a
-# typed array, each changed in place through balls.k.
+# typed array, each changed in place through balls.index.
 
 import "stdio" stdout
 
@@ -17,49 +17,49 @@ let Balls Array of Ball
 # The benchmark's random numbers: the next one replaces the seed.
 Int define nextRandom [ seed | seed * 1309 + 13849 % 65536 ]
 
-Ball define bounce [ b |
-    b.bounced := false
-    b.x + b.xVel
-    b.y + b.yVel
-    let pastRight Bool > b.x 500
+Ball define bounce [ ball |
+    ball.bounced := false
+    ball.x + ball.xVel
+    ball.y + ball.yVel
+    let pastRight Bool > ball.x 500
     if pastRight [
-        b.x := 500
-        let movingRight Bool > b.xVel 0
-        if movingRight [ b.xVel * -1 ]
-        b.bounced := true
+        ball.x := 500
+        let movingRight Bool > ball.xVel 0
+        if movingRight [ ball.xVel * -1 ]
+        ball.bounced := true
     ]
-    let pastLeft Bool < b.x 0
+    let pastLeft Bool < ball.x 0
     if pastLeft [
-        b.x := 0
-        let movingLeft Bool < b.xVel 0
-        if movingLeft [ b.xVel * -1 ]
-        b.bounced := true
+        ball.x := 0
+        let movingLeft Bool < ball.xVel 0
+        if movingLeft [ ball.xVel * -1 ]
+        ball.bounced := true
     ]
-    let pastBottom Bool > b.y 500
+    let pastBottom Bool > ball.y 500
     if pastBottom [
-        b.y := 500
-        let movingDown Bool > b.yVel 0
-        if movingDown [ b.yVel * -1 ]
-        b.bounced := true
+        ball.y := 500
+        let movingDown Bool > ball.yVel 0
+        if movingDown [ ball.yVel * -1 ]
+        ball.bounced := true
     ]
-    let pastTop Bool < b.y 0
+    let pastTop Bool < ball.y 0
     if pastTop [
-        b.y := 0
-        let movingUp Bool < b.yVel 0
-        if movingUp [ b.yVel * -1 ]
-        b.bounced := true
+        ball.y := 0
+        let movingUp Bool < ball.yVel 0
+        if movingUp [ ball.yVel * -1 ]
+        ball.bounced := true
     ]
 ]
 
 let iterations 1000
 let runs Range until iterations
-let hundred Range until 100
-let fifty Range until 50
+let ballIndexes Range until 100
+let steps Range until 50
 let allCorrect true
 for run runs [
     let seed 74755
     let balls Balls
-    for k hundred [
+    for index ballIndexes [
         let ball Ball
         seed nextRandom
         ball.x := seed % 500
@@ -72,10 +72,10 @@ for run runs [
         balls push ball
     ]
     let bounces 0
-    for step fifty [
-        for k hundred [
-            balls.k bounce
-            if balls.k.bounced [ bounces + 1 ]
+    for step steps [
+        for index ballIndexes [
+            balls.index bounce
+            if balls.index.bounced [ bounces + 1 ]
         ]
     ]
     let wrong Bool != bounces 1331

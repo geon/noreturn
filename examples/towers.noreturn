@@ -13,29 +13,29 @@ let Towers Record
     field moves Int
     field valid Bool        # no disk was ever put on a smaller one
 
-Towers define moveTopDisk [ t from Int to Int |
-    let top t.piles.from.length - 1
-    let disk t.piles.from.top
-    t.piles.from pop
-    let below t.piles.to.length - 1
+Towers define moveTopDisk [ towers from Int to Int |
+    let top towers.piles.from.length - 1
+    let disk towers.piles.from.top
+    towers.piles.from pop
+    let below towers.piles.to.length - 1
     let occupied Bool >= below 0
     if occupied [
-        let tooBig Bool >= disk t.piles.to.below
-        if tooBig [ t.valid := false ]
+        let tooBig Bool >= disk towers.piles.to.below
+        if tooBig [ towers.valid := false ]
     ]
-    t.piles.to push disk
-    t.moves + 1
+    towers.piles.to push disk
+    towers.moves + 1
 ]
 
-Towers define moveDisks [ t disks Int from Int to Int |
+Towers define moveDisks [ towers disks Int from Int to Int |
     let single Bool == disks 1
-    ifElse single [ t moveTopDisk from to ] [
+    ifElse single [ towers moveTopDisk from to ] [
         let other 3
         other - from - to
         let fewer disks - 1
-        t moveDisks fewer from other
-        t moveTopDisk from to
-        t moveDisks fewer other to
+        towers moveDisks fewer from other
+        towers moveTopDisk from to
+        towers moveDisks fewer other to
     ]
 ]
 
@@ -44,14 +44,14 @@ let runs Range until iterations
 let disks Range from 13 until -1 by -1      # 13 down to 0: the largest disk first
 let allCorrect true
 for run runs [
-    let t Towers
-    t.valid := true
-    t.piles push Pile push Pile push Pile
-    for disk disks [ t.piles.0 push disk ]
-    t moveDisks 13 0 1
-    let wrong Bool != t.moves 8191
+    let towers Towers
+    towers.valid := true
+    towers.piles push Pile push Pile push Pile
+    for disk disks [ towers.piles.0 push disk ]
+    towers moveDisks 13 0 1
+    let wrong Bool != towers.moves 8191
     if wrong [ allCorrect := false ]
-    unless t.valid [ allCorrect := false ]
+    unless towers.valid [ allCorrect := false ]
 ]
 
 let line String

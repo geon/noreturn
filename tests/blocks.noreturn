@@ -1,6 +1,6 @@
 # blocks.noreturn: each, map, collect, fold, find and filter over Ranges and
 # arrays, with the values a block uses copied when it is made. Messages run
-# left to right: t + i * j adds i, then multiplies by j.
+# left to right: subtotal + i * j adds i, then multiplies by j.
 
 import "stdio" stdout
 
@@ -12,96 +12,96 @@ let Point Record
     field tags Ints
 let Points Array of Point
 let ten Range until 10
-let squares Ints collect ten [ s i | s := i * i ]
+let squares Ints collect ten [ square number | square := number * number ]
 let limit 30
 let small squares
-small filter [ keep n | keep < n limit ]
-small map [ n | n + limit ]
+small filter [ keep square | keep < square limit ]
+small map [ square | square + limit ]
 let sum 0
-sum fold squares [ total s | total + s + sum ]
+sum fold squares [ total square | total + square + sum ]
 let big 0
-big find squares [ answer s | answer > s 40 ]
+big find squares [ answer square | answer > square 40 ]
 let none -1
-none find squares [ answer s | answer > s 1000 ]
+none find squares [ answer square | answer > square 1000 ]
 let origin Point
 origin.x := 3
 origin.tags push 1
-let pts Points collect ten [ p i | p := origin; p.y := i; p.tags push i ]
-pts filter [ keep p | let odd p.y; odd % 2; keep == odd 1 ]
-pts map [ p | p.x + origin.x ]
-let ys Ints collect pts [ y p | y := p.y + p.tags.length ]
+let points Points collect ten [ point index | point := origin; point.y := index; point.tags push index ]
+points filter [ keep point | let odd point.y; odd % 2; keep == odd 1 ]
+points map [ point | point.x + origin.x ]
+let ys Ints collect points [ y point | y := point.y + point.tags.length ]
 let count 0
-squares each [ s | count + s ]
+squares each [ square | count + square ]
 let seen 0
-ten each [ i | seen + i ]
+ten each [ number | seen + number ]
 let nested 0
-nested fold ten [ acc i | let inner 0; inner fold ten [ t j | t + i * j ]; acc + inner ]
+nested fold ten [ total i | let inner 0; inner fold ten [ subtotal j | subtotal + i * j ]; total + inner ]
 let bump 5
 let bumped 0
-bumped fold ten [ acc i | bump + 1; acc + bump ]
+bumped fold ten [ total number | bump + 1; total + bump ]
 let self Ints
 self push 1 push 2
-self fold self [ s v | s push v ]
-Point define spread [ p n Int | let out Ints; out collect p.tags [ o t | o := t * n + p.x ]; p.tags := out ]
-let q pts.0
-q spread 10
+self fold self [ copy element | copy push element ]
+Point define spread [ point factor Int | let spreadTags Ints; spreadTags collect point.tags [ spreadTag tag | spreadTag := tag * factor + point.x ]; point.tags := spreadTags ]
+let spreadPoint points.0
+spreadPoint spread 10
 let line String
 line append small.length append " " append small.0 append " " append sum append " " append big append " " append none
-line append " " append pts.length append " " append pts.1.x append " " append pts.1.y append " " append ys.2 append " " append origin.tags.length
+line append " " append points.length append " " append points.1.x append " " append points.1.y append " " append ys.2 append " " append origin.tags.length
 line append " " append count append " " append seen append " " append nested append " " append bumped append " " append bump
-line append " " append self.length append " " append q.tags.1 append " " append pts.0.tags.1
+line append " " append self.length append " " append spreadPoint.tags.1 append " " append points.0.tags.1
 send stdout line
 
 # ---- blocks given to methods: a Block parameter, run with do ----
 
-# x do f a: f runs on x, with a. The method is compiled once for each block.
-Ints define twice [ items f Block |
-    let k 0
-    for x items [
-        x do f k
-        items put k x
-        k + 1
+# item do action index: action runs on item, with index. The method is compiled once for each block.
+Ints define twice [ items action Block |
+    let index 0
+    for item items [
+        item do action index
+        items put index item
+        index + 1
     ]
 ]
 # A block goes on, to other methods and into blocks.
-Points define each2 [ items f Block |
-    for p items [ p do f ]
+Points define each2 [ items action Block |
+    for point items [ point do action ]
 ]
-Points define shifted [ items by Point f Block |
-    items each2 [ p |
-        p.x + by.x
-        p do f
+Points define shifted [ items offset Point action Block |
+    items each2 [ point |
+        point.x + offset.x
+        point do action
     ]
 ]
 # The same block, all the way down.
-Int define times [ n f Block |
-    let more Bool > n 0
+Int define times [ count action Block |
+    let more Bool > count 0
     if more [
-        let left n
+        let left count
         left - 1
-        n do f
-        left times f
+        count do action
+        left times action
     ]
 ]
 let scale 10
 let numbers Ints
 numbers push 1 push 2 push 3
-numbers twice [ n k Int | n * scale; n + k ]
-let by Point
-by.x := 100
+numbers twice [ number index Int | number * scale; number + index ]
+let offset Point
+offset.x := 100
 # A block changes its own copies of the values it uses: total stays 0.
 let total 0
-pts shifted by [ p |
-    total + p.x
+points shifted offset [ point |
+    total + point.x
     let line String
-    line append "shifted " append p.x append ", total " append total
+    line append "shifted " append point.x append ", total " append total
     send stdout line
 ]
 let three 3
-three times [ n | let line String; line append "times " append n; send stdout line ]
-pts.0 do [ p | p.y := 99 ]
+three times [ count | let line String; line append "times " append count; send stdout line ]
+points.0 do [ point | point.y := 99 ]
 let line String
-line append numbers append " " append total append " " append pts.0.y
+line append numbers append " " append total append " " append points.0.y
 send stdout line
 
 # ---- parameters typed by use, and class parameters in bodies ----
@@ -120,7 +120,7 @@ doubled twiceOf 7
 doubled append " "
 doubled twiceOf "ab"
 doubled append " "
-doubled twiceOf by
+doubled twiceOf offset
 let names Strings
 names pushFresh
 let ints Ints

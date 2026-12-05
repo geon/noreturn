@@ -14,7 +14,7 @@ let Wide Object of Shape Float          # Float Int Nil String
 let Shapes Array of Shape
 let Things Array of Object
 
-Shapes define add [ list s Shape | list push s ]
+Shapes define add [ list shape Shape | list push shape ]
 
 let shapes Shapes
 shapes push 3 push "three" push nil
@@ -29,32 +29,32 @@ let line String
 line append shapes
 send stdout line
 
-let n 0
+let number 0
 match shapes.0
-    Int [ k | n := k ]
+    Int [ held | number := held ]
     else [ ]
 let text String
 match shapes.1
-    String [ t | text := t ]
+    String [ word | text := word ]
     else [ ]
 let wide Wide
 wide := shapes.3                        # wider: holds all a Shape may hold
-let eq Bool == shapes.0 3
-let ne Bool != shapes.1 "three"
+let firstIsThree Bool == shapes.0 3
+let secondDiffers Bool != shapes.1 "three"
 line := ""
-line append n append " " append text append " " append wide append " " append eq append " " append ne
+line append number append " " append text append " " append wide append " " append firstIsThree append " " append secondDiffers
 send stdout line
 
 # echo sends back what it gets: an Object, checked where it is received.
-let echo Address run 0 [ e | loop [ receive m sender; send sender m ] ]
-let s Shape
-call echo 7 s                           # an Int: one of Shape's classes
-shapes add s
-let w Wide
-call echo 2.5 w                         # a Float fits Wide
+let echo Address run 0 [ state | loop [ receive message sender; send sender message ] ]
+let answer Shape
+call echo 7 answer                      # an Int: one of Shape's classes
+shapes add answer
+let wideAnswer Wide
+call echo 2.5 wideAnswer                # a Float fits Wide
 line := ""
-line append s append " " append w append " " append shapes.length
+line append answer append " " append wideAnswer append " " append shapes.length
 send stdout line
 
-let me Address
-call echo me s                          # an Address: not one of Shape's classes
+let plain Address
+call echo plain answer                  # an Address: not one of Shape's classes

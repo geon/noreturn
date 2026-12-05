@@ -26,16 +26,16 @@ line append "length " append bytes.length append ", pixels " append corner appen
 send stdout line
 
 # The headers' fields: "BM", size, offset; width, height, planes, bits, size of the pixels, colors.
-let at Ints
-at push 0 push 1 push 2 push 10 push 14 push 18 push 22 push 26 push 28 push 34 push 46
+let fieldOffsets Ints
+fieldOffsets push 0 push 1 push 2 push 10 push 14 push 18 push 22 push 26 push 28 push 34 push 46
 let fields Ints
-for k at [ fields push bytes.k ]
+for offset fieldOffsets [ fields push bytes.offset ]
 let palette Range from 54 until 62
 let colors Ints
-for k palette [ colors push bytes.k ]
+for offset palette [ colors push bytes.offset ]
 let data Range from 62 until 70
 let rows Ints
-for k data [ rows push bytes.k ]
+for offset data [ rows push bytes.offset ]
 line := ""
 line append fields append " " append colors append " " append rows
 send stdout line

@@ -2,46 +2,46 @@
 
 import "stdio" stdout
 
-let x 1.5
-x * 4.0 - 0.5               # 5.5
+let number 1.5
+number * 4.0 - 0.5          # 5.5
 let half 1.0
 half / 2.0
 
 let line String
-line append "x " append x append ", half " append half append ", tenth " append 0.1
+line append "number " append number append ", half " append half append ", tenth " append 0.1
 send stdout line
 
 # Ints and Floats never mix: convert with fromInt and fromFloat.
-let n 7
-let f 0.0
-f fromInt n
-f / 2.0                       # 3.5
+let seven 7
+let halved 0.0
+halved fromInt seven
+halved / 2.0                  # 3.5
 let whole 0
-whole fromFloat f               # 3: the fraction goes
+whole fromFloat halved          # 3: the fraction goes
 let line String
-line append "7 / 2 = " append f append ", whole " append whole
+line append "7 / 2 = " append halved append ", whole " append whole
 send stdout line
 
-let r 2.5
-r round
-let fl -2.5
-fl floor
-let c -2.5
-c ceil
-let t -2.5
-t truncate
+let rounded 2.5
+rounded round
+let floored -2.5
+floored floor
+let ceiled -2.5
+ceiled ceil
+let truncated -2.5
+truncated truncate
 let line String
-line append "round 2.5 " append r append ", floor -2.5 " append fl append ", ceil -2.5 " append c
-line append ", truncate -2.5 " append t
+line append "round 2.5 " append rounded append ", floor -2.5 " append floored append ", ceil -2.5 " append ceiled
+line append ", truncate -2.5 " append truncated
 send stdout line
 
 # Newton's method for the square root of 2, compared with sqrt.
 let guess 1.0
-let six Range until 6
-guess fold six [ g step |
-    let q 2.0
-    q / g
-    g + q * 0.5             # (guess + 2 / guess) / 2
+let steps Range until 6
+guess fold steps [ estimate step |
+    let quotient 2.0
+    quotient / estimate
+    estimate + quotient * 0.5   # (guess + 2 / guess) / 2
 ]
 let exact 2.0
 exact sqrt
@@ -59,9 +59,9 @@ let Floats Array of Float
 let samples Floats
 samples push 0.25 push 1.75 push -3.0 push 6.02e23
 let sum 0.0
-sum fold samples [ s x | s + x ]
+sum fold samples [ total sample | total + sample ]
 let largest -1.0e308
-largest fold samples [ m x | let larger Bool > x m; if larger [ m := x ] ]
+largest fold samples [ maximum sample | let larger Bool > sample maximum; if larger [ maximum := sample ] ]
 let line String
 line append "samples " append samples append ", sum " append sum append ", largest " append largest
 send stdout line
@@ -69,21 +69,21 @@ send stdout line
 let Vector Record
     field x Float
     field y Float
-Vector define scale [ v k Float |
-    v.x * k
-    v.y * k
+Vector define scale [ vector factor Float |
+    vector.x * factor
+    vector.y * factor
 ]
-let v Vector
-v.x := 3.0
-v.y := 4.0
-v scale 0.5
-let norm v.x
-norm * v.x
-let yy v.y
-yy * v.y
-norm + yy sqrt
+let vector Vector
+vector.x := 3.0
+vector.y := 4.0
+vector scale 0.5
+let magnitude vector.x
+magnitude * vector.x
+let ySquared vector.y
+ySquared * vector.y
+magnitude + ySquared sqrt
 let line String
-line append "v " append v append ", length " append norm
+line append "vector " append vector append ", length " append magnitude
 send stdout line
 
 # IEEE 754: dividing by zero gives an infinity, and NaN equals nothing.

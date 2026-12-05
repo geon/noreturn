@@ -11,45 +11,45 @@ let Line Record
     field start Point
     field end Point
 
-Point format [ text p |
-    text append "(" append p.x append ", " append p.y append ")"
+Point format [ text point |
+    text append "(" append point.x append ", " append point.y append ")"
 ]
 
-Line format [ text l |
-    text append l.start append " -> " append l.end    # each end by Point's format
+Line format [ text segment |
+    text append segment.start append " -> " append segment.end    # each end by Point's format
 ]
 
-let p Point
-p.x := 3
-p.y := 4
-let r Point3
-r.z := 9
-let ps Points
-ps push p push p
-let l Line
-l.end := p
+let point Point
+point.x := 3
+point.y := 4
+let point3 Point3
+point3.z := 9
+let points Points
+points push point push point
+let segment Line
+segment.end := point
 
 let line String
-line append "p " append p append ", r " append r
+line append "point " append point append ", point3 " append point3
 send stdout line
 let line String
-line append "ps " append ps append ", l " append l
+line append "points " append points append ", segment " append segment
 send stdout line
 
 # Built-in classes get theirs from the prelude, and a program can replace them.
 # appendDecimal writes the digits without asking Int's format again.
-Bool format [ text b |
-    ifElse b [ text append "yes" ] [ text append "no" ]
+Bool format [ text flag |
+    ifElse flag [ text append "yes" ] [ text append "no" ]
 ]
-Int format [ text n |
-    let negative Bool < n 0
-    if negative [ text append "minus " ]
-    let magnitude n
-    let negative Bool < magnitude 0
-    if negative [ magnitude * -1 ]
-    text appendDecimal magnitude
+Int format [ text number |
+    let negative Bool < number 0
+    if negative [
+        text append "minus "
+        number * -1
+    ]
+    text appendDecimal number
 ]
 
 let line String
-line append "-7 is " append -7 append ", p is " append p append ", true is " append true
+line append "-7 is " append -7 append ", point is " append point append ", true is " append true
 send stdout line

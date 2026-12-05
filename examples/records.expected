@@ -1,9 +1,9 @@
-p {x: 3, y: 4}, q {x: 13, y: 14}
-r {x: 1, y: 1, z: 7}
-ps    [{x: 103, y: 4}, {x: 3, y: 8}]
-saved [{x: 3, y: 4}, {x: 13, y: 14}]
-l {start: {x: 0, y: 0}, end: {x: 5, y: 5}, label: diagonal}, end.x 5
-a == q: true
+point {x: 3, y: 4}, moved {x: 13, y: 14}
+point3 {x: 1, y: 1, z: 7}
+points [{x: 103, y: 4}, {x: 3, y: 8}]
+saved  [{x: 3, y: 4}, {x: 13, y: 14}]
+diagonal {start: {x: 0, y: 0}, end: {x: 5, y: 5}, label: diagonal}, end.x 5
+other == moved: true
 things [{x: 4, y: 4}, 5], things.0 is Point: true
 tally {count: 1, sum: 5}
 tally {count: 2, sum: 12}

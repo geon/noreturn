@@ -24,10 +24,10 @@ send stdout line
 
 # Writing again replaces the file.
 written writeFile path "short"
-let again String
-again readFile path
+let replaced String
+replaced readFile path
 let line String
-line append "after replacing: " append again
+line append "after replacing: " append replaced
 send stdout line
 
 # A file that can't be read leaves the receiver as it was.
@@ -47,21 +47,21 @@ send stdout line
 # The files actor does the same in an actor of its own for each request: the
 # program goes on while a file is read or written, and gets the answer as a
 # message.
-let write WriteFile
-write.path := path
-write.text := "written by an actor"
-send files write
+let writeRequest WriteFile
+writeRequest.path := path
+writeRequest.text := "written by an actor"
+send files writeRequest
 receive written
-let read ReadFile
-read.path := path
-send files read
+let readRequest ReadFile
+readRequest.path := path
+send files readRequest
 receive contents
 let line String
 line append "files actor: written " append written append ", read " append contents
 send stdout line
 
-read.path := "/tmp/no/such/directory/file.txt"
-send files read
+readRequest.path := "/tmp/no/such/directory/file.txt"
+send files readRequest
 receive answer
 let line String
 line append "files actor, missing file: " append answer

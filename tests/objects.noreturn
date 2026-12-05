@@ -14,26 +14,26 @@ let Things Array of Object
 
 Things define keep [ list item Object | list push item ]
 
-let p Point
-p.x := 1
-let q Point3
+let point Point
+point.x := 1
+let point3 Point3
 let ints Ints
 ints push 7
 let things Things
-things push 5 push "five" push p push nil push ints
-things keep q
+things push 5 push "five" push point push nil push ints
+things keep point3
 things keep 2.5
 
 # Each box: its value taken out, changed and put back. Point3 is a class of
 # its own, so the Point case doesn't take it.
 let copy things
-let all Range until things.length
-for k all [
-    match things.k
-        Int [ n | n + 1; things put k n ]
-        String [ text | text append "!"; things put k text ]
-        Point [ r | r.x + 11; r.y + 2; things put k r ]
-        Ints [ list | list push 8; list.0 + 100; things put k list ]
+let indexes Range until things.length
+for index indexes [
+    match things.index
+        Int [ number | number + 1; things put index number ]
+        String [ text | text append "!"; things put index text ]
+        Point [ moved | moved.x + 11; moved.y + 2; things put index moved ]
+        Ints [ list | list push 8; list.0 + 100; things put index list ]
         else [ ]
 ]
 
@@ -62,38 +62,38 @@ line append points
 send stdout line
 
 let Line Record field from Point field until Point
-let a Line
-let b Line
-b.until.y := 3
-let eq Bool == a b
+let first Line
+let second Line
+second.until.y := 3
+let same Bool == first second
 line := ""
-line append eq
-b.until.y := 0
-eq == a b
-line append " " append eq
-eq == "abc" "abc"
-line append " " append eq
-eq != "abc" "abd"
-line append " " append eq
+line append same
+second.until.y := 0
+same == first second
+line append " " append same
+same == "abc" "abc"
+line append " " append same
+same != "abc" "abd"
+line append " " append same
 let more ints
-eq == ints more
-line append " " append eq
+same == ints more
+line append " " append same
 more push 1
-eq == ints more
-line append " " append eq
+same == ints more
+line append " " append same
 let other Things
 other push 6 push "five!"
 let mine Things
 mine push things.0 push things.1
-eq == mine other
-line append " " append eq
+same == mine other
+line append " " append same
 mine push 1
 other push "1"
-eq == mine other
-line append " " append eq
-eq == things.0 6
-line append " " append eq
-eq == things.3 nil
-line append " " append eq
+same == mine other
+line append " " append same
+same == things.0 6
+line append " " append same
+same == things.3 nil
+line append " " append same
 send stdout line
 

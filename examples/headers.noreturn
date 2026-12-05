@@ -10,34 +10,34 @@ import "stdio" stdout
 
 let Strings Array of String
 let text String
-let ks Range until 100000
-for k ks [ text append "  Content-Length: " append k append "  \r\n" ]
+let lineNumbers Range until 100000
+for lineNumber lineNumbers [ text append "  Content-Length: " append lineNumber append "  \r\n" ]
 let total 0
 let rounds Range until 5
-for r rounds [
+for round rounds [
     let lines Strings
     lines split text "\n"
     for line lines [
         let colon -1
         colon indexOf line ":"
-        let has Bool > colon 0
-        if has [
+        let hasName Bool > colon 0
+        if hasName [
             let name String
             name slice line 0 colon
             name toLowerCase
             name trim
-            let start colon
-            start + 1
+            let valueStart colon
+            valueStart + 1
             let value String
-            value slice line start line.length
+            value slice line valueStart line.length
             value trim
-            let n 0
-            n parse value
-            total + n
+            let number 0
+            number parse value
+            total + number
             total + name.length
         ]
     ]
 ]
-let out String
-out append total
-send stdout out
+let result String
+result append total
+send stdout result

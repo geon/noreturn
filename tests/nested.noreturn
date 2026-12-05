@@ -8,35 +8,35 @@ let Ints Array of Int
 let Grid Array of Ints
 let Bag Record
     field items Ints
-    field n Int
+    field count Int
 let Bags Array of Bag
-Bag define add [ b k Int | b.items push k; b.n + 1 ]
-Grid define grow [ g row Ints | g push row ]
-let g Grid
-g push Ints push Ints
-g.0 push 1 push 2
-g.1 push 3
-let h g
-h.0 push 9
-h.0.0 := 7
-g push g.0
-g grow g.1
-g.2 push 5
-let row g.0
-g pop
-g put 1 row
-h put 0 g.2
+Bag define add [ bag item Int | bag.items push item; bag.count + 1 ]
+Grid define grow [ grid row Ints | grid push row ]
+let grid Grid
+grid push Ints push Ints
+grid.0 push 1 push 2
+grid.1 push 3
+let shared grid
+shared.0 push 9
+shared.0.0 := 7
+grid push grid.0
+grid grow grid.1
+grid.2 push 5
+let row grid.0
+grid pop
+grid put 1 row
+shared put 0 grid.2
 let bags Bags
-let b Bag
-b add 4
-bags push b push b
+let bag Bag
+bag add 4
+bags push bag push bag
 bags.0 add 6
 bags.1.items.0 := 8
-for x bags [ x add 1 ]
+for element bags [ element add 1 ]
 let total 0
-for r g [ for v r [ total + v ] ]
+for gridRow grid [ for cell gridRow [ total + cell ] ]
 let line String
-line append g.length append " " append g.0.length append " " append g.1.length append " " append g.2.length
-line append " " append h.0.0 append " " append h.0.length append " " append g.0.0 append " " append row.length
-line append " " append bags.0.items.length append " " append bags.1.items.0 append " " append b.items.0 append " " append total
+line append grid.length append " " append grid.0.length append " " append grid.1.length append " " append grid.2.length
+line append " " append shared.0.0 append " " append shared.0.length append " " append grid.0.0 append " " append row.length
+line append " " append bags.0.items.length append " " append bags.1.items.0 append " " append bag.items.0 append " " append total
 send stdout line

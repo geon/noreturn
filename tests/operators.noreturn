@@ -1,0 +1,42 @@
+# operators.noreturn: a class defines operators as methods, with each
+# operator's arity, where it has none built in. Chains run them left to right.
+
+import "stdio" stdout
+
+let Tally Record
+	field count Int
+Tally define + [ tally other Tally | tally.count + other.count ]
+Tally define - [ tally other Tally | tally.count - other.count ]
+Tally define % [ tally divisor Int | tally.count % divisor ]
+Tally define ! [ tally | tally.count * -1 ]
+Tally define == [ tally first Int second Int | tally.count := first; tally.count * second ]
+
+String define * [ text times Int |
+	let once text
+	loop [
+		let more Bool > times 1
+		unless more [ stop ]
+		text append once
+		times - 1
+	]
+]
+
+let five Tally
+five.count := 5
+let two Tally
+two.count := 2
+let sum five
+sum + two + two - five      # 5 + 2 + 2 - 5
+let remainder five
+remainder % 3
+let negated five
+negated !
+let product Tally
+product == 3 4
+let line String
+line append sum append " " append remainder append " " append negated append " " append product
+send stdout line
+
+let echo "ab"
+echo * 3
+send stdout echo

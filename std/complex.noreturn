@@ -3,10 +3,10 @@
 #     import "complex" Complex
 #     let z Complex
 #     z set 1.0 2.0          z becomes 1 + 2i
-#     z add other            z becomes z + other
-#     z sub other            z becomes z - other
-#     z mul other            z becomes z * other
-#     z div other            z becomes z / other
+#     z + other              z becomes z + other
+#     z - other              z becomes z - other
+#     z * other              z becomes z * other
+#     z / other              z becomes z / other
 #     z square               z becomes z * z
 #     z scale factor         z becomes z * factor, for a Float factor
 #     z conj                 z becomes its conjugate
@@ -22,15 +22,15 @@ let Complex Record
 	field im Float
 
 Complex define set [ z re Float im Float | z.re := re; z.im := im ]
-Complex define add [ z other Complex | z.re + other.re; z.im + other.im ]
-Complex define sub [ z other Complex | z.re - other.re; z.im - other.im ]
+Complex define + [ z other Complex | z.re + other.re; z.im + other.im ]
+Complex define - [ z other Complex | z.re - other.re; z.im - other.im ]
 Complex define scale [ z factor Float | z.re * factor; z.im * factor ]
 Complex define conj [ z | z.im * -1.0 ]
 Complex define neg [ z | z.re * -1.0; z.im * -1.0 ]
 
 # (a + bi)(c + di) = (ac - bd) + (ad + bc)i. Both parts are worked out
-# before z changes, so z mul z squares.
-Complex define mul [ z other Complex |
+# before z changes, so z * z squares.
+Complex define * [ z other Complex |
 	let re z.re
 	re * other.re
 	let imIm z.im
@@ -45,17 +45,17 @@ Complex define mul [ z other Complex |
 	z.im := im
 ]
 
-Complex define square [ z | let original z; z mul original ]
+Complex define square [ z | let original z; z * original ]
 
 # (a + bi) / (c + di) = (a + bi)(c - di) / (c² + d²).
-Complex define div [ z divisor Complex |
+Complex define / [ z divisor Complex |
 	let denominator divisor.re
 	denominator * divisor.re
 	let imSquared divisor.im
 	imSquared * divisor.im
 	denominator + imSquared
 	divisor conj
-	z mul divisor
+	z * divisor
 	z.re / denominator
 	z.im / denominator
 ]

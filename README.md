@@ -22,7 +22,7 @@ numbers
 let last numbers.length - 1
 ```
 
-Arithmetic and logic are messages named after their C operators: `+`, `-`, `*`, `/`, `%`, and `!`, `&&`, `||`. A chain sends them one after another, so it reads strictly left to right, with no precedence: `x + 1 * 2` adds 1, then doubles. `-` followed directly by a digit is a negative number, so subtracting needs the space: `x - 1`.
+Arithmetic and logic are messages named after their C operators: `+`, `-`, `*`, `/`, `%`, and `!`, `&&`, `||`. A chain sends them one after another, so it reads strictly left to right, with no precedence: `x + 1 * 2` adds 1, then doubles. They are messages like any other: a class can define its own, as `Complex` does with `+`, `-`, `*` and `/`, except where the class has them built in. `-` followed directly by a digit is a negative number, so subtracting needs the space: `x - 1`.
 
 ## Paths
 
@@ -446,7 +446,7 @@ import "./lib/tally" tally
 import "math"
 ```
 
-`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `stdio` (`stdout` and `stderr`), `process` (`process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `complex` (the `Complex` record, with `add`, `sub`, `mul`, `div`, `square`, `norm`, `modulus` and more; written `1.0+2.0i`), `quicksort` (for arrays), `files` (`readFile` and `writeFile`, and the `files` actor), `image` (palettized images: `Image`, `Color`, `plot`, `pixelAt`), `bmp` (an `Image` as an 8-bit BMP file: `appendBMP`, `writeBMP`; see `examples/mandelbrot.noreturn`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `stdio` (`stdout` and `stderr`), `process` (`process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `complex` (the `Complex` record, with `+`, `-`, `*`, `/`, `square`, `norm`, `modulus` and more; written `1.0+2.0i`), `quicksort` (for arrays), `files` (`readFile` and `writeFile`, and the `files` actor), `image` (palettized images: `Image`, `Color`, `plot`, `pixelAt`), `bmp` (an `Image` as an 8-bit BMP file: `appendBMP`, `writeBMP`; see `examples/mandelbrot.noreturn`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

@@ -9,17 +9,17 @@ first set 1.0 2.0
 let second Complex
 second set 3.0 -1.0
 let sum first
-sum add second
+sum + second
 let difference first
-difference sub second
+difference - second
 let product first
-product mul second
+product * second
 let quotient product
-quotient div second            # back to first
+quotient / second              # back to first
 let squared first
 squared square
 let same first
-same mul first                 # the receiver as its own argument
+same * first                   # the receiver as its own argument
 let conjugate first
 conjugate conj
 let negated first
@@ -55,7 +55,7 @@ Int define escape [ iterations point Complex |
 		let escaped Bool > size 4.0
 		if escaped [ stop ]
 		z square
-		z add point
+		z + point
 		iterations + 1
 	]
 ]

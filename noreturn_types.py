@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError
+from noreturnc import OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError
 
 OBJECT = "Object"
 
@@ -797,6 +797,9 @@ class Checker:
             self.type_of(m.args[0], scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
+        if name in OPERATORS and isinstance(t, str) and self.classes.find_method(t, name):
+            self.check_method(name, t, args, line)  # the class's own operator
+            return
         # A block goes to a method's Block parameter, or to a message that runs it.
         runs = {"do": 0, "run": 1}
         for k, at in enumerate(args):

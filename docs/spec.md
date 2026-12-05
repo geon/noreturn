@@ -98,6 +98,11 @@ A method is a block defined on a class:
 - Copies of the class have the method too. It is compiled once per class it is
   used on, so each copy gets code for its own layout.
 - Which method runs is decided when compiling, from the receiver's class.
+- An operator is a message like any other, spelled with symbols. A class may
+  define one as a method, with the operator's arity, unless the class has it
+  built in: `+ - * /` (Int, Float, Byte), `%` (Int, Byte), and `! && ||` and
+  the comparisons (Bool). `std/complex` defines `+ - * /`. `:=` is reserved:
+  it replaces a value of any class the same way.
 
 ## Control flow
 

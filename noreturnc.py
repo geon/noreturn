@@ -83,6 +83,14 @@ BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Re
 LITERALS = ("true", "false", "nil")
 # Comparisons: messages to an answer.
 OPS = ("<", ">", "<=", ">=", "==", "!=")
+# Operators: messages spelled with symbols, and the classes that have each built
+# in. Any other class may define one as a method, with the operator's arity.
+# := is not among them: it replaces a value of any class the same way.
+NUMBERS = ("Int", "Float", "Byte")
+OPERATOR_OWNERS = {"+": NUMBERS, "-": NUMBERS, "*": NUMBERS, "/": NUMBERS, "%": ("Int", "Byte"),
+                   "!": ("Bool",), "&&": ("Bool",), "||": ("Bool",),
+                   **{op: ("Bool",) for op in OPS}}
+OPERATORS = tuple(OPERATOR_OWNERS)
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
 RESERVED = {"let", "define", "length", "import", "as", "declare", *CONTROL} | set(LITERALS)
@@ -348,7 +356,10 @@ class Parser:
             if not (t.kind == "name" and t.val == "define"):
                 continue
             name, bracket = toks[k + 1], toks[k + 2]
-            if name.kind != "name" or bracket.kind != "[":
+            operator = name.kind == "op" and name.val in OPERATORS
+            if name.kind == "op" and name.val == ":=":
+                raise CompileError(t.line, "':=' is reserved: it replaces a value of any class")
+            if not (name.kind == "name" or operator) or bracket.kind != "[":
                 raise CompileError(t.line, "expected: Class define name [ receiver params | ... ]")
             params, j = [], k + 3
             while toks[j].kind == "name":
@@ -359,9 +370,14 @@ class Parser:
                 raise CompileError(t.line, "a method block needs parameters, starting with the receiver: [ items a b | ... ]")
             if name.val in RESERVED or name.val in CONTROL or name.val in CLASS_MESSAGES:
                 raise CompileError(t.line, f"'{name.val}' is reserved")
+            n = len(params) - 1
+            if operator:
+                want = BUILTINS[name.val]
+                if n != want:
+                    raise CompileError(t.line, f"'{name.val}' takes {want} argument{'' if want == 1 else 's'}")
+                continue
             if name.val in BUILTINS:
                 raise CompileError(t.line, f"'{name.val}' is a builtin message")
-            n = len(params) - 1
             if self.arity.get(name.val, n) != n:
                 raise CompileError(t.line, f"method '{name.val}' defined with different arities")
             self.arity[name.val] = n
@@ -483,7 +499,10 @@ class Parser:
                     raise CompileError(t.line, f"a class only understands define, of, field, param and format, "
                                                f"not '{t.val}'")
                 sym = self.next()
-                if sym.kind != "name":
+                if sym.kind == "op" and sym.val in OPERATORS:
+                    if target[1] in OPERATOR_OWNERS[sym.val]:
+                        raise CompileError(t.line, f"{target[1]} define {sym.val}: {target[1]} has its own {sym.val}")
+                elif sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
                 msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
             else:

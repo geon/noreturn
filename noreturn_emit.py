@@ -45,7 +45,7 @@ wait though it wasn't known to, and generating again until none does.
 """
 import re
 
-from noreturnc import BUILTINS, OPS, CompileError, c_string, let_targets
+from noreturnc import OPERATORS, BUILTINS, OPS, CompileError, c_string, let_targets
 from noreturn_types import block_key, is_block, use_key
 from noreturn_types import C_NAME_RE, Scope, c_names
 
@@ -57,6 +57,10 @@ C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint
 PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "String": "NULL",
               "Object": "NULL", "Address": "-1", "Nil": "NULL"}  # an Address is nowhere until actor binds it
 SCALARS = ("Int", "Float", "Bool", "Address")
+# How a method named for an operator is spelled in its C function's name.
+OPERATOR_NAMES = {"+": "plus", "-": "minus", "*": "times", "/": "over", "%": "mod",
+                  "!": "not", "&&": "and", "||": "or", "<": "less", ">": "greater",
+                  "<=": "atMost", ">=": "atLeast", "==": "equals", "!=": "differs"}
 
 
 def not_yet(line, what):
@@ -251,7 +255,7 @@ class Emitter:
                     for cls, given, scope in self.checker.method_instances.get(id(m.args[1]), []):
                         # A version for an abstract class is never called: no value has its class.
                         if self.classes.has_prototype(cls):
-                            fn = f"nr_m_{cls}_{m.args[0].val}"
+                            fn = f"nr_m_{cls}_{OPERATOR_NAMES.get(m.args[0].val, m.args[0].val)}"
                             if given:
                                 fn = self.new_name(fn + "_")
                             self.method_names[self.method_key(m.args[1], cls, given)] = fn
@@ -943,7 +947,9 @@ class Frame:
         a = [c for c, _ in args]
         ts = [k for _, k in args]
         release = []
-        if name == ":=":
+        if name in OPERATORS and isinstance(t, str) and self.classes.find_method(t, name):
+            self.gen_call(p, t, m, args, depth)  # the class's own operator
+        elif name == ":=":
             heap = self.em.managed(t)
             if self.em.dyn(t):
                 v = self.convert(a[0], ts[0], t, f":=: this is {self.em.display(t)}, cannot hold %s", depth, release)

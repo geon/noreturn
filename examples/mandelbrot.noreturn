@@ -41,7 +41,7 @@ Int define escape [ iterations point Complex |
 		let escaped Bool > normSquared 4.0
 		if escaped [ stop ]
 		z square
-		z add point
+		z + point
 		iterations + 1
 	]
 ]

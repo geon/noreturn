@@ -5,7 +5,8 @@
 # answers twice: to the actor it remembered, and to the sender.
 import "stdio" stdout
 
-let keeper Address run stdout [ saved |
+let keeper Address run Nil [ _ |
+	let saved stdout
 	loop [
 		receive message sender
 		let registering Bool == message 0
@@ -23,13 +24,13 @@ let keeper Address run stdout [ saved |
 
 # register registers and ends: the call to it gets nil once it has. By the
 # time asker asks, keeper's saved address reaches nothing.
-let register Address run 0 [ state |
+let register Address run Nil [ _ |
 	receive go
 	send keeper 0
 	receive registered
 ]
 call register 0 ended
-let asker Address run 0 [ state |
+let asker Address run Nil [ _ |
 	receive go from
 	send keeper 1
 	receive reply
@@ -45,10 +46,10 @@ call asker 0 gone                   # nil, once asker has ended
 # gets nil once it has ended, so its slot is free before the next starts.
 let rounds Range until 100000
 for round rounds [
-	let worker Address run round [ id | receive question ]
+	let worker Address run Nil [ _ | receive question ]
 	call worker 0 answer
 ]
-let probe Address run 0 [ state | receive message ]
+let probe Address run Nil [ _ | receive message ]
 let line String
 line append "after 100000 actors, a new actor is " append probe
 send stdout line

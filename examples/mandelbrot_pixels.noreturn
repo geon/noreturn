@@ -75,15 +75,15 @@ for y rows [
 		let spot Spot
 		spot.x := x
 		spot.y := y
-		let worker Address run spot [ pixel |
+		let worker Address run Nil [ _ |
 			receive go sender
 			# Row 0 is the top: the imaginary part goes down the image.
 			let rowOffset halfHeight
-			rowOffset - pixel.y
+			rowOffset - spot.y
 			let im 0.0
 			im fromInt rowOffset
 			im * step + centerIm
-			let column pixel.x
+			let column spot.x
 			column - halfWidth
 			let re 0.0
 			re fromInt column
@@ -93,8 +93,8 @@ for y rows [
 			let iterations 0
 			iterations escape point
 			let result Shaded
-			result.x := pixel.x
-			result.y := pixel.y
+			result.x := spot.x
+			result.y := spot.y
 			result.index shade iterations
 			send sender result
 		]

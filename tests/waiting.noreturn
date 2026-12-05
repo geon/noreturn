@@ -7,7 +7,7 @@ import "stdio" stdout
 
 # Answers each Int it is asked with twice the Int.
 let Doubler Address of Int
-let doubler Doubler run 0 [ state |
+let doubler Doubler run Nil [ _ |
 	loop [
 		receive number sender
 		let twice number
@@ -102,7 +102,7 @@ Int define tally [ count |
 		Int [ amount | count + amount ]
 		else [ ]
 ]
-let counter Address run 0 [ initial |
+let counter Address run Nil [ _ |
 	let state Counter
 	state.name := "counted"
 	state.count tally

@@ -6,7 +6,8 @@
 # relay remembers who registered (message 0), then forwards everything else to them.
 import "stdio" stdout
 
-let relay Address run stdout [ target |
+let relay Address run Nil [ _ |
+	let target stdout
 	loop [
 		receive message sender
 		let registering Bool == message 0
@@ -18,7 +19,7 @@ let relay Address run stdout [ target |
 
 # waiter waits for main, replies, then waits for a go-ahead that only main can
 # trigger, after main has resumed.
-let waiter Address run 0 [ state |
+let waiter Address run Nil [ _ |
 	receive start from
 	send relay 0
 	send from 1
@@ -39,7 +40,7 @@ receive done
 
 # 2. Fairness: an actor that keeps messaging itself doesn't starve another,
 #    even on one thread (NR_THREADS=1): it spins until the other stops it.
-let spinner Address run 0 [ state |
+let spinner Address run Nil [ _ |
 	loop [
 		receive message sender
 		match message
@@ -51,7 +52,7 @@ let spinner Address run 0 [ state |
 			else [ ]
 	]
 ]
-let late Address run 0 [ state |
+let late Address run Nil [ _ |
 	receive message
 	send stdout "late got its message"
 	send spinner "the spinner stops"

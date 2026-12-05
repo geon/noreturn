@@ -24,7 +24,8 @@ let Session Address of Line
 #   a Connection  joins
 #   a String      is sent to everyone
 #   a Leave       its connection leaves
-let room Room run Connections [ members |
+let room Room run Nil [ _ |
+	let members Connections
 	loop [
 		receive message
 		match message
@@ -35,22 +36,22 @@ let room Room run Connections [ members |
 ]
 
 # The lobby listens: for each new connection it starts a session.
-let lobby Listener run 0 [ state |
+let lobby Listener run Nil [ _ |
 	loop [
 		receive message
 		match message
 			Connection [ connection |
-				let session Session run connection [ client |
+				let session Session run Nil [ _ |
 					let attach Attach
-					send client attach        # client's lines now come to this session
-					send client "your name?\n"
+					send connection attach        # connection's lines now come to this session
+					send connection "your name?\n"
 					receive answer
 					match answer
 						String [ name |
-							send room client
+							send room connection
 							let hello String
 							hello append "welcome to the room, " append name append "\n"
-							send client hello
+							send connection hello
 
 							loop [
 								receive line          # nil when the client disconnects
@@ -64,7 +65,7 @@ let lobby Listener run 0 [ state |
 							]
 
 							let left Leave
-							left.connection := client
+							left.connection := connection
 							send room left
 							let bye String
 							bye append name append " left\n"

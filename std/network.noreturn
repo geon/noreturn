@@ -1,7 +1,7 @@
 # network.noreturn: TCP on 127.0.0.1, as actors.
 #
 #     import "network" Listen Listener network Connection Attach Close
-#     let lobby Listener run 0 [ state | ... ]
+#     let lobby Listener run Nil [ _ | ... ]
 #     let listen Listen
 #     listen.port := 8080
 #     listen.listener := lobby
@@ -226,7 +226,7 @@ let Acceptor Record field fd Int field listener Listener
 
 # The network: send it a Listen to listen on 127.0.0.1 at its port.
 let Network Address of Listen
-let network Network run 0 [ state |
+let network Network run Nil [ _ |
 	loop [
 		receive request
 		let port request.port
@@ -250,8 +250,8 @@ let network Network run 0 [ state |
 		let acceptorState Acceptor
 		acceptorState.fd := fd
 		acceptorState.listener := request.listener
-		let acceptor Address run acceptorState [ socket |
-			let fd socket.fd
+		let acceptor Address run Nil [ _ |
+			let fd acceptorState.fd
 			loop [
 				receive ready
 				let client -1
@@ -263,11 +263,14 @@ let network Network run 0 [ state |
 				if accepted [
 					let connectionState ConnectionState
 					connectionState.fd := client
-					connectionState.listener := socket.listener
-					let inbox Inbox run connectionState [ connection | connection serve ]
+					connectionState.listener := acceptorState.listener
+					let inbox Inbox run Nil [ _ |
+						let state connectionState
+						state serve
+					]
 					let connection Connection
 					connection := inbox
-					send socket.listener connection
+					send acceptorState.listener connection
 				]
 			]
 		]

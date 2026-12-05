@@ -100,7 +100,8 @@ let Tally Record
 	field count Int
 	field sum Int
 let Adder Address of Int
-let tally Adder run Tally [ counts |
+let tally Adder run Nil [ _ |
+	let counts Tally
 	loop [
 		receive amount            # an Int
 		counts.count + 1

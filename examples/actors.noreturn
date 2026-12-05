@@ -5,7 +5,8 @@
 import "stdio" stdout
 
 let Counter Address of Int
-let counter Counter run 0 [ total |
+let counter Counter run Nil [ _ |
+	let total 0
 	loop [
 		receive amount sender     # an Int: what a Counter takes
 		let asking Bool == amount 0

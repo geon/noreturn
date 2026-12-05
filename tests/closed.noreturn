@@ -46,7 +46,7 @@ line append number append " " append text append " " append wide append " " appe
 send stdout line
 
 # echo sends back what it gets: an Object, checked where it is received.
-let echo Address run 0 [ state | loop [ receive message sender; send sender message ] ]
+let echo Address run Nil [ _ | loop [ receive message sender; send sender message ] ]
 let answer Shape
 call echo 7 answer                      # an Int: one of Shape's classes
 shapes add answer

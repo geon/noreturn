@@ -62,18 +62,18 @@ let Row Record
 
 let rows Range until height
 for y rows [
-	let worker Address run y [ row |
+	let worker Address run Nil [ _ |
 		receive go sender
 		# Row 0 is the top: the imaginary part goes down the image.
 		let halfHeight height
 		halfHeight / 2
 		let im 0.0
 		let rowOffset halfHeight
-		rowOffset - row
+		rowOffset - y
 		im fromInt rowOffset
 		im * step + centerIm
 		let line Row
-		line.y := row
+		line.y := y
 		let columns Range until width
 		for x columns [
 			let re 0.0

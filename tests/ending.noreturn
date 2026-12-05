@@ -14,7 +14,8 @@ let numbers Ints
 numbers push 1 push 2 push 3
 let base 10
 
-let echo Address run numbers [ items |
+let echo Address run Nil [ _ |
+	let items numbers
 	items push 4                    # its own copy
 	loop [
 		receive message sender
@@ -42,7 +43,7 @@ line append "replies: " append first append " " append second append ", numbers 
 send stdout line
 send echo "reaches nothing"
 
-let next Address run 0 [ state | receive message ]
+let next Address run Nil [ _ | receive message ]
 line := "a new actor reuses the slot: "
 line append next
 send stdout line
@@ -51,11 +52,11 @@ let rounds 0
 loop [
 	let more Bool < rounds 1000
 	unless more [ stop ]
-	let worker Address run rounds [ round | receive message ]
+	let worker Address run Nil [ _ | receive message ]
 	call worker 0 answer
 	rounds + 1
 ]
-let last Address run 0 [ state | receive message ]
+let last Address run Nil [ _ | receive message ]
 line := "after 1000 actors that ended: "
 line append last
 send stdout line

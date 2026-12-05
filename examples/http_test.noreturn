@@ -38,14 +38,14 @@ Response define route [ response request Request |
 ]
 
 # Every connection gets a session of its own.
-let server Listener run 0 [ state |
+let server Listener run Nil [ _ |
 	loop [
 		receive message
 		match message
 			Connection [ connection |
-				let session Address run connection [ client |
+				let session Address run Nil [ _ |
 					let request Request
-					request readFrom client
+					request readFrom connection
 					let response Response
 					ifElse request.complete
 						[ response route request ]
@@ -53,7 +53,7 @@ let server Listener run 0 [ state |
 							response.status := 400
 							response.body append "bad request\n"
 						]
-					response sendTo client
+					response sendTo connection
 				]
 			]
 			Nil [ ]

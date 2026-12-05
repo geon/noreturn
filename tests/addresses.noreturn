@@ -12,7 +12,8 @@ let Msg Object of Int String Nil
 let Counter Address of Msg
 let Words Address of String
 
-let counter Counter run 0 [ total |
+let counter Counter run Nil [ _ |
+	let total 0
 	loop [
 		receive message
 		match message
@@ -37,7 +38,7 @@ let anything Address
 words := anything
 
 # A plain actor answers with the length of what it got.
-let measure Address run 0 [ state |
+let measure Address run Nil [ _ |
 	loop [
 		receive word sender
 		let text String
@@ -45,7 +46,7 @@ let measure Address run 0 [ state |
 		send sender text.length
 	]
 ]
-let asker Words run 0 [ state |
+let asker Words run Nil [ _ |
 	send measure "four"
 	receive answer
 	send stdout answer

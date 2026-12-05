@@ -224,7 +224,7 @@ reads as `Object of Circle Nil Square`.
 
 ## Actors
 
-`address run value [ state | ... ]` makes address a new actor, which runs the
+`address run value [ _ | ... ]` makes address a new actor, which runs the
 block once, on a copy of value, on one of the pool's threads. An actor has no
 stack of its own: code that can wait (a `receive`, a `call`, or a method or
 block that reaches one) keeps its variables in frames on the heap, so a

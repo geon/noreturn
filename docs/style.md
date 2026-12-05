@@ -9,7 +9,6 @@ parameters, `for` variables and an actor's state.
 
     let count 0                       not: let n 0
     Array define each [ items action Block | ... ]      not: [ items f Block ]
-    let shop Address run 0 [ state | ... ]              not: [ s | ... ]
 
 - A single letter needs a very good reason: `x`, `y`, `z` for coordinates,
   `u`, `v` for surface coordinates, `z` for the complex number in a formula
@@ -20,6 +19,10 @@ parameters, `for` variables and an actor's state.
 - A method changes its parameters directly; they are its own copies. Copy one
   first (`let remaining count`) only if the original is read again afterwards.
 - A temporary says what it holds: `dySquared`, not `t`.
+- An actor starts with `run Nil [ _ | ... ]`, and `_` is never read or
+  changed. The actor declares its state with `let` at the top of the block,
+  and uses values from where it was made directly, copying one only to
+  change it.
 - Classes are capitalized, an array class is the plural of its element
   (`let Points Array of Point`), and values are camelCase.
 

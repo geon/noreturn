@@ -5,7 +5,8 @@ import "stdio" stdout
 import "./geometry" Point
 
 let Tally Address of Point
-let tally Tally run 0 [ total |
+let tally Tally run Nil [ _ |
+	let total 0
 	loop [
 		receive point             # a Point
 		total + point.x + point.y

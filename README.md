@@ -306,10 +306,11 @@ loop [
 
 ## Actors
 
-An address is a plain value you can pass around. A new one is nowhere. `run` makes its receiver the address of a new actor, which runs a block once, on its own copy of a value. The block takes messages with `receive`, so an actor that serves many messages loops:
+An address is a plain value you can pass around. A new one is nowhere. `run` makes its receiver the address of a new actor, which runs a block once, on its own copy of a value. By convention the value is `Nil` and the parameter `_`, never used: the actor declares its state with `let`, and reads what it needs from where it was made. The block takes messages with `receive`, so an actor that serves many messages loops:
 
 ```
-let counter Address run 0 [ total |
+let counter Address run Nil [ _ |
+	let total 0
 	loop [
 		receive amount sender     # waits for the next message; sender is who sent it
 		total + amount
@@ -323,7 +324,7 @@ receive reply               # suspends this actor until a message arrives
 The actor's variables are the block's own, so they last as long as it runs. It starts at the next turn, without waiting for a message, and ends when the block returns: messages still queued for it are dropped. A session that serves one client is straight-line code:
 
 ```
-let session Address run client [ client |
+let session Address run Nil [ _ |
 	send client 0             # ask the connection for a line
 	receive line              # this session waits; others go on
 	...
@@ -338,7 +339,8 @@ An address can say what it takes. `Address of M` takes only M, so sending anythi
 let RoomMessage Object of Address String Leave
 let Room Address of RoomMessage
 
-let room Room run AddressArray [ members |
+let room Room run Nil [ _ |
+	let members AddressArray
 	loop [
 		receive message           # a RoomMessage
 		match message
@@ -355,7 +357,7 @@ An address that takes more can be held where one that takes less is wanted, and 
 `receive` in the block reads the actor's own mailbox, so requests and replies to its own requests arrive in one queue. To ask and wait for the answer alone, use `call`: it sends from an address made for the call, waits for the first message to it, and frees it, so requests that arrive meanwhile wait their turn in the actor's mailbox:
 
 ```
-let shop Address run 0 [ state |
+let shop Address run Nil [ _ |
 	loop [
 		receive order sender
 		let price 0

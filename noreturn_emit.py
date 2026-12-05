@@ -53,9 +53,9 @@ from noreturn_types import C_NAME_RE, Scope, c_names
 
 # The C type of each built-in class the back end knows.
 C_TYPES = {"Int": "int64_t", "Float": "double", "Bool": "uint8_t", "Byte": "uint8_t",
-           "String": "NrString *", "Object": "NrBox *", "Address": "int64_t"}
+           "String": "NrString *", "Object": "NrBox *", "Address": "int64_t", "Nil": "void *"}
 PROTOTYPES = {"Int": "0", "Float": "0.0", "Bool": "0", "String": "NULL",
-              "Object": "NULL", "Address": "-1"}  # an Address is nowhere until actor binds it
+              "Object": "NULL", "Address": "-1", "Nil": "NULL"}  # an Address is nowhere until actor binds it
 SCALARS = ("Int", "Float", "Bool", "Address")
 
 
@@ -380,6 +380,8 @@ class Emitter:
         """A C expression: whether x and y, of class cls, are equal. Inside
         arrays and records, Objects of different classes are just unequal."""
         cls = self.plain(cls)
+        if cls == "Nil":  # holds nothing: always NULL
+            return "1"
         if cls in SCALARS:
             return f"({x} == {y})"
         if self.dyn(cls):
@@ -716,7 +718,10 @@ class Frame:
         if name[0].isupper():
             name = self.em.checker.class_named(name, self.scope, line)
             return self.em.prototype(name, line), self.em.plain(name)
-        return self.var(name, line)
+        c, t = self.var(name, line)
+        if t == "Nil":  # holds nothing: read as nil itself
+            return "NULL", t
+        return c, t
 
     def index(self, g, line):
         if isinstance(g, int):

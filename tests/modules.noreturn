@@ -27,14 +27,14 @@ send stdout line
 # Each actor answers a call with its greeting, so they print in order.
 let greeting "hello"
 String define greet [ text | text append greeting ]
-let early Address run 0 [ state |
+let early Address run Nil [ _ |
 	receive question sender
 	let reply String
 	reply greet
 	send sender reply
 ]
 greeting := "hi"
-let late Address run 0 [ state |
+let late Address run Nil [ _ |
 	receive question sender
 	let reply String
 	reply greet

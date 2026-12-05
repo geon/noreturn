@@ -8,7 +8,7 @@ import "stdio" stdout
 
 let Shop Address of String
 
-let prices Shop run 0 [ state |
+let prices Shop run Nil [ _ |
 	loop [
 		receive item sender               # a String
 		let price 5
@@ -21,7 +21,7 @@ let prices Shop run 0 [ state |
 
 # The shop asks prices for each order's price, while more orders queue up
 # behind; a receive there would have taken the next order as the price.
-let shop Shop run 0 [ state |
+let shop Shop run Nil [ _ |
 	loop [
 		receive order sender
 		let price 0
@@ -49,7 +49,7 @@ send stdout line
 
 # An actor that ends without answering, or has ended, answers nil: no answer
 # can come anymore.
-let quitter Address run 0 [ state | receive question ]
+let quitter Address run Nil [ _ | receive question ]
 call quitter "anyone there?" answer
 let line String
 line append "an actor that ended while asked: " append answer

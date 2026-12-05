@@ -10,7 +10,9 @@ for expected in examples/*.expected; do
     base="${expected%.expected}"
     python3 noreturnc.py "$base.noreturn"
     cc $CFLAGS -o "build/$base" "build/$base.c" -lm
-    if "./build/$base" | diff -u "$expected" -; then
+    args=""
+    case "$base" in examples/mandelbrot*) args="build/$base.bmp" ;; esac  # the image they write
+    if "./build/$base" $args | diff -u "$expected" -; then
         echo "ok   $base.noreturn"
     else
         echo "FAIL $base.noreturn"; fail=1

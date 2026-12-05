@@ -1099,7 +1099,13 @@ static void nr_on_fault(int sig, siginfo_t *info, void *uc) {
     signal(sig, SIG_DFL);
 }
 
-static void nr_start(void) {
+/* The command line, as main got it, for C text in libraries (std/process). */
+static int nr_argc;
+static char **nr_argv;
+
+static void nr_start(int argc, char **argv) {
+    nr_argc = argc;
+    nr_argv = argv;
     nr_page = (size_t)sysconf(_SC_PAGESIZE);
     signal(SIGPIPE, SIG_IGN); /* writing to a closed socket must not end the program */
     static char altstack[64 * 1024];

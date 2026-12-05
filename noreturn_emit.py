@@ -305,7 +305,7 @@ class Emitter:
         # The program is a task, like an actor; the process's thread waits for the end.
         out.extend(["static int nr_program(NrFrame *f) {", "    switch (f->at) {", "    case 0:;"] + program
                    + ["    }", "    nr_main_ended = 1;", "    return NR_DONE;", "}"])
-        out.append("int main(void) { nr_start(); nr_run_main(nr_program); return 0; }")
+        out.append("int main(int argc, char **argv) { nr_start(argc, argv); nr_run_main(nr_program); return 0; }")
         return "\n".join(out) + "\n"
 
     # -- made when needed: formats only boxes need, and blocks

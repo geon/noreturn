@@ -1,0 +1,35 @@
+# process.noreturn: the running program's command line, and its end.
+#
+#     import "stdio" stderr
+#     import "process" process
+#     let given Bool > process.arguments.length 0
+#     unless given [
+#         send stderr "usage: program output.bmp"
+#         process exit 2
+#     ]
+#     let path process.arguments.0
+#
+# process.arguments are the command line's arguments, after the program's
+# name. `process exit status` ends the program at once, from the main
+# program or any actor, with that exit status; what was sent to stdout and
+# stderr before it is printed.
+
+let Strings Array of String
+let Process Record field arguments Strings
+
+Process define exit [ p status Int |
+    ` fflush(stdout); fflush(stderr); exit((int)$status); `
+]
+
+let process Process
+let count 0
+` $count = nr_argc; `
+let k 1
+loop [
+    let more Bool < k count
+    unless more [ stop ]
+    let argument String
+    ` nr_str_append(&$argument, nr_argv[$k], (long)strlen(nr_argv[$k])); `
+    process.arguments push argument
+    k + 1
+]

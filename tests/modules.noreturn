@@ -8,15 +8,13 @@ import "./lib/shapes" Box unit scale as factor Ints as Numbers
 let box unit
 box grow
 box grow
-let boxArea 0
-boxArea area box
+let boxArea Int area box
 let extra Numbers
 extra push factor
 let offset 1000
 Int define shifted [ result amount Int | result := amount + offset ]
 offset := 7
-let shiftedFive 0
-shiftedFive shifted 5
+let shiftedFive Int shifted 5
 let line String
 line append boxArea append " " append box.width append " " append box.tags.length append " " append box.tags.1
 line append " " append box.tags.2 append " " append factor append " " append unit.tags.length append " " append shiftedFive

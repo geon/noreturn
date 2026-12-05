@@ -19,6 +19,9 @@ parameters, `for` variables and an actor's state.
 - A method changes its parameters directly; they are its own copies. Copy one
   first (`let remaining count`) only if the original is read again afterwards.
 - A temporary says what it holds: `dySquared`, not `t`.
+- A value that is set before it is read starts as its class:
+  `let written Bool writeFile path text`, `let ok Bool`. A literal start,
+  `let allCorrect true`, says that start value matters.
 - An actor starts with `run Nil [ _ | ... ]`, and `_` is never read or
   changed. The actor declares its state with `let` at the top of the block,
   and uses values from where it was made directly, copying one only to

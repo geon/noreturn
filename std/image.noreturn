@@ -59,13 +59,11 @@ Int define pixelIndex [ index picture Image x Int y Int |
 ]
 
 Image define plot [ picture x Int y Int entry Int |
-	let index 0
-	index pixelIndex picture x y
+	let index Int pixelIndex picture x y
 	picture.pixels put index entry
 ]
 
 Int define pixelAt [ entry picture Image x Int y Int |
-	let index 0
-	index pixelIndex picture x y
+	let index Int pixelIndex picture x y
 	entry := picture.pixels.index
 ]

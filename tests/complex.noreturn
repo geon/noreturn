@@ -31,13 +31,12 @@ line append sum append " " append difference append " " append product append " 
 line append " " append squared append " " append same append " " append conjugate append " " append negated append " " append scaled
 send stdout line
 
-let squaredMagnitude 0.0
-squaredMagnitude norm second
-let magnitude 0.0
+let squaredMagnitude Float norm second
+let magnitude Float
 let threeFour Complex
 threeFour set 3.0 4.0
 magnitude modulus threeFour
-let angle 0.0
+let angle Float
 let up Complex
 up set 0.0 1.0
 angle argument up
@@ -52,8 +51,7 @@ Int define escape [ iterations point Complex |
 	loop [
 		let more Bool < iterations 100
 		unless more [ stop ]
-		let size 0.0
-		size norm z
+		let size Float norm z
 		let escaped Bool > size 4.0
 		if escaped [ stop ]
 		z square
@@ -65,10 +63,8 @@ let inside Complex
 inside set -0.5 0.5
 let outside Complex
 outside set 1.0 1.0
-let insideIterations 0
-insideIterations escape inside
-let outsideIterations 0
-outsideIterations escape outside
+let insideIterations Int escape inside
+let outsideIterations Int escape outside
 let line String
 line append "inside " append insideIterations append ", outside " append outsideIterations
 send stdout line

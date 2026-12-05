@@ -14,10 +14,8 @@ picture addColor 0 0 0
 picture addColor 255 0 0
 picture plot 0 0 1
 picture plot 2 1 1
-let corner 0
-corner pixelAt picture 2 1
-let middle 0
-middle pixelAt picture 1 0
+let corner Int pixelAt picture 2 1
+let middle Int pixelAt picture 1 0
 
 let bytes String
 bytes appendBMP picture

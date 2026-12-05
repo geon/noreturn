@@ -14,7 +14,7 @@ copy.0 := 5
 original bump original
 original setFirst original
 let count 0
-let remainder 0
+let remainder Int
 count + 17
 remainder := count
 remainder % 5

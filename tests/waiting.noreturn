@@ -22,9 +22,9 @@ let Pair Record
 
 # Both halves of a pair doubled, by asking: a record parameter kept across waits.
 Int define doubleBoth [ total pair Pair |
-	let left 0
+	let left Int
 	call doubler pair.left left
-	let right 0
+	let right Int
 	call doubler pair.right right
 	total := left
 	total + right
@@ -49,8 +49,7 @@ Int define power [ result exponent Int |
 let pair Pair
 pair.left := 3
 pair.right := 4
-let total 0
-total doubleBoth pair
+let total Int doubleBoth pair
 let line String
 line append "doubled both: " append total
 send stdout line
@@ -79,12 +78,12 @@ send stdout line
 let sum 0
 let firstFour Range until 4
 for number firstFour [
-	let doubled 0
+	let doubled Int
 	call doubler number doubled
 	sum + doubled
 ]
 for number numbers [
-	let doubled 0
+	let doubled Int
 	call doubler number doubled
 	sum + doubled
 ]

@@ -72,9 +72,7 @@ descent find positions [ answer position |
 	let previous position - 1
 	answer > random.previous random.position
 ]
-let sorted true
-let unsorted Bool != descent -1
-if unsorted [ sorted := false ]
+let sorted Bool == descent -1
 
 let lowest random.0
 let highest random.lastRandom

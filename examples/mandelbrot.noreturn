@@ -25,8 +25,7 @@ let centerIm 0.13182590420531197
 let viewWidth 0.000000002          # 2e-9: about a billion times closer than the whole set
 let limit 4000                      # iterations before a point counts as inside
 let step viewWidth                  # the distance between two pixels
-let floatWidth 0.0
-floatWidth fromInt width
+let floatWidth Float fromInt width
 step / floatWidth
 let halfWidth width
 halfWidth / 2
@@ -38,8 +37,7 @@ Int define escape [ iterations point Complex |
 	loop [
 		let more Bool < iterations limit
 		unless more [ stop ]
-		let normSquared 0.0
-		normSquared norm z
+		let normSquared Float norm z
 		let escaped Bool > normSquared 4.0
 		if escaped [ stop ]
 		z square
@@ -67,7 +65,7 @@ for y rows [
 		# Row 0 is the top: the imaginary part goes down the image.
 		let halfHeight height
 		halfHeight / 2
-		let im 0.0
+		let im Float
 		let rowOffset halfHeight
 		rowOffset - y
 		im fromInt rowOffset
@@ -76,17 +74,15 @@ for y rows [
 		line.y := y
 		let columns Range until width
 		for x columns [
-			let re 0.0
+			let re Float
 			let column x
 			column - halfWidth
 			re fromInt column
 			re * step + centerRe
 			let point Complex
 			point set re im
-			let iterations 0
-			iterations escape point
-			let index 0
-			index shade iterations
+			let iterations Int escape point
+			let index Int shade iterations
 			line.pixels push index
 		]
 		send sender line
@@ -101,8 +97,7 @@ picture size width height
 picture addColor 0 0 0
 let shades Range from 1 until 256
 for level shades [
-	let fraction 0.0
-	fraction fromInt level
+	let fraction Float fromInt level
 	fraction / 255.0
 	let rest 1.0
 	rest - fraction
@@ -112,12 +107,9 @@ for level shades [
 	green * rest * rest * fraction * fraction * 255.0
 	let blue 8.5
 	blue * rest * rest * rest * fraction * 255.0
-	let redByte 0
-	redByte fromFloat red
-	let greenByte 0
-	greenByte fromFloat green
-	let blueByte 0
-	blueByte fromFloat blue
+	let redByte Int fromFloat red
+	let greenByte Int fromFloat green
+	let blueByte Int fromFloat blue
 	picture addColor redByte greenByte blueByte
 ]
 
@@ -134,8 +126,7 @@ for y rows [
 	]
 ]
 
-let written false
-written writeBMP path picture
+let written Bool writeBMP path picture
 let report String
 report append "written: " append written append ", " append width append " by " append height
 report append ", " append inside append " pixels inside the set"

@@ -13,11 +13,9 @@ send stdout line
 
 # Ints and Floats never mix: convert with fromInt and fromFloat.
 let seven 7
-let halved 0.0
-halved fromInt seven
-halved / 2.0                  # 3.5
-let whole 0
-whole fromFloat halved          # 3: the fraction goes
+let halved Float fromInt seven
+halved / 2.0                    # 3.5
+let whole Int fromFloat halved  # 3: the fraction goes
 let line String
 line append "7 / 2 = " append halved append ", whole " append whole
 send stdout line

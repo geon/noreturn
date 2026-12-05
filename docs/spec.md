@@ -121,7 +121,7 @@ Control flow is statements, not messages:
 
 A condition is a Bool variable, set by comparisons beforehand:
 
-    let more false
+    let more Bool
     loop [
         more < index 10
         unless more [ stop ]

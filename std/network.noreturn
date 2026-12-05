@@ -233,7 +233,7 @@ let network Network run Nil [ _ |
 		let nowhere Address
 		let lost Bool == request.listener nowhere
 		if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
-		let fd -1
+		let fd Int
 		`
 			if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
 			int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
@@ -254,7 +254,7 @@ let network Network run Nil [ _ |
 			let fd acceptorState.fd
 			loop [
 				receive ready
-				let client -1
+				let client Int
 				`
 					$client = accept((int)$fd, NULL, NULL);
 					nr_watch((int)$fd, nr_actor_address());

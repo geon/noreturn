@@ -69,9 +69,7 @@ send stdout line
 let other Point
 other.x := 13
 other.y := 14
-let same false
-let equal Bool == other moved
-if equal [ same := true ]
+let same Bool == other moved
 let line String
 line append "other == moved: " append same
 send stdout line

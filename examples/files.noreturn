@@ -8,8 +8,7 @@ let path "/tmp/noreturn-files-example.txt"
 
 let note String
 note append "first line\n" append "second line\n"
-let written false
-written writeFile path note
+let written Bool writeFile path note
 let line String
 line append "written: " append written
 send stdout line
@@ -38,10 +37,9 @@ let line String
 line append "missing file: " append missing
 send stdout line
 
-let failed true
-failed writeFile "/tmp/no/such/directory/file.txt" "x"
+let writtenMissing Bool writeFile "/tmp/no/such/directory/file.txt" "x"
 let line String
-line append "write into a missing directory: " append failed
+line append "write into a missing directory: " append writtenMissing
 send stdout line
 
 # The files actor does the same in an actor of its own for each request: the

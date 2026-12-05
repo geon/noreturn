@@ -24,7 +24,7 @@ let prices Shop run Nil [ _ |
 let shop Shop run Nil [ _ |
 	loop [
 		receive order sender
-		let price 0
+		let price Int
 		call prices order price          # an Int answer, checked as it comes
 		let line String
 		line append order append " costs " append price

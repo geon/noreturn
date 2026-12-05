@@ -25,10 +25,8 @@ truncated truncate
 let root 2.0
 root sqrt
 let integer 7
-let asFloat 0.0
-asFloat fromInt integer
-let asInt 0
-asInt fromFloat truncated
+let asFloat Float fromInt integer
+let asInt Int fromFloat truncated
 let less Bool < tenth two
 line append two append " " append tenth append " " append twoThirds append " " append avogadro append " " append infinity append " " append negativeInfinity
 line append " " append nan append " " append big append " " append rounded append " " append truncated append " " append root

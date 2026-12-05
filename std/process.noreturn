@@ -22,7 +22,7 @@ Process define exit [ program status Int |
 ]
 
 let process Process
-let argumentCount 0
+let argumentCount Int
 ` $argumentCount = nr_argc; `
 let index 1
 loop [

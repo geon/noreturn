@@ -41,7 +41,7 @@ answer report
 # call sends from an address of its own and waits for the answer to it, so
 # nothing else sent to the main program is taken for it. fetched is an Int, so the
 # answer is checked as it arrives.
-let fetched 0
+let fetched Int
 call counter 0 fetched
 
 let line String

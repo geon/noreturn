@@ -80,7 +80,7 @@ let files Files run Nil [ _ |
 				let reader Address run Nil [ _ |
 					let path read.path
 					let contents String
-					let ok false
+					let ok Bool
 					` $ok = nr_read_file($path, &$contents); `
 					ifElse ok [ send requester contents ] [ send requester nil ]
 				]
@@ -89,7 +89,7 @@ let files Files run Nil [ _ |
 				let writer Address run Nil [ _ |
 					let path write.path
 					let text write.text
-					let ok false
+					let ok Bool
 					` $ok = nr_write_file($path, $text); `
 					send requester ok
 				]

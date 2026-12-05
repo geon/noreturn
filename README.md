@@ -463,6 +463,7 @@ The whole program is still checked and compiled together, into one C file. See `
 ```
 python3 noreturnc.py examples/quicksort.noreturn --run
 python3 noreturnc.py program.noreturn -I my-libraries --run
+python3 noreturnc.py examples/mandelbrot.noreturn --run mandelbrot.bmp   # after --run: the program's arguments
 ./run_tests.sh
 benchmarks/run.py
 ```

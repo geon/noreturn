@@ -2,10 +2,12 @@
 """noreturnc: compiles noreturn source to C.
 
 Usage:
-    noreturnc.py program.noreturn [-o program.c] [--run]
+    noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run [argument...]]
 
 Without -o, the C goes to build/, at the source's path from the working
-directory: examples/sieve.noreturn becomes build/examples/sieve.c.
+directory: examples/sieve.noreturn becomes build/examples/sieve.c. --run
+compiles the C and runs the program, with everything after --run as its
+arguments.
 
 See README.md and docs/spec.md for the language. In short:
 
@@ -868,7 +870,7 @@ class Compiler:
 
 
 def main(argv):
-    args, lib_dirs, out_path, run = [], [], None, False
+    args, lib_dirs, out_path, run, program_args = [], [], None, False, []
     rest = iter(argv[1:])
     for a in rest:
         if a == "-o":
@@ -879,10 +881,11 @@ def main(argv):
             lib_dirs.append(a[2:])
         elif a == "--run":
             run = True
+            program_args = list(rest)  # the program's own arguments
         else:
             args.append(a)
     if len(args) != 1 or "" in lib_dirs:
-        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run]",
+        print("usage: noreturnc.py program.noreturn [-o program.c] [-I library-dir]... [--run [argument...]]",
               file=sys.stderr)
         return 2
     src_path = args[0]
@@ -916,7 +919,7 @@ def main(argv):
     if run:
         exe = os.path.abspath(os.path.splitext(out_path)[0])  # a bare name would be looked up on PATH
         subprocess.run(["cc", "-O2", "-std=gnu11", "-Wall", "-fwrapv", "-pthread", "-o", exe, out_path, "-lm"], check=True)
-        return subprocess.run([exe]).returncode
+        return subprocess.run([exe] + program_args).returncode
     return 0
 
 

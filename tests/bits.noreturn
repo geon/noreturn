@@ -1,0 +1,36 @@
+# bits.noreturn: bitwise operations on Ints, two's complement, then a shift
+# by too much, which stops the program.
+
+import "stdio" stdout
+
+let masked 12
+masked bitAnd 10
+let combined 12
+combined bitOr 3
+let flipped 12
+flipped bitXor 10
+let inverted 0
+inverted bitNot
+let line String
+line append masked append " " append combined append " " append flipped append " " append inverted
+send stdout line
+
+let up 3
+up shiftLeft 4
+let top 1
+top shiftLeft 63               # the sign bit: the smallest Int
+let lost 3
+lost shiftLeft 63              # the bit past the top is lost
+let down 100
+down shiftRight 3
+let negative -100
+negative shiftRight 3          # rounds down: -13
+let rounded 13
+rounded + 3 bitAnd -4          # up to a multiple of 4
+let line2 String
+line2 append up append " " append top append " " append lost append " " append down
+line2 append " " append negative append " " append rounded
+send stdout line2
+
+let tooFar 1
+tooFar shiftLeft 64

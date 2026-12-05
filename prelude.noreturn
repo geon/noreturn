@@ -23,6 +23,28 @@ Float define fromInt [ number integer Int | `$number = (double)$integer;` ]
 # `integer fromFloat number`: integer becomes number without its fraction.
 Int define fromFloat [ integer number Float | `$integer = (int64_t)$number;` ]
 
+# Bitwise operations on an Int's 64 bits, two's complement.
+Int define bitAnd [ number mask Int | `$number &= $mask;` ]
+Int define bitOr [ number bits Int | `$number |= $bits;` ]
+Int define bitXor [ number bits Int | `$number ^= $bits;` ]
+Int define bitNot [ number | `$number = ~$number;` ]
+# `number shiftLeft count`: the bits move up; those past the top are lost, as
+# an Int wraps. count is 0 to 63.
+Int define shiftLeft [ number count Int |
+	`
+		if ($count < 0 || $count > 63) nr_fail("shiftLeft: can't shift by %lld; 0 to 63", (long long)$count);
+		$number = (int64_t)((uint64_t)$number << $count);
+	`
+]
+# `number shiftRight count`: the bits move down, the sign filling in from the
+# top, so a shift by n is a division by 2^n rounded down. count is 0 to 63.
+Int define shiftRight [ number count Int |
+	`
+		if ($count < 0 || $count > 63) nr_fail("shiftRight: can't shift by %lld; 0 to 63", (long long)$count);
+		$number >>= $count;
+	`
+]
+
 # ---- Formats: how append writes the built-in classes. A program replaces any
 # of these with its own `format`, as with any class. appendFields is built in:
 # it writes a record's fields, each by its class's format.

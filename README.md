@@ -129,7 +129,7 @@ let whole 0
 whole fromFloat real   # real without its fraction; an error if it doesn't fit
 ```
 
-An Int wraps when it overflows: the largest plus 1 is the smallest. `%` is for Ints. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`, prelude methods written in C text, like `fromInt` and `fromFloat`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
+An Int wraps when it overflows: the largest plus 1 is the smallest. `%` is for Ints, and so are the bitwise `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `shiftLeft` and `shiftRight` (which keeps the sign, so it divides by a power of 2 rounding down), on the Int's 64 bits in two's complement. A Float understands `sqrt`, `floor`, `ceil`, `round` and `truncate`, prelude methods written in C text, like `fromInt` and `fromFloat`. Float division follows IEEE 754: dividing by zero gives an infinity, and NaN equals nothing, itself included. A Float is written with the fewest digits that read back as the same number, always with a point or an exponent: `2.0`, `0.1`. See `examples/floats.noreturn`.
 
 ## Arrays and ranges
 

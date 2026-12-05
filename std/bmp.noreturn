@@ -19,7 +19,7 @@ String define pushLittleEndian [ out value Int bytes Int |
 		let more Bool < index bytes
 		unless more [ stop ]
 		out push value                # a Byte keeps the low 8 bits
-		value / 256
+		value shiftRight 8
 		index + 1
 	]
 ]
@@ -30,7 +30,7 @@ String define appendBMP [ out picture Image |
 	let colors picture.palette.length
 	` if ($colors < 1 || $colors > 256) nr_fail("appendBMP: %lld colors; a BMP has 1 to 256", (long long)$colors); `
 	let rowSize width                 # each row is padded to a multiple of 4 bytes
-	rowSize + 3 / 4 * 4
+	rowSize + 3 bitAnd -4
 	let padding rowSize
 	padding - width
 	let offset colors

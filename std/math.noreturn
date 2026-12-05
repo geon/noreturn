@@ -7,6 +7,7 @@
 #     number max other    number becomes the larger of the two
 #
 #     number sqrt         number becomes its square root; NaN below 0
+#     number cbrt         number becomes its cube root, negative below 0
 #     number floor        number becomes the nearest whole number below it, or itself
 #     number ceil         number becomes the nearest whole number above it, or itself
 #     number round        number becomes the nearest whole number, halves away from 0
@@ -35,6 +36,7 @@ Float define min [ number other Float | let smaller Bool < other number; if smal
 Float define max [ number other Float | let larger Bool > other number; if larger [ number := other ] ]
 
 Float define sqrt [ number | `$number = sqrt($number);` ]
+Float define cbrt [ number | `$number = cbrt($number);` ]
 Float define floor [ number | `$number = floor($number);` ]
 Float define ceil [ number | `$number = ceil($number);` ]
 Float define round [ number | `$number = round($number);` ]

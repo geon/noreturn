@@ -1,0 +1,54 @@
+# oklab.noreturn: sRGB colors to Oklab and back, checked against Ottosson's
+# reference values in thousandths, and mixing in Oklab.
+
+import "stdio" stdout
+import "math"
+import "srgb" Srgb
+import "oklab" Oklab
+
+# `text appendMillis value`: value in thousandths, rounded: 0.6279 is 628.
+String define appendMillis [ text value Float |
+	value * 1000.0 round
+	let millis Int fromFloat value
+	text append millis
+]
+
+String define appendOklab [ text color Oklab |
+	text appendMillis color.lightness append " " appendMillis color.greenRed
+	text append " " appendMillis color.blueYellow
+]
+
+let Srgbs Array of Srgb
+let colors Srgbs
+let white Srgb fromHex 0xFFFFFF
+let red Srgb fromHex 0xFF0000
+let green Srgb fromHex 0x00FF00
+let blue Srgb fromHex 0x0000FF
+let black Srgb fromHex 0x000000
+colors push white push red push green push blue push black
+
+for color colors [
+	let lab Oklab fromSrgb color
+	let back Srgb fromOklab lab
+	let same Bool == back color
+	let line String
+	line append color append " oklab " appendOklab lab append " back " append same
+	send stdout line
+]
+
+# Halfway from red to blue, mixed in Oklab, then scaled darker.
+let middle Oklab fromSrgb red
+let blueLab Oklab fromSrgb blue
+middle + blueLab / 2.0
+let mixed Srgb fromOklab middle
+let darker middle
+darker * 0.5
+let darkerMixed Srgb fromOklab darker
+let line String
+line append "red to blue " appendOklab middle append " " append mixed append " darker " append darkerMixed
+send stdout line
+let difference Oklab fromSrgb red
+difference - blueLab
+let line String
+line append "red - blue " appendOklab difference
+send stdout line

@@ -1,0 +1,104 @@
+# oklab.noreturn: colors in Oklab (Björn Ottosson, 2020), where equal steps
+# look about equally different: the space to mix, compare and adjust colors in.
+# lightness goes from 0, black, to 1, white; greenRed from green (negative) to
+# red, and blueYellow from blue (negative) to yellow, both 0 for greys.
+#
+#     import "oklab" Oklab
+#     import "srgb" Srgb
+#     let orange Srgb fromHex 0xFFA500
+#     let color Oklab fromSrgb orange
+#     color set 0.5 0.1 0.1             lightness, greenRed, blueYellow
+#     color + other                     color becomes the sum, component by component
+#     color - other                     and the difference
+#     color * factor                    color becomes each component times a Float
+#     color / divisor                   and divided by one
+#     orange fromOklab color            the nearest sRGB color, clipped to what sRGB holds
+#
+# Halfway between two colors: let middle first; middle + second / 2.0
+
+import "math"
+import "srgb" Srgb
+
+let Oklab Record
+	field lightness Float
+	field greenRed Float
+	field blueYellow Float
+
+Oklab define set [ color lightness Float greenRed Float blueYellow Float |
+	color.lightness := lightness
+	color.greenRed := greenRed
+	color.blueYellow := blueYellow
+]
+
+Oklab define + [ color other Oklab |
+	color.lightness + other.lightness
+	color.greenRed + other.greenRed
+	color.blueYellow + other.blueYellow
+]
+Oklab define - [ color other Oklab |
+	color.lightness - other.lightness
+	color.greenRed - other.greenRed
+	color.blueYellow - other.blueYellow
+]
+Oklab define * [ color factor Float |
+	color.lightness * factor
+	color.greenRed * factor
+	color.blueYellow * factor
+]
+Oklab define / [ color divisor Float |
+	color.lightness / divisor
+	color.greenRed / divisor
+	color.blueYellow / divisor
+]
+
+# `sum weightedSum x y z xWeight yWeight zWeight`: a row of a 3 by 3 matrix
+# times the vector x, y, z.
+Float define weightedSum [ sum x Float y Float z Float xWeight Float yWeight Float zWeight Float |
+	sum := x
+	sum * xWeight
+	let term y
+	term * yWeight
+	sum + term
+	term := z
+	term * zWeight
+	sum + term
+]
+
+# Linear sRGB to the cones' long, medium and short responses, their cube
+# roots, then those to Oklab.
+Oklab define fromSrgb [ color source Srgb |
+	let red Float fromInt source.r
+	red / 255.0 decodeSrgb
+	let green Float fromInt source.g
+	green / 255.0 decodeSrgb
+	let blue Float fromInt source.b
+	blue / 255.0 decodeSrgb
+	let long Float weightedSum red green blue 0.4122214708 0.5363325363 0.0514459929
+	long cbrt
+	let medium Float weightedSum red green blue 0.2119034982 0.6806995451 0.1073969566
+	medium cbrt
+	let short Float weightedSum red green blue 0.0883024619 0.2817188376 0.6299787005
+	short cbrt
+	color.lightness weightedSum long medium short 0.2104542553 0.7936177850 -0.0040720468
+	color.greenRed weightedSum long medium short 1.9779984951 -2.4285922050 0.4505937099
+	color.blueYellow weightedSum long medium short 0.0259040371 0.7827717662 -0.8086757660
+]
+
+# The same steps backwards. A color outside what sRGB holds is clipped.
+Srgb define fromOklab [ color source Oklab |
+	let lightness source.lightness
+	let greenRed source.greenRed
+	let blueYellow source.blueYellow
+	let long Float weightedSum lightness greenRed blueYellow 1.0 0.3963377774 0.2158037573
+	long pow 3.0
+	let medium Float weightedSum lightness greenRed blueYellow 1.0 -0.1055613458 -0.0638541728
+	medium pow 3.0
+	let short Float weightedSum lightness greenRed blueYellow 1.0 -0.0894841775 -1.2914855480
+	short pow 3.0
+	let red Float weightedSum long medium short 4.0767416621 -3.3077115913 0.2309699292
+	let green Float weightedSum long medium short -1.2684380046 2.6097574011 -0.3413193965
+	let blue Float weightedSum long medium short -0.0041960863 -0.7034186147 1.7076147010
+	color.r fromLinear red
+	color.g fromLinear green
+	color.b fromLinear blue
+]

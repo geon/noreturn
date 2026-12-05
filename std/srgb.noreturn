@@ -6,6 +6,12 @@
 #     let orange Srgb
 #     orange set 255 165 0           red 255, green 165, blue 0
 #     orange fromHex 0xFFA500        the same, written as on the web: 0xRRGGBB
+#
+#     level decodeSrgb               a Float level from 0 to 1 becomes linear light
+#     level encodeSrgb               and back
+#     byte fromLinear level          byte becomes linear light level, encoded, 0 to 255
+
+import "math"
 
 let Srgb Record
 	field r Byte
@@ -28,4 +34,21 @@ Srgb define fromHex [ color code Int |
 	color.g fromInt code
 	code shiftRight 8
 	color.r fromInt code
+]
+
+# The sRGB transfer function: dark levels are linear, the rest a power curve.
+Float define decodeSrgb [ level |
+	let dark Bool <= level 0.04045
+	ifElse dark [ level / 12.92 ] [ level + 0.055 / 1.055 pow 2.4 ]
+]
+Float define encodeSrgb [ level |
+	let dark Bool <= level 0.0031308
+	ifElse dark [ level * 12.92 ] [ level pow 0.4166666666666667 * 1.055 - 0.055 ]   # 1 / 2.4
+]
+
+# `byte fromLinear level`: linear light from 0 to 1, encoded and rounded to the
+# nearest byte. Levels outside 0 to 1 are clipped.
+Byte define fromLinear [ byte level Float |
+	level encodeSrgb * 255.0 round max 0.0 min 255.0
+	byte fromFloat level
 ]

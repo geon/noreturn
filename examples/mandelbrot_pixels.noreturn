@@ -6,6 +6,8 @@
 
 import "stdio" stdout stderr
 import "complex" Complex
+import "srgb" Srgb
+import "oklab" Oklab
 import "image" Image
 import "bmp"
 import "process" process
@@ -101,25 +103,35 @@ for y rows [
 
 let picture Image
 picture size width height
-# The palette: from black through blue and white to orange, a smooth curve
-# of fraction in 0 to 1 for each of red, green and blue.
+# The palette: entry 0 is black, inside the set. Entries 1 to 255 go once
+# round a cycle of stops, deep blue, blue, near white, orange, near black and
+# back to deep blue, blended in Oklab so that equal steps look equal.
+let Oklabs Array of Oklab
+Oklabs define pushHex [ stops code Int |
+	let color Srgb fromHex code
+	let inOklab Oklab fromSrgb color
+	stops push inOklab
+]
+let stops Oklabs
+stops pushHex 0x000764 pushHex 0x206BCB pushHex 0xEDFFFF pushHex 0xFFAA00 pushHex 0x000200
+let stopCount Float fromInt stops.length
 picture addColor 0 0 0
-let shades Range from 1 until 256
-for level shades [
-	let fraction Float fromInt level
-	fraction / 255.0
-	let rest 1.0
-	rest - fraction
-	let red 9.0
-	red * rest * fraction * fraction * fraction * 255.0
-	let green 15.0
-	green * rest * rest * fraction * fraction * 255.0
-	let blue 8.5
-	blue * rest * rest * rest * fraction * 255.0
-	let redByte Byte fromFloat red
-	let greenByte Byte fromFloat green
-	let blueByte Byte fromFloat blue
-	picture addColor redByte greenByte blueByte
+let shades Range until 255
+for shade shades [
+	# Where the shade falls in the cycle: between stops.segment and the next.
+	let position Float fromInt shade
+	position * stopCount / 255.0
+	let segment Int fromFloat position
+	let fraction position
+	let whole Float fromInt segment
+	fraction - whole
+	let next segment + 1 % stops.length
+	let color stops.segment
+	let toNext stops.next
+	toNext - color * fraction
+	color + toNext
+	let shadeColor Srgb fromOklab color
+	picture addColor shadeColor.r shadeColor.g shadeColor.b
 ]
 
 let inside 0

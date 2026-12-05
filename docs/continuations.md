@@ -1,7 +1,9 @@
 # Notes: real continuations
 
-Not planned yet. What first-class continuations would take in noreturn, and
-what they would open up, written down to come back to.
+What first-class continuations would take in noreturn, and what they would
+open up, written down to come back to. The plan that came out of it is
+Generators, below: one-frame continuations as values, with actors built on
+them. The notes on full continuations stay as the background.
 
 ## What is meant
 
@@ -80,6 +82,154 @@ counted slots of each frame, but C compilers keep variables where they like.
   continuations underneath, and continuations are a separate feature.
 - **Speed.** How much slower method calls may get, and how far the
   can't-capture analysis has to go to win it back.
+
+# Generators
+
+Planned (decided 2026-12-05, nothing built yet). One feature in place of
+full continuations, and the ground actors are rebuilt on.
+
+## Why
+
+A method should change its receiver and nothing else: then a call whose
+receiver is never read again can be dropped, and a method can be understood
+from its receiver alone. `send`, `receive` and `call` break that: they
+change the actor's mailbox and the world outside, from any method, at any
+depth. The emitter already knows which methods do (the waiting fixpoint), so
+the colouring is there; what is missing is a model where it means something.
+
+In the model below a method changes its receiver, or hands a typed request
+to whoever drives it and waits for the answer. Mailboxes and sockets belong
+to the driver.
+
+## Generators and yield
+
+A generator is a method run part way: its frame, as a value, stopped at a
+`yield`. Like Python's and JavaScript's generators, with values both ways.
+
+    yield message answer        hands message to whoever steps this generator,
+                                waits, and binds answer: a call to the driver
+    yield message               the same, answered with nothing
+
+`run` makes one, the way it makes an actor, from a value and a block; the
+class before `run` says which. Arguments after the block go to its
+parameters, as with `do`, since a block sees nothing around it:
+
+    let Numbers Generator of Int              yields Ints, answered with nothing
+    let Tokens Generator of Token Answer      yields Tokens, answered with Answers
+
+    let fibs Numbers run 0 [ number | number fibonacci ]
+    let lexer Tokens run Token [ token text | token tokens text ] source
+
+- `run` runs the block to its first `yield`, so there is always a request to
+  answer. `gen.yielded` is it, `gen.done` is true once the block has ended,
+  and `gen.receiver` is the receiver as it is now.
+- `gen step answer` answers the request and runs to the next `yield`. The
+  answer must be of the class's answer class; a generator answered with
+  nothing is stepped with `gen step`. Stepping one that is done stops the
+  program.
+- `for` steps a generator answered with nothing, once per yielded value:
+  `frame for fibs [ pass number | ... ]`. No array is built.
+- A generator is a value: `let saved lexer` is a copy that goes on from the
+  same point, independently. Lookahead is stepping a copy; backtracking is
+  `lexer := saved`. This is the multi-shot continuation, and it costs a
+  copy-on-write, nothing more.
+- `step` changes the generator and nothing else: its receiver is held
+  inside it, as a copy, not reached through a pointer.
+
+The yields of one block combine their classes, as a closed Object does; the
+class written for the generator must cover them.
+
+## Calls that yield delegate
+
+A plain call to a method that can yield (it yields, or calls one that does)
+runs it as part of the caller's generator, like JavaScript's `yield*`, but
+with nothing written: `request readFrom connection` reads as it does now.
+Its yields go to the caller's driver, and the answers come back to it.
+
+- The emitter inserts it where the fixpoint finds a callee that yields.
+- At those calls the receiver, and a record argument passed by pointer, are
+  moved into the callee's frame and back out when it is done, instead of
+  pointed at. So a suspended chain is a frame holding the frame of what it
+  called, a value inside a value, with no pointers between frames: copying
+  one copies the lot. Strings, arrays and boxes move as a pointer; a large
+  record held inline moves as a struct copy, twice. Plain calls keep their
+  pointers.
+- A call that can yield with a whole `frame` as its receiver is a compile
+  error, except the prelude's control flow (`if`, `ifElse`, `unless`,
+  `while`, `for`, `loop`, `match`), whose blocks are part of the same frame.
+  The callee would hold the frame that holds it. A path through a frame is
+  fine: `method.request readFrom connection` moves that variable out while
+  the frame is stopped. This is Python's rule that a `yield` in a lambda
+  makes the lambda the generator, not the function around it.
+- A method's yield classes include those of the methods it delegates to.
+
+## Pass-through
+
+A generator stepped by a program can delegate to a method that does `call`,
+or yield something the program's own generator class doesn't name. Such a
+request passes through: the code doing `step` yields it in turn, to its own
+driver, and steps the generator with the answer that comes back. It goes
+out until a driver whose generator class names its class, or the actor.
+
+- The checker knows both sets: the generator class's yield classes, and
+  every class the block can yield. What the class doesn't name, the code
+  doing `step` can yield, so it may itself have to be a frame that yields.
+- This is how effect handlers work: the nearest driver that handles a
+  request gets it.
+
+## Actors on generators
+
+An actor is a mailbox and a generator made from its `run` block. `send`,
+`receive` and `call` are yields of request classes the prelude defines
+(`Send`, `Receive`, `Call`), and they read as they do now. The main program
+is an actor like the others.
+
+The driver is written in noreturn first, in the prelude or `std/`, and
+moves to C only if measuring says so. It is not a loop of its own, since a
+loop would have to wait on the mailbox: the scheduler calls the actor's
+`turn` whenever it is ready. `turn` answers the requests the generator
+yields until one has to wait (a `Receive` or a `Call` with nothing to
+take), then returns; the generator keeps the request until the next turn.
+
+The scheduler stays in C: workers, run queues, stealing, mailbox locks,
+given to `turn` as primitives (take from a mailbox, send, park, make ready).
+
+## Stages
+
+1. **Generators in one body.** `Generator of Y A`, `yield`, `run`, `step`,
+   `yielded`, `done`, `receiver`, `for` over a generator, copying. A yield
+   only in the block's own body and its control flow. The frame structs and
+   step functions of stackless actors are the implementation. Tests:
+   fibonacci, a tokenizer, lookahead and backtracking by copying.
+2. **Delegation.** Calls to methods that yield, with receivers and record
+   arguments moved; the frame-receiver error.
+3. **Pass-through.** `step` on a generator whose block can yield classes
+   its class doesn't name.
+4. **Actors on generators.** The request classes, `turn` in noreturn, the
+   scheduler primitives. The stackless actors' own frames and the C code
+   that steps them go. Measure against what there is now (examples/mailboxes,
+   mandelbrot_pixels, tasks, pipelines, a `call` at ~190 ns on one worker)
+   before deciding about C.
+
+## Open questions
+
+- **A generator class of Object.** It names every class, so nothing would
+  pass through, `Receive` included. Probably the request classes pass
+  through unless named exactly.
+- **Ending one early.** A generator that holds a file can only let go of it
+  when its count drops. Something like JavaScript's `return()` if that
+  isn't enough.
+- **Names.** `yield` usually means "let the others run" in schedulers
+  (`sched_yield`): in noreturn it hands a value to the driver, and taking a
+  turn is the scheduler's business, which no program sees. `step`,
+  `yielded` and `done` are proposals; `step` is also a Range field, which
+  doesn't clash, since messages are their class's own.
+- **Typed answers to calls.** `Address of M` checks what goes in; a call's
+  answer comes back as Object. A typed `yield` checks both ways; an address
+  class could name its answer class too.
+- **Moving actors.** A whole actor is a copyable value from stage 4 on, so
+  writing one out, or moving it to another process, is possible. Not
+  planned.
 
 # Stackless actors
 

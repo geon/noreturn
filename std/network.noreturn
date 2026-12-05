@@ -180,6 +180,47 @@ ConnectionState define close [ connection |
 	`
 ]
 
+# `connection handle message sender`: what a message does to a connection that
+# isn't closing.
+ConnectionState define handle [ connection message ConnectionInbox sender Address |
+	frame match message
+		Nil [ method |                      # from nowhere: the socket can be read or written
+			method.connection.watching := 0 # the watch that fired is gone
+			method.connection take
+		]
+		String [ method text | method.connection.outgoing append text ]
+		Int [ method want | method.connection pull method.sender want ]
+		Attach [ method attach | method.connection attachTo method.sender ]
+		Close [ method close | method.connection.closing := true ]
+]
+
+# `connection handleClosing message`: once it is closing, only writing what is
+# left matters: a watch that fired is gone, and the rest is dropped.
+ConnectionState define handleClosing [ connection message ConnectionInbox |
+	let fired Bool is message Nil
+	connection if fired [ connection | connection.watching := 0 ]
+]
+
+# `connection pull owner want`: owner is answered one request at a time: want
+# bytes, or a line if want is 0.
+ConnectionState define pull [ connection owner Address want Int |
+	` if ($want < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$want); `
+	connection.owner := owner
+	connection.mode := 2
+	connection.pending := true
+	connection.want := want
+	connection deliver
+]
+
+# `connection attachTo owner`: every line goes to owner as it comes.
+ConnectionState define attachTo [ connection owner Address |
+	connection.owner := owner
+	connection.mode := 1
+	connection.pending := false
+	connection.want := 0
+	connection deliver
+]
+
 # `connection serve`: the connection's actor, until it closes. Its messages come to
 # this method, which runs as part of the actor. After each, it writes what it
 # can, and closes once it is closing and all is written.
@@ -191,36 +232,9 @@ ConnectionState define serve [ connection |
 	frame while [ more method | more := method.serving ] [ method |
 		let message ConnectionInbox
 		receive message sender
-		let closing method.connection.closing   # closing: only writing what is left matters now
-		frame match message
-			Nil [ pass |                        # from nowhere: the socket can be read or written
-				pass.method.connection.watching := 0 # the watch that fired is gone
-				pass.method unless pass.closing [ method | method.connection take ]
-			]
-			String [ pass text |
-				frame unless pass.closing [ case | case.pass.method.connection.outgoing append case.text ]
-			]
-			Int [ pass want |
-				frame unless pass.closing [ case |
-					let want case.want
-					` if ($want < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$want); `
-					case.pass.method.connection.owner := case.pass.sender
-					case.pass.method.connection.mode := 2
-					case.pass.method.connection.pending := true
-					case.pass.method.connection.want := case.want
-					case.pass.method.connection deliver
-				]
-			]
-			Attach [ pass attach |
-				pass unless pass.closing [ pass |
-					pass.method.connection.owner := pass.sender
-					pass.method.connection.mode := 1
-					pass.method.connection.pending := false
-					pass.method.connection.want := 0
-					pass.method.connection deliver
-				]
-			]
-			Close [ pass close | pass.method.connection.closing := true ]
+		frame ifElse method.connection.closing
+			[ pass | pass.method.connection handleClosing pass.message ]
+			[ pass | pass.method.connection handle pass.message pass.sender ]
 		method.connection flush
 		let written Bool == method.connection.outgoing.length 0
 		let closed method.connection.closing

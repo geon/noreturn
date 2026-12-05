@@ -31,52 +31,75 @@ Body define init [ body x Float y Float z Float vx Float vy Float vz Float mass 
 	body.mass := mass * solarMass
 ]
 
+# `bodies attract i j dt`: bodies i and j pull on each other for dt.
+Bodies define attract [ bodies i Int j Int dt Float |
+	let dx bodies.i.x
+	dx - bodies.j.x
+	let dy bodies.i.y
+	dy - bodies.j.y
+	let dz bodies.i.z
+	dz - bodies.j.z
+	let dSquared dx
+	dSquared * dx
+	let dySquared dy
+	dySquared * dy
+	dSquared + dySquared
+	let dzSquared dz
+	dzSquared * dz
+	dSquared + dzSquared
+	let distance dSquared
+	distance sqrt
+	let distanceCubed dSquared
+	distanceCubed * distance
+	let magnitude dt
+	magnitude / distanceCubed
+	let dvx dx
+	dvx * bodies.j.mass * magnitude
+	bodies.i.vx - dvx
+	let dvy dy
+	dvy * bodies.j.mass * magnitude
+	bodies.i.vy - dvy
+	let dvz dz
+	dvz * bodies.j.mass * magnitude
+	bodies.i.vz - dvz
+	let dvx dx
+	dvx * bodies.i.mass * magnitude
+	bodies.j.vx + dvx
+	let dvy dy
+	dvy * bodies.i.mass * magnitude
+	bodies.j.vy + dvy
+	let dvz dz
+	dvz * bodies.i.mass * magnitude
+	bodies.j.vz + dvz
+]
+
+# `potential potentialBetween bodies i j`: the potential energy of bodies i and j.
+Float define potentialBetween [ potential bodies Bodies i Int j Int |
+	let dx bodies.i.x
+	dx - bodies.j.x
+	let dy bodies.i.y
+	dy - bodies.j.y
+	let dz bodies.i.z
+	dz - bodies.j.z
+	let distance dx
+	distance * dx
+	let dySquared dy
+	dySquared * dy
+	distance + dySquared
+	let dzSquared dz
+	dzSquared * dz
+	distance + dzSquared
+	distance sqrt
+	potential := bodies.i.mass
+	potential * bodies.j.mass / distance
+]
+
 Bodies define advance [ bodies dt Float |
 	let indexes Range until 5
 	frame for indexes [ method i |
 		let next i + 1
 		let others Range from next until 5
-		frame for others [ pass j |
-			let i pass.i
-			let dx pass.method.bodies.i.x
-			dx - pass.method.bodies.j.x
-			let dy pass.method.bodies.i.y
-			dy - pass.method.bodies.j.y
-			let dz pass.method.bodies.i.z
-			dz - pass.method.bodies.j.z
-			let dSquared dx
-			dSquared * dx
-			let dySquared dy
-			dySquared * dy
-			dSquared + dySquared
-			let dzSquared dz
-			dzSquared * dz
-			dSquared + dzSquared
-			let distance dSquared
-			distance sqrt
-			let distanceCubed dSquared
-			distanceCubed * distance
-			let magnitude pass.method.dt
-			magnitude / distanceCubed
-			let dvx dx
-			dvx * pass.method.bodies.j.mass * magnitude
-			pass.method.bodies.i.vx - dvx
-			let dvy dy
-			dvy * pass.method.bodies.j.mass * magnitude
-			pass.method.bodies.i.vy - dvy
-			let dvz dz
-			dvz * pass.method.bodies.j.mass * magnitude
-			pass.method.bodies.i.vz - dvz
-			let dvx dx
-			dvx * pass.method.bodies.i.mass * magnitude
-			pass.method.bodies.j.vx + dvx
-			let dvy dy
-			dvy * pass.method.bodies.i.mass * magnitude
-			pass.method.bodies.j.vy + dvy
-			let dvz dz
-			dvz * pass.method.bodies.i.mass * magnitude
-			pass.method.bodies.j.vz + dvz
-		]
+		frame for others [ pass j | pass.method.bodies attract pass.i j pass.method.dt ]
 	]
 	frame for indexes [ method index |
 		let dx method.dt
@@ -111,24 +134,7 @@ Floats define energy [ total bodies Bodies |
 		let next i + 1
 		let others Range from next until 5
 		frame for others [ pass j |
-			let i pass.i
-			let dx pass.method.bodies.i.x
-			dx - pass.method.bodies.j.x
-			let dy pass.method.bodies.i.y
-			dy - pass.method.bodies.j.y
-			let dz pass.method.bodies.i.z
-			dz - pass.method.bodies.j.z
-			let distance dx
-			distance * dx
-			let dySquared dy
-			dySquared * dy
-			distance + dySquared
-			let dzSquared dz
-			dzSquared * dz
-			distance + dzSquared
-			distance sqrt
-			let potential pass.method.bodies.i.mass
-			potential * pass.method.bodies.j.mass / distance
+			let potential Float potentialBetween pass.method.bodies pass.i j
 			pass.method.total.0 - potential
 		]
 	]

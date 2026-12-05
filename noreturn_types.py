@@ -985,6 +985,10 @@ class Checker:
             self.check_match_message(t, m, scope)
             return
         args = [self.type_of(a, scope) for a in m.args]
+        # A frame given as the receiver is reached only through it: the C
+        # compiler is told so.
+        if t in self.classes.frames and any(isinstance(g, str) and g in self.classes.frames for g in args):
+            raise CompileError(line, f"{name}: a message to a frame can't be given a frame too")
         if name in OPERATORS and isinstance(t, str) and self.classes.find_method(t, name):
             self.check_method(name, t, args, line, m.args)  # the class's own operator
             return

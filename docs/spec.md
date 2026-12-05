@@ -28,13 +28,16 @@ operations on it, the built-in messages.
 | Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
 | Record         | named fields, each of one class         | paths                                      |
 | Object         | a box: any value, with its class        | `match`                                    |
-| Block          | code, and copies of the values it uses  | `do`; passed to methods, never stored      |
+| Block          | code: a function of its parameters      | `do`; passed to methods, never stored      |
 
 A comparison is a message to a Bool, which becomes its result:
 
     small < count 10            small becomes count < 10
     same == first second        first and second of the same class
     isPoint is value Point      value's class is exactly Point
+
+`ok && valid` reads valid only if ok is true, and `ok || valid` only if ok is
+false, so `fits && board.free.index` doesn't read the array when fits is false.
 
 Every value is of exactly one class, and every class is made from one primitive.
 
@@ -135,9 +138,10 @@ block that is given a frame as its receiver changes that frame's variables:
 
 Inside the `for` block, `frame` is that block's own frame: `method`,
 `number` and `small`. The `if` block reaches the method's variables through
-it, `pass.method.count`. A frame goes only where a receiver goes, so it is
-never copied: `let saved frame` and `let other pass.method` are errors, and
-a path through a frame reads or changes the variable it ends at. An index
+it, `pass.method.count`. A frame is never copied: it goes where a receiver
+goes, or as an argument that is only read, but not both in one message.
+`let saved frame` and `let other pass.method` are errors, and a path through
+a frame reads or changes the variable it ends at. An index
 in a path is a variable of the block it is written in, so one from an outer
 frame is read into a local first: `let row pass.row`, then
 `pass.board.cells.row`.

@@ -34,22 +34,43 @@ let Request Record
 # client has left (or the connection has closed).
 let Answer Object of String Nil
 
+# `request readRequestLine line`: the method, path and version, from a line
+# such as "GET / HTTP/1.1". The request is complete only if there are three.
+Request define readRequestLine [ request line String |
+	let parts Strings
+	parts split line " "
+	let wellFormed Bool == parts.length 3
+	frame if wellFormed [ method |
+		method.request.method := method.parts.0
+		method.request.path := method.parts.1
+		method.request.version := method.parts.2
+		method.request.complete := true
+	]
+]
+
+# `headers pushLine line`: the header on line, "Name: value", with the name in
+# lower case. A line without a colon is skipped.
+Headers define pushLine [ headers line String |
+	let colon -1
+	colon indexOf line ":"
+	let hasColon Bool > colon 0
+	frame if hasColon [ method |
+		let header Header
+		header.name slice method.line 0 method.colon
+		header.name toLowerCase
+		let start method.colon + 1
+		header.value slice method.line start method.line.length
+		header.value trim
+		method.headers push header
+	]
+]
+
 # Each part is a call, so only the connection's answer is taken for it.
 Request define readFrom [ request connection Connection |
 	let first Answer
 	call connection 0 first
 	frame match first
-		String [ method text |
-			let parts Strings
-			parts split text " "
-			let wellFormed Bool == parts.length 3
-			frame if wellFormed [ case |
-				case.method.request.method := case.parts.0
-				case.method.request.path := case.parts.1
-				case.method.request.version := case.parts.2
-				case.method.request.complete := true
-			]
-		]
+		String [ method text | method.request readRequestLine text ]
 		Nil [ method | ]
 
 	# Headers, one per line, up to an empty line.
@@ -60,20 +81,9 @@ Request define readFrom [ request connection Connection |
 		method match line
 			String [ method text |
 				let blank Bool == text.length 0
-				frame ifElse blank [ case | case.method.reading := false ] [ case |
-					let colon -1
-					colon indexOf case.text ":"
-					let hasColon Bool > colon 0
-					frame if hasColon [ branch |
-						let header Header
-						header.name slice branch.case.text 0 branch.colon
-						header.name toLowerCase
-						let start branch.colon + 1
-						header.value slice branch.case.text start branch.case.text.length
-						header.value trim
-						branch.case.method.request.headers push header
-					]
-				]
+				frame ifElse blank
+					[ case | case.method.reading := false ]
+					[ case | case.method.request.headers pushLine case.text ]
 			]
 			Nil [ method |
 				method.reading := false

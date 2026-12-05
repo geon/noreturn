@@ -978,6 +978,15 @@ class Frame:
         if m.name == "match":
             self.gen_match_message(p, m, depth)
             return
+        if m.name in ("&&", "||") and t == "Bool" and not self.classes.find_method(t, m.name):
+            # The argument is read only if the receiver doesn't decide: a
+            # path through an array isn't checked or read for nothing.
+            x = p[1:] if p.startswith("&") else f"(*{p})"
+            self.emit(f"if ({'' if m.name == '&&' else '!'}{x}) {{", depth)
+            (c, _), = self.args(m, depth + 1)
+            self.emit(f"{x} = {c};", depth + 1)
+            self.emit("}", depth)
+            return
         args = self.args(m, depth)
         self.send(p, t, m, args, depth)
 
@@ -1450,6 +1459,12 @@ class Frame:
         proto = f"static {'NrFrame *' if self.waits else 'void '}{self.fn}({listed})"
         if not self.top:
             proto = "NR_FN " + proto[len("static "):]
+        if self.key and self.key[0] == "block" and not self.waits:
+            # A block is called from the one method version it was given to.
+            # Inlined there, a recursive method's frame stays in registers:
+            # left to itself, the C compiler may inline the method into the
+            # block instead, and keep the frame in memory at every level.
+            proto = proto.replace("NR_FN ", "NR_FN __attribute__((always_inline)) inline ", 1)
         F = self.F
         # Variables kept in a struct, not as C locals: a waiting frame's, and a
         # frame passed as a value. [(C type, name)], besides the parameters.

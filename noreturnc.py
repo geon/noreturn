@@ -71,8 +71,9 @@ BUILTINS = {
 #   for n numbers [ ... ]   send address message   receive message   receive message sender
 #   call address message answer: send, from an address of its own, and wait for its answer
 #   match shape  Circle [ c | ... ]  Square [ s | ... ]  else [ ... ]
+#   yield message   yield message answer: hand message to whoever steps the generator, and wait
 CONTROL = {"if": 2, "ifElse": 3, "unless": 2, "loop": 1, "stop": 0, "for": 3,
-                  "send": 2, "receive": 1, "call": 3, "match": 1}
+                  "send": 2, "receive": 1, "call": 3, "match": 1, "yield": 1}
 # Control flow names that are also messages, defined in the prelude: frame if ok [ pass | ... ]
 CONTROL_MESSAGES = ("if", "ifElse", "unless", "for", "loop", "match")
 # The statements the prelude writes those messages with: only it can use them.
@@ -85,7 +86,8 @@ STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
 # Built-in classes. Programs add their own with a capitalized let at the top level:
 #   let IntArray Array of Int
 #   let Point Object field x Int field y Int
-BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Block"]
+BUILTIN_CLASSES = ["Object", "Nil", "Int", "Float", "Bool", "Byte", "Array", "Record", "String", "Address", "Block",
+                   "Generator"]
 LITERALS = ("true", "false", "nil")
 # Comparisons: messages to an answer.
 OPS = ("<", ">", "<=", ">=", "==", "!=")
@@ -566,7 +568,7 @@ class Parser:
         if name == "match":
             return self.parse_match(start, base)
         args = [self.parse_arg(base, name) for _ in range(CONTROL[name])]
-        if name == "receive" and self.continues(self.peek(), base):  # receive message sender
+        if name in ("receive", "yield") and self.continues(self.peek(), base):  # receive message sender
             args.append(self.parse_arg(base, name))
         if name in ("for", "receive") and any(a.kind != "name" for a in args[:2 if name == "receive" else 1]):
             raise CompileError(start.line, f"expected: {name} name ..." if name == "for"
@@ -578,6 +580,10 @@ class Parser:
             if args[2].kind != "name":
                 raise CompileError(start.line, "expected: call address message answer")
             self.local_name(Tok("name", args[2].val, start.line, 0, False, 0))
+        if name == "yield" and len(args) > 1:
+            if args[1].kind != "name":
+                raise CompileError(start.line, "expected: yield message, or yield message answer")
+            self.local_name(Tok("name", args[1].val, start.line, 0, False, 0))
         for k in BODIES.get(name, ()):
             if args[k].kind != "block" or args[k].val[0] is not None:
                 raise CompileError(start.line, f"{name}: expected a body [ ... ]")
@@ -722,6 +728,8 @@ def let_targets(stmts, acc):
                 acc.extend(a.val for a in m.args[:2 if m.name == "receive" else 1])
             if s.target == ("control",) and m.name == "call":
                 acc.append(m.args[2].val)
+            if s.target == ("control",) and m.name == "yield" and len(m.args) > 1:
+                acc.append(m.args[1].val)
             if s.target == ("control",) and m.name == "match":
                 acc.extend(a.val for a in m.args[2::3] if a.val)
         for a in args:

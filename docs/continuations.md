@@ -85,8 +85,9 @@ counted slots of each frame, but C compilers keep variables where they like.
 
 # Generators
 
-Planned (decided 2026-12-05, nothing built yet). One feature in place of
-full continuations, and the ground actors are rebuilt on.
+Planned 2026-12-05. Stage 1 is built (see "Stage 1 as built" at the end of
+this part); stages 2-4 are not. One feature in place of full continuations,
+and the ground actors are rebuilt on.
 
 ## Why
 
@@ -230,6 +231,41 @@ given to `turn` as primitives (take from a mailbox, send, park, make ready).
 - **Moving actors.** A whole actor is a copyable value from stage 4 on, so
   writing one out, or moving it to another process, is possible. Not
   planned.
+- **`gen.receiver`.** Left out of stage 1: a generator class doesn't say its
+  block's receiver class, so the field would have no class. A third class in
+  `of`, or nothing: a generator that wants it seen can yield it.
+
+## Stage 1 as built (2026-12-05)
+
+- `Generator of Y` and `of Y A`, `yield`, `run` with arguments after the
+  block, `step`, `.yielded`, `.done`, `for` over one stepped with nothing,
+  copying. Tested in tests/generators.noreturn (also under AddressSanitizer
+  and `leaks`: clean).
+- **Built on the stackless frames, with pointers between them.** A
+  generator (`nr_G_<class>`: an NrGen, what was yielded, the answer) holds a
+  chain of frames like a task's: a first frame holding the copies of the
+  value and the arguments, then the waiting frames down to the yield. Blocks
+  given to methods yield too (`range each [ index | ... yield index ]`):
+  the method's version for that block waits, as it does for a `receive`.
+  `nr_gen_step` steps the chain on the stepper's thread until a frame
+  returns NR_YIELD or the first one is done; `nr_enter` sets the innermost
+  frame of whichever chain is running (`nr_top_at`).
+- **Copying moves pointers instead of avoiding them.** Every waiting frame
+  now has an NrFrameOps: its size, a copy function and a drop function, made
+  with its step. `nr_gen_copy` copies every frame, then each copy moves its
+  pointers into old frames (its receiver, record parameters, a place it is
+  changing) to the copies (`nr_reloc`), and retains its variables and the
+  temporaries that hold values of their own and are live where it stopped
+  (a `switch` on where it stopped). Drop releases the same. So the moves of
+  stage 2 aren't needed for copying; stage 2 is still what lets a method
+  yield, and what removes the one pointer this can't move: into an array's
+  buffer, held across a yield by a path receiver such as `items.0 foo` where
+  foo yields (not possible in stage 1, where methods don't yield).
+- `receive` and `call` in a generator's block are compile errors; in a
+  method it runs, `nr_take` stops the program.
+- Answers and yielded values are typed struct members, not boxes. A step
+  still allocates the frames it enters: a `while` or `for` block's frame,
+  each time round, when the yield is inside it.
 
 # Stackless actors
 

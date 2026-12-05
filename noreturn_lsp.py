@@ -247,6 +247,8 @@ class RecordingChecker(Checker):
                 self.bind(scope, variable.val, variable.line, variable.col)
         elif m.name == "call":
             self.bind(scope, a[2].val, a[2].line, a[2].col)
+        elif m.name == "yield" and len(a) > 1:
+            self.bind(scope, a[1].val, a[1].line, a[1].col)
         elif m.name == "match":
             for case, variable in zip(a[1::3], a[2::3]):
                 if case.kind == "name":
@@ -270,13 +272,13 @@ class RecordingChecker(Checker):
                 self.use_class(case.val, case.line, case.col, scope.receiver_class())
         super().check_match_message(t, m, scope)
 
-    def check_function(self, fn, param_types, line, what, accepts=None):
+    def check_function(self, fn, param_types, line, what, accepts=None, generator=False):
         if not is_block(fn):
-            return super().check_function(fn, param_types, line, what, accepts)
+            return super().check_function(fn, param_types, line, what, accepts, generator)
         key = (id(fn[1]), id(fn[2]))
         before = len(self.block_scopes.get(key, ()))
         try:
-            super().check_function(fn, param_types, line, what, accepts)
+            super().check_function(fn, param_types, line, what, accepts, generator)
         finally:
             for scope in self.block_scopes.get(key, [])[before:]:
                 self.bind_params(scope, fn[1])

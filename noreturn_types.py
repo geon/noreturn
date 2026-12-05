@@ -42,6 +42,7 @@ class Scope:
         self.receiver_name = None  # its receiver parameter; None at a file's top level
         self.frame_class = None    # the class of `frame` here, once something uses it
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
+        self.generator = None   # the generator class a yield here goes to: a run block's, and its blocks'
         # A module's top-level values that methods and formats read, or other
         # modules import: the back end makes them globals.
         self.shared = set()
@@ -91,6 +92,7 @@ class Classes:
         self.params = {}    # class -> the parameters it declares, in order
         self.bindings = {}  # class -> {parameter: class}, bound by its `of`
         self.messages = {}  # a copy of Address -> the class of the messages it takes, bound by its `of`
+        self.generators = {}  # a copy of Generator -> (what it yields, what it is answered with), bound by its `of`
         for s in program:
             if s.target[0] != "class":
                 continue
@@ -106,9 +108,9 @@ class Classes:
                     self.fields[cls] = list(self.fields[parent])
                 elif self.inherits(parent, "String"):
                     raise CompileError(s.line, "String cannot be copied yet")
-                elif not self.inherits(parent, "Array") and not self.inherits(parent, "Address"):
-                    raise CompileError(s.line, f"only Record, Array, Address and their copies can be copied "
-                                               f"into a new class, not {parent}")
+                elif not any(self.inherits(parent, c) for c in ("Array", "Address", "Generator")):
+                    raise CompileError(s.line, f"only Record, Array, Address, Generator and their copies can be "
+                                               f"copied into a new class, not {parent}")
                 self.parent[cls] = parent
                 if parent in self.elem:
                     self.elem[cls] = self.elem[parent]
@@ -158,6 +160,17 @@ class Classes:
                                                        f"close an Object over them: let Messages Object of "
                                                        f"A B, then let {cls} Address of Messages")
                         self.messages[cls] = m.args[0].val
+                        continue
+                    if self.inherits(cls, "Generator"):
+                        if len(m.args) > 2 or self.generator_of(cls):
+                            raise CompileError(m.line, f"{cls} takes what it yields and, if it is answered, "
+                                                       f"the class of the answers: let {cls} Generator of Int, "
+                                                       f"or Generator of Token Answer")
+                        for a in m.args:
+                            if a.val not in self.parent:
+                                raise CompileError(m.line, f"{cls}: {a.val} is created later; create it before {cls}")
+                        given = [a.val for a in m.args]
+                        self.generators[cls] = (given[0], given[1] if len(given) > 1 else "Nil")
                         continue
                     open_params = self.unbound(cls)
                     given = [a.val for a in m.args]
@@ -270,6 +283,16 @@ class Classes:
             return False
         return set(self.closed[u]) <= set(self.closed[t])
 
+    def is_generator(self, t):
+        return isinstance(t, str) and self.inherits(t, "Generator")
+
+    def generator_of(self, t):
+        """(what a generator class yields, what it is answered with), or None
+        while its `of` hasn't said."""
+        while t and t not in self.generators:
+            t = self.parent.get(t)
+        return self.generators.get(t)
+
     def is_array(self, t):
         return isinstance(t, str) and self.inherits(t, "Array")
 
@@ -291,6 +314,8 @@ class Classes:
             return self.element(t)
         if isinstance(t, str) and self.inherits(t, "Range"):
             return "Int"
+        if self.is_generator(t) and self.generator_of(t) and self.generator_of(t)[1] == "Nil":
+            return self.generator_of(t)[0]  # what it yields, stepped with nothing
         return None
 
     def field(self, t, name):
@@ -312,12 +337,16 @@ class Classes:
                     and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
         if cls in self.closed:  # its prototype is nil, if it may hold nil
             return "Nil" in self.closed[cls]
+        if self.is_generator(cls):  # an ended generator, once it says what it yields
+            return self.generator_of(cls) is not None
         return cls not in (OBJECT, "Block") and cls not in self.frames
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
         if cls == "Array":
             return "; give a copy an element class, as in: let Items Array of Object"
+        if self.is_generator(cls):
+            return f"; give a copy what it yields, as in: let Numbers {cls} of Int"
         if self.unbound(cls):
             return f"; bind its parameters with of: let Mine {cls} of {' '.join(self.unbound(cls))}"
         if self.is_record(cls):
@@ -623,9 +652,11 @@ class Checker:
             name = w.val
             if (name in CONTROL and name not in CONTROL_MESSAGES) or name == "define" or name in CLASS_MESSAGES:
                 raise CompileError(w.line, f"'{name}' is not a message for values")
-            if name in ("do", "match"):  # x do f a b: the block, then the rest of the statement
+            if name in ("do", "match") or (name == "run" and self.classes.is_generator(t)):
+                # x do f a b: the block, then the rest of the statement; so is
+                # a generator's run, whose block takes what follows it
                 n = len(words) - k - 1
-                if n == 0:
+                if n == 0 or (name == "run" and n < 2):
                     raise CompileError(w.line, f"missing argument for '{name}'")
             else:
                 n = self.arity(t, name, w.line)
@@ -653,6 +684,8 @@ class Checker:
             block = self.classes.find_method(t, name)
             if block is not None:
                 return len(block.val[0]) - 1
+        if name == "step" and self.classes.is_generator(t) and self.classes.generator_of(t):
+            return 0 if self.classes.generator_of(t)[1] == "Nil" else 1  # the answer
         if name in BUILTINS:
             return BUILTINS[name]
         self.opaque(t, line, name)
@@ -729,6 +762,8 @@ class Checker:
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]
+            elif self.classes.is_generator(t) and g in ("yielded", "done"):
+                t = self.classes.generator_of(t)[0] if g == "yielded" else "Bool"
             else:
                 self.opaque(t, line, f".{g}")
                 raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
@@ -736,15 +771,19 @@ class Checker:
 
     # -- blocks with parameters
 
-    def check_function(self, fn, param_types, line, what, accepts=None):
+    def check_function(self, fn, param_types, line, what, accepts=None, generator=False):
         """Check a block with parameters, given the classes of its parameters.
         A block runs in the actor that made it, so receive there gets what that
-        actor takes, unless accepts (a run block's) says otherwise."""
+        actor takes, unless accepts (a run block's) says otherwise. Its yields
+        go where its creator's do, unless generator (a run block's: a
+        generator class, or None for an actor's) says otherwise."""
         if not is_block(fn):
             raise CompileError(line, f"{what}: expected a block with parameters, got {name_of(fn)}")
         _, arg, creator = fn
         if accepts is None:
             accepts = creator.accepts
+        if generator is False:
+            generator = creator.generator
         params, stmts = arg.val
         if len(params) != len(param_types):
             def count(n):
@@ -757,7 +796,7 @@ class Checker:
         for p, declared, given in zip(params, arg.param_classes or [], param_types):
             if declared and declared != name_of(given):
                 raise CompileError(line, f"{what}: {p} is declared {declared}, but here it is {name_of(given)}")
-        key = (id(arg), id(creator), tuple(map(name_of, param_types)), accepts)
+        key = (id(arg), id(creator), tuple(map(name_of, param_types)), accepts, generator)
         if key in self.checked_blocks:
             return
         self.checked_blocks.add(key)
@@ -766,6 +805,7 @@ class Checker:
         while top.parent is not None:
             top = top.parent
         scope = Scope(top, accepts, cls=creator.receiver_class(), creator=creator)
+        scope.generator = generator
         scope.receiver_name = params[0]
         scope.vars.update(zip(params, param_types))
         self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
@@ -843,7 +883,8 @@ class Checker:
             name = a[0].val
             elem = self.classes.source_element(self.type_of(a[1], scope))
             if elem is None:
-                raise CompileError(m.line, f"for: expected an array, a Range or a String to step through, "
+                raise CompileError(m.line, f"for: expected an array, a Range, a String or a generator "
+                                           f"stepped with nothing to step through, "
                                            f"got {name_of(self.type_of(a[1], scope))}")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, elem):
@@ -854,7 +895,11 @@ class Checker:
         elif m.name == "stop":
             if not self.loops:
                 raise CompileError(m.line, "stop: only inside the body of a loop or a for")
+        elif m.name == "yield":
+            self.check_yield(m, scope)
         elif m.name in ("send", "call"):
+            if m.name == "call" and scope.generator:
+                raise CompileError(m.line, "call inside a generator: not supported yet")
             to = self.type_of(a[0], scope)
             self.expect_address(to, m.line, m.name)
             want, given = self.classes.accepts(to), self.type_of(a[1], scope)
@@ -864,6 +909,8 @@ class Checker:
             if m.name == "call" and a[2].val not in scope.vars:
                 scope.vars[a[2].val] = OBJECT  # an address says what it takes, not what it answers
         elif m.name == "receive":
+            if scope.generator:
+                raise CompileError(m.line, "receive inside a generator: not supported yet")
             name = a[0].val
             if name not in scope.vars:
                 scope.vars[name] = scope.accepts  # what the actor takes: checked as it comes
@@ -879,6 +926,29 @@ class Checker:
             for name in c_names(a[0].val):
                 if scope.lookup(name) is None:
                     raise CompileError(m.line, f"C text: ${name} is no variable here")
+
+    def check_yield(self, m, scope):
+        """yield message, or yield message answer: message goes to whoever steps
+        the generator, as what it yields; the answer comes back as its answer
+        class. Only in a generator's run block and the blocks written in it,
+        for now: not in a method."""
+        if not scope.generator:
+            raise CompileError(m.line, "yield: only in a generator's block and the blocks written in it, "
+                                       "not yet in a method; as in: let numbers Numbers run 0 [ number | ... "
+                                       "yield number ]")
+        yields, answers = self.classes.generator_of(scope.generator)
+        message = self.type_of(m.args[0], scope)
+        self.expect_store(yields, message, m.args[0], m.line, f"yield: {scope.generator} yields {yields}, so")
+        if len(m.args) > 1:
+            if answers == "Nil":
+                raise CompileError(m.line, f"yield: {scope.generator} is answered with nothing; "
+                                           f"yield {m.args[0].val if m.args[0].kind == 'name' else '...'} alone")
+            name = m.args[1].val
+            old = scope.vars.get(name)
+            if old is not None and not self.same(old, answers):
+                raise CompileError(m.line, f"yield: {name} holds {name_of(old)}, cannot hold {answers}")
+            if old is None or old == OBJECT:
+                scope.vars[name] = answers
 
     def check_match(self, m, scope):
         """match value, then cases. A case's class is one the value can be
@@ -1042,10 +1112,21 @@ class Checker:
             self.expect("Bool", args[0], line, name)
         elif name == "do":  # x do f a b: the block runs on x, with a and b
             self.check_function(args[0], [t] + args[1:], line, "do")
+        elif name == "run" and self.classes.is_generator(t):
+            # The block runs on a copy of the value, with the arguments after it;
+            # its yields go to this generator.
+            if any(g in self.classes.frames for g in [args[0]] + args[2:]):
+                raise CompileError(line, "run: a frame goes only where a receiver goes; "
+                                         "a generator would outlive it")
+            self.check_function(args[1], [args[0]] + args[2:], line, "run", OBJECT, t)
         elif name == "run":
             self.expect_address(t, line, "run receiver")
             # The block is the actor's: what it receives is what the address takes.
-            self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t))
+            self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t), None)
+        elif name == "step" and self.classes.is_generator(t) and not self.classes.find_method(t, name):
+            answers = self.classes.generator_of(t)[1]
+            if args:
+                self.expect_store(answers, args[0], m.args[0], line, f"step: {t} is answered with {answers}, so")
         elif name in ("push", "pop", "put", "swap"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")

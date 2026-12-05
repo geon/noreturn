@@ -84,7 +84,7 @@
     "keyword": {
       "patterns": [
         { "match": "\\b(if|ifElse|unless|while|loop|stop|for|match|else)\\b", "name": "keyword.control.noreturn" },
-        { "match": "\\b(send|receive|call|run|do)\\b", "name": "keyword.control.message.noreturn" },
+        { "match": "\\b(send|receive|call|run|do|yield|step)\\b", "name": "keyword.control.message.noreturn" },
         { "match": "\\b(let|define|import|as|declare)\\b", "name": "keyword.other.noreturn" }
       ]
     },

@@ -1,0 +1,113 @@
+# generators.noreturn: generators made with run, stepped through with for and
+# step, answered, and copied: a copy goes on from where it was, on its own.
+
+import "stdio" stdout
+
+let Numbers Generator of Int
+
+# The Fibonacci numbers below limit.
+let fibs Numbers run 0 [ number limit Int |
+	let next 1
+	frame while [ more pass | more < pass.number pass.limit ] [ pass |
+		yield pass.number
+		let sum pass.number + pass.next
+		pass.number := pass.next
+		pass.next := sum
+	]
+] 100
+
+let line String
+frame for fibs [ top number | top.line append number append " " ]
+send stdout line
+
+# for stepped a copy: fibs is still at its first number.
+line := ""
+line append fibs.yielded append " " append fibs.done
+send stdout line
+
+# Answered: each step adds its answer to the total, which it yields.
+let Totals Generator of Int Int
+let totals Totals run 0 [ total |
+	frame loop [ pass |
+		yield pass.total amount
+		pass.total + amount
+	]
+]
+totals step 5
+totals step 10
+let saved totals
+totals step 1
+saved step 100
+line := ""
+line append totals.yielded append " " append saved.yielded
+send stdout line
+
+# Strings held across a yield: the words, and the array for steps through.
+let Strings Array of String
+let Words Generator of String
+let words Words run "" [ word text String |
+	let parts Strings
+	parts split text " "
+	frame for parts [ pass part | yield part ]
+] "the quick brown fox"
+words step
+let rest words
+words step
+line := ""
+line append words.yielded append " " append rest.yielded
+send stdout line
+line := ""
+frame for rest [ top word | top.line append word append "," ]
+send stdout line
+
+# Records, yielded by value; a generator stepped inside another's block; and
+# a yield in a block given to a method.
+let Point Record
+	field x Int
+	field y Int
+	field name String
+let Points Generator of Point
+let ten Range until 4
+let corners Points run Point [ point side Int |
+	let sides Numbers run 0 [ number limit Range | frame for limit [ pass index | yield index ] ] ten
+	frame for sides [ pass index |
+		pass.point.x := index * pass.side
+		pass.point.name := ""
+		pass.point.name append "p" append index
+		yield pass.point
+	]
+] 10
+let more corners
+corners step
+let first corners.yielded
+frame for more [ top point | top.line := ""; top.line append point; send stdout top.line ]
+line := ""
+line append first append " " append corners.yielded
+send stdout line
+
+let evens Numbers run 0 [ number range Range | range each [ index | index * 2; yield index ] ] ten
+line := ""
+frame for evens [ top even | top.line append even append " " ]
+send stdout line
+
+# A generator stepped by an actor, which gets it in a message: the copy it
+# steps is its own, and the sender's goes on from where it was.
+let Counter Address of Numbers
+let counter Counter run Nil [ _ |
+	receive numbers sender
+	numbers step
+	numbers step
+	send sender numbers.yielded
+]
+send counter fibs
+receive stepped
+line := ""
+line append stepped append " " append fibs.yielded
+send stdout line
+
+# One that never yields has ended once it is made; stepping it is an error.
+let none Numbers run 0 [ number | number + 1 ]
+line := ""
+line append none.done append " " append none.yielded
+send stdout line
+none step

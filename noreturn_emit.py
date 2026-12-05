@@ -95,6 +95,8 @@ def changed_names(stmts, acc):
                 acc.update(a.val for a in m.args[:2 if m.name == "receive" else 1])
             if s.target == ("control",) and m.name == "call":
                 acc.add(m.args[2].val)
+            if s.target == ("control",) and m.name == "yield" and len(m.args) > 1:
+                acc.add(m.args[1].val)
             if s.target == ("control",) and m.name == "match":
                 acc.update(a.val for a in m.args[2::3] if a.val)
             if s.target == ("control",) and m.name == "c":  # C text: it may change any variable it names
@@ -173,6 +175,8 @@ class Emitter:
         if self.dyn(cls):
             return "NrBox *"
         if cls in self.made:
+            if self.classes.is_generator(cls):
+                return f"nr_G_{cls} *"
             return f"nr_A_{cls} *" if self.classes.is_array(cls) else f"nr_R_{cls}"
         raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
 
@@ -219,6 +223,8 @@ class Emitter:
             return "nr_Object"
         if self.classes.is_array(cls):
             return self.array(cls)
+        if self.classes.is_generator(cls):
+            return f"nr_G_{cls}"
         if self.classes.is_record(cls) and any(self.managed(f) for _, f in self.fields(cls)):
             return f"nr_R_{cls}"
         return None
@@ -226,6 +232,9 @@ class Emitter:
     def declare(self, cls, line):
         """The C declarations of a class created with let: an array's NR_ARRAY, a
         record's struct and, if it is managed, its functions."""
+        if self.classes.is_generator(cls):
+            self.declare_generator(cls, line)
+            return
         if self.classes.is_array(cls):
             elem = self.classes.elem[cls]  # Byte, not the Int it reads as
             fn = self.managed(elem)
@@ -248,6 +257,30 @@ class Emitter:
         self.types.append(f"NR_FN inline void {r}_retain({r} v) {{ {retain} }}")
         self.types.append(f"NR_FN inline void {r}_release({r} v) {{ {release} }}")
         self.types.append(f"NR_FN inline void {r}_assign({r} *p, {r} v) {{ {r}_retain(v); {r}_release(*p); *p = v; }}")
+
+    def declare_generator(self, cls, line):
+        """A generator class: an NrGen, then what was last yielded and the
+        answer to it, each of its own class; and its functions."""
+        g = f"nr_G_{cls}"
+        yields, answers = self.classes.generator_of(cls)
+        yt, at = self.ctype(yields, line), self.ctype(answers, line)
+        self.types.append(f"typedef struct {g} {{ NrGen g; {yt} yielded; {at} answer; }} {g};")
+        slots = []
+        for slot, c in (("yielded", yields), ("answer", answers)):
+            fn = self.managed(c)
+            if fn:
+                slots.append(f"if (retain) {fn}_retain(x->{slot}); else {fn}_release(x->{slot});")
+        self.types.append(f"NR_FN void {g}_slots(NrGen *b, int retain) {{ {g} *x = ({g} *)b; "
+                          f"(void)x; (void)retain; {' '.join(slots)} }}")
+        self.types.append(f"NR_FN inline void {g}_retain({g} *v) {{ nr_gen_retain((NrGen *)v); }}")
+        self.types.append(f"NR_FN inline void {g}_release({g} *v) {{ nr_gen_release((NrGen *)v); }}")
+        self.types.append(f"NR_FN inline void {g}_assign({g} **p, {g} *v) "
+                          f"{{ {g}_retain(v); {g}_release(*p); *p = v; }}")
+        self.types.append(f"NR_FN inline void {g}_unique({g} **p) "
+                          f"{{ NrGen *b = (NrGen *)*p; nr_gen_unique(&b); *p = ({g} *)b; }}")
+        self.types.append(f"NR_FN inline {yt} {g}_yielded(const {g} *v) "
+                          f"{{ return v ? v->yielded : {self.prototype(yields, line)}; }}")
+        self.made.add(cls)
 
     def gather_classes(self):
         for module in self.comp.modules:
@@ -576,6 +609,13 @@ class Frame:
         # (C type, the line declaring it). Its code names each @@name@@ meanwhile.
         self.pending = {}
         self.labels = []   # the lines of the step's cases
+        self.cases = []    # (line, number) of the cases a frame stops at: an entered frame's, a yield's
+        # A waiting frame's temporaries that hold a value of their own, retained
+        # where they are set and released when done with: name -> the prefix
+        # of their _retain and _release. A copy of the frame retains them too.
+        self.owned = {}
+        self.places = set()  # temporaries pointing at a place: moved when the frame is copied
+        self.spans = {}    # a temporary kept in the struct -> (its declaration's line, its last use)
         self.entered = set()  # the lines entering a frame that waits
         self.loops = []    # (first line, last line) of each C loop
         self.resumes = 0   # the step's cases so far
@@ -666,6 +706,11 @@ class Frame:
         self.emit(f"{ctype} {name} = {init};", depth)
         return name
 
+    def own(self, c, fn):
+        """The temporary c holds a value of its own, released by fn_release."""
+        if c.startswith("@@"):
+            self.owned[c.strip("@")] = fn
+
     def loop_lines(self, start):
         """A C loop, its header at line start, has just been closed."""
         self.loops.append((start, len(self.lines) - 1))
@@ -689,6 +734,7 @@ class Frame:
                     last = max(last, end)
             if any(at < c <= last for c in self.labels):
                 self.fields.append((ctype, name))
+                self.spans[name] = (at, last)
             else:
                 local[name] = ctype
         for name, (ctype, at) in self.pending.items():
@@ -713,7 +759,12 @@ class Frame:
         k = self.resume(line)
         self.entered.add(len(self.lines))
         self.emit(f"F->h.at = {k}; return nr_enter(&F->h, {call});", depth)
+        self.label(k, depth)
+
+    def label(self, k, depth):
+        """Case k of the step, where the frame goes on after it stopped."""
         self.labels.append(len(self.lines))
+        self.cases.append((len(self.lines), k))
         self.emit(f"case {k}:;", depth)
 
     def take(self, me, got, frm, line, depth):
@@ -781,6 +832,10 @@ class Frame:
                     c, t = f"{arr}_at({c}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 c, t = f"{c}.{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
+            elif self.classes.is_generator(t) and g == "done":
+                c, t = f"nr_gen_ended((const NrGen *){c})", "Bool"
+            elif self.classes.is_generator(t) and g == "yielded":
+                c, t = f"nr_G_{t}_yielded({c})", self.em.plain(self.classes.generator_of(t)[0])
             else:
                 raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
@@ -811,6 +866,8 @@ class Frame:
                 p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
             elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
                 p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
+            elif self.classes.is_generator(t):
+                raise CompileError(line, f"a generator's .{g} is read, not changed")
             else:
                 raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
         return p, t
@@ -857,6 +914,7 @@ class Frame:
                 p, t = self.path_ref(root, segs, s.line)
                 self.emit("{", depth)
                 pe = self.decl(f"{self.em.ctype(t, s.line)} *", p, depth + 1)
+                self.places.add(pe.strip("@"))
                 self.send(pe, t, m, args, depth + 1)
                 self.emit("}", depth)
 
@@ -901,6 +959,7 @@ class Frame:
             if frm == "Nil":
                 return "NULL"
             tmp = self.decl("NrBox *", f"{self.em.box(frm, 0)}({c})", depth)
+            self.own(tmp, "nr_Object")
             release.append(f"nr_Object_release({tmp});")
             return tmp
         return self.decl(self.em.ctype(to, 0), f"{self.em.unbox(to, 0)}({c}, {c_string(fmt)})", depth)
@@ -963,6 +1022,7 @@ class Frame:
             fn = self.em.managed(ct)
             if fn:
                 self.emit(f"{fn}_retain({tmp});", depth)
+                self.own(tmp, fn)
                 release.append(f"{fn}_release({tmp});")
             cargs.append(f"&{tmp}" if self.classes.is_record(ct) else tmp)
         return child.fn, cargs, release, copies, t
@@ -999,6 +1059,7 @@ class Frame:
         self.emit("{", depth)
         box = self.decl("NrBox *", c, depth + 1)
         self.emit(f"nr_Object_retain({box});", depth + 1)
+        self.own(box, "nr_Object")
         cls_of = self.decl("int", f"nr_class_of({box})", depth + 1)
         for k in range(0, len(cases), 2):
             case, block = cases[k], cases[k + 1]
@@ -1029,6 +1090,7 @@ class Frame:
             held = []
         for fn, c in held:
             self.emit(f"{fn}_retain({c});", depth)
+            self.own(c, fn)
         self.send_now(p, t, m, args, depth)
         for fn, c in held:
             self.emit(f"{fn}_release({c});", depth)
@@ -1100,6 +1162,10 @@ class Frame:
             self.emit(f"{x} = {x} {name} {a[0]};", depth)
         elif name == "run" and t == "Address":
             self.gen_run(p, args, line, depth)
+        elif name == "run" and self.classes.is_generator(t):
+            self.gen_generator_run(p, t, args, line, depth)
+        elif name == "step" and self.classes.is_generator(t) and not self.classes.find_method(t, name):
+            self.gen_step(p, t, args, depth, release)
         elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
             arr = self.em.array(t)
             if name in ("push", "put"):
@@ -1160,6 +1226,95 @@ class Frame:
         # The actor's own copy of the top-level values its methods read, as its starter sees them.
         self.emit(f"{e}->shared = nr_shared_copy();", depth + 1)
         self.emit(f"nr_run({p}, &{e}->h, {e}->shared); }}", depth)
+
+    def gen_generator_run(self, p, t, args, line, depth):
+        """generator run value [ v a b | ... ] a b: a new generator, whose first
+        frame holds copies of value and of a and b and runs the block on them,
+        run to its first yield; it replaces the receiver."""
+        (state, st), ((fn, _, _, copies, bt), _) = args[:2]
+        extras = args[2:]
+        g = f"nr_G_{t}"
+        yields, answers = self.classes.generator_of(t)
+        waits = self.em.block_frame(bt, line).waits
+        env, run = self.em.new_name("nr_env"), self.em.new_name("nr_run")
+        held = [(state, st, "state")] + [(c, ct, f"a{k}") for k, (c, ct) in enumerate(extras)] \
+            + [(c, ct, f"c{k}") for k, (c, ct) in enumerate(copies)]
+        members = ["NrFrame h;"] + [f"{self.em.ctype(ct, line)} {m};" for _, ct, m in held]
+        self.em.types.append(f"typedef struct {{ {' '.join(members)} }} {env};")
+        given = ["&e->state"] + [f"&e->{m}" if self.classes.is_record(ct) else f"e->{m}" for _, ct, m in held[1:]]
+        call = f"{fn}({', '.join(given)})"
+        managed = [(self.em.managed(ct), m) for _, ct, m in held if self.em.managed(ct)]
+        proto = f"static int {run}(NrFrame *f)"
+        lines = [proto + " {", f"    {env} *e = ({env} *)f;"]
+        if waits:
+            lines.append("    if (f->at == 0) { f->at = 1; return nr_enter(f, " + call + "); }")
+        else:
+            lines.append(f"    {call};")
+        lines += [f"    {fn_}_release(e->{m});" for fn_, m in managed] + ["    return NR_DONE;", "}"]
+        # It holds its copies for as long as the block runs: a copy of the
+        # generator retains them, and dropping it releases them.
+        for what, how in (("copy", "retain"), ("drop", "release")):
+            params = "NrFrame *f, NrCopy *c" if what == "copy" else "NrFrame *f"
+            lines += [f"static void {run}_{what}({params}) {{", f"    {env} *e = ({env} *)f; (void)e;"
+                      + (" (void)c;" if what == "copy" else "")]
+            lines += [f"    {fn_}_{how}(e->{m});" for fn_, m in managed] + ["}"]
+        lines.append(f"static const NrFrameOps {run}_ops = {{ sizeof({env}), {run}_copy, {run}_drop }};")
+        self.em.functions.append((proto, lines))
+        gv, e = self.temp(), self.temp()
+        self.emit(f"{{ {g} *{gv} = nr_alloc(sizeof *{gv});", depth)
+        self.emit(f"{gv}->g.rc = 1; {gv}->g.size = sizeof *{gv}; {gv}->g.slots = {g}_slots;", depth + 1)
+        self.emit(f"{gv}->yielded = {self.em.prototype(yields, line)}; "
+                  f"{gv}->answer = {self.em.prototype(answers, line)};", depth + 1)
+        self.emit(f"{env} *{e} = nr_frame(sizeof *{e}, {run}); {e}->h.ops = &{run}_ops;", depth + 1)
+        for c, ct, m in held:
+            fn_ = self.em.managed(ct)
+            self.emit(f"{e}->{m} = {c};" + (f" {fn_}_retain({c});" if fn_ else ""), depth + 1)
+        self.emit(f"{gv}->g.top = &{e}->h;", depth + 1)
+        self.emit(f"nr_gen_step(&{gv}->g);", depth + 1)
+        x = p[1:] if p.startswith("&") else f"(*{p})"
+        self.emit(f"{g}_release({x}); {x} = {gv}; }}", depth)
+
+    def gen_step(self, p, t, args, depth, release):
+        """generator step answer: the answer to what it yielded, and on to its
+        next yield. A generator shared with a copy is copied first."""
+        g = f"nr_G_{t}"
+        x = p[1:] if p.startswith("&") else f"(*{p})"
+        self.emit(f"{g}_unique({p});", depth)
+        self.emit(f'if (nr_gen_ended((const NrGen *){x})) nr_fail("step: the generator has ended");', depth)
+        if args:
+            answers = self.em.plain(self.classes.generator_of(t)[1])
+            (c, at), = args
+            v = self.convert(c, at, answers, f"step: {self.em.display(t)} is answered with "
+                             f"{self.em.display(answers)}, got %s", depth, release)
+            heap = self.em.managed(answers)
+            self.emit(f"{heap}_assign(&{x}->answer, {v});" if heap else f"{x}->answer = {v};", depth)
+        self.emit(f"nr_gen_step(&{x}->g);", depth)
+
+    def gen_yield(self, m, depth):
+        """yield message answer: message into the generator being stepped, as
+        what it yielded; the frame stops, and goes on when the generator is
+        stepped again, with the answer it was given. The generator is read
+        again then: what goes on may be a copy."""
+        gen = self.scope.generator
+        g = f"(({self.em.ctype(gen, m.line)})nr_gen_current)"
+        yields, answers = (self.em.plain(c) for c in self.classes.generator_of(gen))
+        c, t = self.expr(m.args[0])
+        release = []
+        self.emit("{", depth)
+        v = self.convert(c, t, yields, f"yield: {self.em.display(gen)} yields {self.em.display(yields)}, got %s",
+                         depth + 1, release)
+        heap = self.em.managed(yields)
+        self.emit(f"{heap}_assign(&{g}->yielded, {v});" if heap else f"{g}->yielded = {v};", depth + 1)
+        for r in release:
+            self.emit(r, depth + 1)
+        self.emit("}", depth)
+        k = self.resume(m.line)
+        self.emit(f"F->h.at = {k}; return NR_YIELD;", depth)
+        self.label(k, depth)
+        if len(m.args) > 1:
+            target, vt = self.var(m.args[1].val, m.line)
+            heap = self.em.managed(vt)
+            self.emit(f"{heap}_assign(&{target}, {g}->answer);" if heap else f"{target} = {g}->answer;", depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -1300,6 +1455,8 @@ class Frame:
             self.emit("}", depth)
         elif m.name == "match":
             self.gen_match(m, depth)
+        elif m.name == "yield":
+            self.gen_yield(m, depth)
         elif m.name == "c":
             self.gen_c(m, depth)
         else:
@@ -1327,6 +1484,7 @@ class Frame:
         self.emit("{", depth)
         box = self.decl("NrBox *", c, depth + 1)
         self.emit(f"nr_Object_retain({box});", depth + 1)
+        self.own(box, "nr_Object")
         cls_of = self.decl("int", f"nr_class_of({box})", depth + 1)
         has_else = False
         for k, (case, var, body) in enumerate(zip(cases[::3], cases[1::3], cases[2::3])):
@@ -1387,6 +1545,7 @@ class Frame:
             self.emit("{", depth)
             src = self.decl(f"{arr} *", c, depth + 1)
             self.emit(f"{arr}_retain({src});", depth + 1)
+            self.own(src, arr)
             k = self.decl("long", "0", depth + 1)
             start = len(self.lines)
             self.emit(f"for (; {k} < {arr}_len({src}); {k}++) {{", depth + 1)
@@ -1399,6 +1558,27 @@ class Frame:
             self.emit("}", depth + 1)
             self.loop_lines(start)
             self.emit(f"{arr}_release({src}); }}", depth + 1)
+        elif self.classes.is_generator(t):
+            # The loop steps a copy, so the variable stays as it was; the copy
+            # shares the generator until its first step.
+            g = f"nr_G_{t}"
+            self.emit("{", depth)
+            src = self.decl(f"{g} *", c, depth + 1)
+            self.emit(f"{g}_retain({src});", depth + 1)
+            self.own(src, g)
+            start = len(self.lines)
+            self.emit(f"while (!nr_gen_ended((const NrGen *){src})) {{", depth + 1)
+            fn = self.em.managed(vt)
+            if fn:
+                self.emit(f"{fn}_assign(&{var}, {src}->yielded);", depth + 2)
+            else:
+                self.emit(f"{var} = {src}->yielded;", depth + 2)
+            self.gen_stmts(body.val[1], depth + 2)
+            self.emit(f"{g}_unique(&{src});", depth + 2)
+            self.emit(f"nr_gen_step(&{src}->g);", depth + 2)
+            self.emit("}", depth + 1)
+            self.loop_lines(start)
+            self.emit(f"{g}_release({src}); }}", depth + 1)
         else:
             raise not_yet(m.line, f"for over {self.em.display(t)}")
 
@@ -1536,10 +1716,48 @@ class Frame:
                  f"    struct {struct} *F = (struct {struct} *)nr_f;",
                  "    switch (F->h.at) {",
                  "    case 0:;"]
-        lines += out + ["    }"] + end + ["    return NR_DONE;", "}", proto + " {",
-                                         f"    struct {struct} *F = nr_frame(sizeof *F, {step});"]
+        lines += out + ["    }"] + end + ["    return NR_DONE;", "}"]
+        lines += self.copy_and_drop(struct, ps, held + self.owned_params + mine)
+        lines += [proto + " {", f"    struct {struct} *F = nr_frame(sizeof *F, {step});",
+                  f"    F->h.ops = &{self.fn}_ops;"]
         lines += [f"    {F}{n} = {n};" for _, n in ps] + ["    return &F->h;", "}"]
         self.em.functions.append((proto, lines))
+
+    def copy_and_drop(self, struct, ps, owned):
+        """A waiting frame's copy and drop functions, and its NrFrameOps: for
+        a generator, which is copied and dropped part way. A copy moves the
+        pointers into frames (its receiver, a record parameter, a place it is
+        changing) to the copies, and retains its variables' values and the
+        temporaries that hold values of their own where it stopped."""
+        pointers = [f"{self.F}{n}" for t, n in ps
+                    if n == "self" or n.startswith("pv_") or (n.startswith("bk_") and t.startswith("const "))]
+        pointers += [f"F->{n}" for _, n in self.fields if n in self.places]
+        values = [(heap, self.var(name, 0)[0]) for name in owned
+                  for heap in [self.em.managed(self.vtype(name, 0))] if heap]
+        stopped = []  # (case, [(prefix, temporary)]) for each case the frame may stop at
+        for line, k in self.cases:
+            live = [(fn, f"F->{n}") for n, fn in self.owned.items()
+                    if n in self.spans and self.spans[n][0] < line <= self.spans[n][1]]
+            if live:
+                stopped.append((k, live))
+        lines = []
+        for what, how in (("copy", "retain"), ("drop", "release")):
+            params = "NrFrame *nr_f, NrCopy *nr_c" if what == "copy" else "NrFrame *nr_f"
+            lines += [f"static void {self.fn}_{what}({params}) {{",
+                      f"    struct {struct} *F = (struct {struct} *)nr_f; (void)F;"
+                      + (" (void)nr_c;" if what == "copy" else "")]
+            if what == "copy":
+                lines += [f"    {p} = (__typeof__({p}))nr_reloc(nr_c, {p});" for p in pointers]
+            lines += [f"    {heap}_{how}({v});" for heap, v in values]
+            if stopped:
+                lines.append("    switch (F->h.at) {")
+                for k, live in stopped:
+                    lines.append(f"    case {k}: " + " ".join(f"{fn}_{how}({v});" for fn, v in live) + " break;")
+                lines.append("    }")
+            lines.append("}")
+        lines.append(f"static const NrFrameOps {self.fn}_ops = {{ sizeof(struct {struct}), "
+                     f"{self.fn}_copy, {self.fn}_drop }};")
+        return lines
 
 
 def generate(comp, runtime):

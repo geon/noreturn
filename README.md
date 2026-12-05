@@ -316,6 +316,30 @@ frame while [ more actor | more := actor.going ] [ actor |
 
 The prelude writes these messages with statements only it can use, whose bodies are statements of the method around them: `if`, `ifElse`, `unless`, `loop`, `stop`, `for` and `match`.
 
+## Generators
+
+A generator is a block run part way: it stops at each `yield`, and goes on from there when it is stepped. `run` makes one from a value and a block, like an actor, and runs it to its first yield; arguments after the block go to the block's parameters:
+
+```
+let Numbers Generator of Int          # yields Ints
+
+let fibs Numbers run 0 [ number limit Int |
+	let next 1
+	frame while [ more pass | more < pass.number pass.limit ] [ pass |
+		yield pass.number             # stops here until the next step
+		let sum pass.number + pass.next
+		pass.number := pass.next
+		pass.next := sum
+	]
+] 100
+
+frame for fibs [ top number | ... ]   # 0 1 1 2 3 ... 89
+fibs step                             # on to its next yield
+let now fibs.yielded                  # 1; fibs.done is true once the block has ended
+```
+
+A generator can be answered: `Generator of Int Int` is stepped with an Int, which `yield total amount` puts in amount. A generator is a value, so a copy goes on from where it was, on its own: `let saved lexer`, try something, and `lexer := saved` to go back. See `tests/generators.noreturn`.
+
 ## Actors
 
 An address is a plain value you can pass around. A new one is nowhere. `run` makes its receiver the address of a new actor, which runs a block once, on its own copy of a value. Like any block it sees nothing of the code around it, so the value is what it needs from there, often a record. An actor that needs nothing gets `Nil`, and calls the parameter `_`. The actor declares its state with `let`. The block takes messages with `receive`, so an actor that serves many messages loops:

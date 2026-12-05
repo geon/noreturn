@@ -25,6 +25,7 @@ operations on it, the built-in messages.
 | Bool           | true or false                           | `! && \|\|`, and the comparisons below     |
 | Byte           | 0 to 255, in one byte, wrapping         | `+ - * / %`, `fromInt`, `fromFloat`        |
 | Address        | a reference to a mailbox                | `actor`                                    |
+| Generator      | a block run part way, stopped at a yield | `run`, `step`, `.yielded`, `.done`, `for`  |
 | Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
 | Record         | named fields, each of one class         | paths                                      |
 | Object         | a box: any value, with its class        | `match`                                    |
@@ -264,6 +265,34 @@ reads as `Object of Circle Nil Square`.
   `call` puts into a variable of its class: that is checked as it comes in.
 - It is abstract unless `Nil` is a member; then its prototype is nil.
 - It has no fields, methods or format of its own: messages go to its classes.
+
+## Generators
+
+A generator is a block run part way, stopped at a `yield`: a value, like any
+other. `Generator of Y` yields values of class Y and is stepped with nothing;
+`Generator of Y A` is answered with values of class A.
+
+    let Numbers Generator of Int
+    let fibs Numbers run 0 [ number limit Int | ... yield number ... ] 100
+
+- `run` makes the receiver a new generator, which runs the block on a copy
+  of the value, with the arguments after the block, up to its first yield.
+  A block sees nothing around it, so they are what it needs.
+- `yield message` hands message to whoever steps the generator, and waits;
+  `yield message answer` binds the answer it is stepped with. A yield goes
+  in a generator's block and the blocks written in it, not in a method.
+- `gen step`, or `gen step answer`, runs it to its next yield or to the end
+  of its block. `gen.yielded` is what it last yielded (its class's prototype
+  before any), and `gen.done` is true once the block has ended. Stepping one
+  that has ended stops the program.
+- `frame for gen [ pass value | ... ]` steps a copy once per value it yields,
+  for a generator stepped with nothing; gen stays as it was.
+- A copy goes on from where it was, independently: `let saved gen`, then
+  stepping either leaves the other as it was. Copies share it until one is
+  stepped, which copies it first.
+- A generator class's prototype has ended. Plain `Generator` is abstract.
+- `receive` and `call` aren't allowed in a generator's block yet, and stop the
+  program in a method one runs. A `send` is from the actor stepping it.
 
 ## Actors
 

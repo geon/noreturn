@@ -287,8 +287,23 @@ typedef enum { NR_PLAIN, NR_ACTOR, NR_STDOUT, NR_STDERR } NrKind;
  * mailbox's waiter, or queued it again. */
 typedef struct NrFrame NrFrame;
 typedef int (*NrStep)(NrFrame *f);
-struct NrFrame { NrStep step; NrFrame *caller; int at; };
-enum { NR_DONE, NR_CALL, NR_WAIT };
+typedef struct NrFrameOps NrFrameOps;
+struct NrFrame { NrStep step; NrFrame *caller; const NrFrameOps *ops; int at; };
+/* NR_YIELD: a generator's frame has stopped at a yield; its step goes back
+ * to whoever stepped the generator. */
+enum { NR_DONE, NR_CALL, NR_WAIT, NR_YIELD };
+
+/* Copying a generator copies its frames: each old frame's place and size,
+ * and where its copy is, so that pointers into old frames (a receiver, a
+ * record argument, a block's frame) can be moved to the copies. */
+typedef struct { uintptr_t old; size_t size; char *copy; } NrCopyAt;
+typedef struct { int n; NrCopyAt *at; } NrCopy;
+
+/* What a generated frame needs to be copied or dropped mid-run: its size;
+ * copy, given a byte copy of the frame, moves its pointers to the copies and
+ * retains what it holds where it stopped; drop releases what it holds where
+ * it stopped. NULL in frames that are never part of a generator. */
+struct NrFrameOps { size_t size; void (*copy)(NrFrame *f, NrCopy *c); void (*drop)(NrFrame *f); };
 
 typedef struct NrTask {
     NrFrame *top;  /* the innermost frame: it runs next */
@@ -616,16 +631,113 @@ NR_FN void *nr_frame(size_t size, NrStep step) {
     NrFrame *f = nr_alloc(size);
     f->step = step;
     f->caller = NULL;
+    f->ops = NULL;
     f->at = 0;
     return f;
 }
+
+/* Where the innermost frame of the chain running here is kept: the task's,
+ * or the generator's being stepped. */
+static _Thread_local NrFrame **nr_top_at;
 
 /* From a step function: callee, a new frame, runs now, and caller goes on
  * when it is done. Returns what the step returns. */
 NR_FN int nr_enter(NrFrame *caller, NrFrame *callee) {
     callee->caller = caller;
-    nr_self()->top = callee;
+    *nr_top_at = callee;
     return NR_CALL;
+}
+
+/* ---- generators ----
+ * A generator is a block run part way: a chain of frames, like a task's,
+ * stepped by the code that holds it rather than by a worker. Each step runs
+ * it on the stepper's thread until a yield, or until the block ends. It is a
+ * counted value, like an array: a copy shares it until one of them is
+ * stepped, which copies it first. Generated structs begin with an NrGen and
+ * go on with what was yielded and the answer to it. */
+typedef struct NrGen {
+    long rc;
+    NrFrame *top;  /* the innermost frame; NULL once the block has ended */
+    size_t size;   /* of the generated struct */
+    void (*slots)(struct NrGen *g, int retain);  /* retains or releases what was yielded and answered */
+} NrGen;
+
+static _Thread_local NrGen *nr_gen_current;  /* the generator being stepped here, if any */
+
+/* p, moved to the copy if it points into a frame that was copied. */
+NR_FN void *nr_reloc(NrCopy *c, const void *p) {
+    uintptr_t q = (uintptr_t)p;
+    for (int k = 0; k < c->n; k++)
+        if (q >= c->at[k].old && q < c->at[k].old + c->at[k].size) return c->at[k].copy + (q - c->at[k].old);
+    return (void *)p;
+}
+
+NR_FN int nr_gen_ended(const NrGen *g) { return !g || !g->top; }
+
+NR_FN void nr_gen_retain(NrGen *g) { if (g) NR_INC(g->rc); }
+
+NR_FN void nr_gen_release(NrGen *g) {
+    if (!g || NR_DEC(g->rc)) return;
+    for (NrFrame *f = g->top; f;) {
+        NrFrame *up = f->caller;
+        f->ops->drop(f);
+        free(f);
+        f = up;
+    }
+    g->slots(g, 0);
+    free(g);
+}
+
+static NrGen *nr_gen_copy(NrGen *g) {
+    NrGen *n = nr_alloc(g->size);
+    memcpy(n, g, g->size);
+    n->rc = 1;
+    g->slots(n, 1);
+    int frames = 0;
+    for (NrFrame *f = g->top; f; f = f->caller) frames++;
+    NrCopy c = {0, nr_alloc((size_t)frames * sizeof(NrCopyAt))};
+    for (NrFrame *f = g->top; f; f = f->caller) {
+        char *copy = nr_alloc(f->ops->size);
+        memcpy(copy, f, f->ops->size);
+        c.at[c.n++] = (NrCopyAt){(uintptr_t)f, f->ops->size, copy};
+    }
+    for (int k = 0; k < c.n; k++) {
+        NrFrame *f = (NrFrame *)c.at[k].copy;
+        f->caller = nr_reloc(&c, f->caller);
+        f->ops->copy(f, &c);
+    }
+    n->top = nr_reloc(&c, g->top);
+    free(c.at);
+    return n;
+}
+
+/* The generator at *p, held by *p only: copied first if it is shared. */
+NR_FN void nr_gen_unique(NrGen **p) {
+    if (*p && NR_RC((*p)->rc) > 1) {
+        NrGen *c = nr_gen_copy(*p);
+        nr_gen_release(*p);
+        *p = c;
+    }
+}
+
+/* Runs g until a yield or the end of its block. g is held only by its stepper. */
+NR_FN void nr_gen_step(NrGen *g) {
+    if (nr_gen_ended(g)) nr_fail("step: the generator has ended");
+    NrGen *outer = nr_gen_current;
+    NrFrame **outer_top = nr_top_at;
+    nr_gen_current = g;
+    nr_top_at = &g->top;
+    for (;;) {
+        NrFrame *f = g->top;
+        int next = f->step(f);
+        if (next == NR_CALL) continue;
+        if (next == NR_YIELD) break;
+        g->top = f->caller;
+        free(f);
+        if (!g->top) break;
+    }
+    nr_gen_current = outer;
+    nr_top_at = outer_top;
 }
 
 /* Each worker's stack, the size of the main thread's: deep recursion in code
@@ -741,6 +853,7 @@ static int nr_park(void) {
  * running it: it isn't touched after its step says NR_WAIT. */
 static void nr_run_task(NrTask *t) {
     nr_current = t;
+    nr_top_at = &t->top;
     for (;;) {
         NrFrame *f = t->top;
         int next = f->step(f);
@@ -1018,6 +1131,7 @@ NR_FN void nr_unwatch(int fd) { nr_watch_events(fd, -1, 0); }
  * the step returns NR_WAIT. Either way f is set before the task is let go,
  * since another worker may run it at once. */
 NR_FN int nr_take(int64_t me, NrBox **got, int64_t *sender, NrFrame *f, int retry, int after) {
+    if (nr_gen_current) nr_fail("receive and call inside a generator: not supported yet");
     NrTask *t = nr_self();
     NrMailbox *b = nr_slot(me);
     nr_spin_lock(&b->lock);

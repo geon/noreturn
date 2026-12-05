@@ -10,6 +10,7 @@ import "oklab" Oklab
 import "image" Image Pixels
 import "bmp"
 import "process" process
+import "./lib/mandelbrot-gradient" stops
 
 let given Bool > process.arguments.length 0
 unless given [
@@ -97,30 +98,12 @@ for y rows [
 let picture Image
 picture size width height
 # The palette: entry 0 is black, inside the set. Entries 1 to 255 go once
-# round a cycle of stops, deep blue, blue, near white, orange, near black and
-# back to deep blue, blended in Oklab so that equal steps look equal.
-let Oklabs Array of Oklab
-Oklabs define pushHex [ stops code Int |
-	let color Srgb fromHex code
-	let inOklab Oklab fromSrgb color
-	stops push inOklab
-]
-let stops Oklabs
-stops pushHex 0x000764 pushHex 0x206BCB pushHex 0xEDFFFF pushHex 0xFFAA00 pushHex 0x000200
-let stopCount Float fromInt stops.length
+# round the gradient.
 picture addColor 0 0 0
 let shades Range until 255
 for shade shades [
-	# Where the shade falls in the cycle: between stops.segment and the next.
-	let position Float fromInt shade
-	position * stopCount / 255.0
-	let segment Int fromFloat position
-	let fraction position
-	let whole Float fromInt segment
-	fraction - whole
-	let next segment + 1 % stops.length
-	let color stops.segment
-	color mix stops.next fraction
+	let position Float fromInt shade / 255.0
+	let color Oklab gradientAt stops position
 	let shadeColor Srgb fromOklab color
 	picture addColor shadeColor.r shadeColor.g shadeColor.b
 ]

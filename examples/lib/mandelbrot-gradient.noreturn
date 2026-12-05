@@ -1,0 +1,43 @@
+# mandelbrot-gradient.noreturn: the colors of the Mandelbrot examples, a cycle
+# of stops, deep blue, blue, near white, orange, near black and back to deep
+# blue, blended in Oklab so that equal steps look equal.
+#
+#     import "./lib/mandelbrot-gradient" stops
+#     color gradientAt stops position         color becomes the point position of the way round, 0.0 to 1.0
+
+import "srgb" Srgb
+import "oklab" Oklab
+
+let Oklabs Array of Oklab
+Oklabs define pushHex [ stops hex Int |
+	let srgb Srgb fromHex hex
+	let oklab Oklab fromSrgb srgb
+	stops push oklab
+]
+
+# `color betweenStops stops index fraction`: color becomes fraction of the way
+# from stops.index to the stop after it. After the last stop comes the first.
+Oklab define betweenStops [ color stops Oklabs index Int fraction Float |
+	let next index + 1 % stops.length
+	color := stops.index
+	color mix stops.next fraction
+]
+
+# `color gradientAt stops position`: color becomes the point position of the
+# way round the cycle of stops, from 0.0 at the first to 1.0 back at it.
+Oklab define gradientAt [ color stops Oklabs position Float |
+	let count Float fromInt stops.length
+	position * count                    # in stops: the index of the one before, and the fraction past it
+	let index Int fromFloat position
+	let whole Float fromInt index
+	let fraction position - whole
+	color betweenStops stops index fraction
+]
+
+let stops Oklabs
+stops
+	pushHex 0x000764
+	pushHex 0x206BCB
+	pushHex 0xEDFFFF
+	pushHex 0xFFAA00
+	pushHex 0x000200

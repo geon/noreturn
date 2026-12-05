@@ -12,12 +12,6 @@ String define appendFloat [ text number Float | `nr_str_append_float(&$text, $nu
 String define appendString [ text string String | `nr_str_append_str(&$text, $string);` ]
 String define appendAddress [ text address Address | `nr_str_append_address(&$text, $address);` ]
 
-Float define sqrt [ number | `$number = sqrt($number);` ]
-Float define floor [ number | `$number = floor($number);` ]
-Float define ceil [ number | `$number = ceil($number);` ]
-Float define round [ number | `$number = round($number);` ]         # halves away from 0
-Float define truncate [ number | `$number = trunc($number);` ]      # toward 0
-
 # `number fromInt integer`: number becomes the Float closest to integer.
 Float define fromInt [ number integer Int | `$number = (double)$integer;` ]
 # `integer fromFloat number`: integer becomes number without its fraction.

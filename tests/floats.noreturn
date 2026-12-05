@@ -2,6 +2,7 @@
 # and how append writes them (100.0 as 1e+02, as the old runtime does).
 
 import "stdio" stdout
+import "math"
 
 let line String
 let two 2.0

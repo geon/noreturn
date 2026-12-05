@@ -7,6 +7,7 @@
 # changes them in place through paths like bodies.i.vx.
 
 import "stdio" stdout
+import "math" pi
 
 let Body Record
 	field x Float
@@ -20,7 +21,7 @@ let Bodies Array of Body
 
 Body define init [ body x Float y Float z Float vx Float vy Float vz Float mass Float |
 	let solarMass 4.0
-	solarMass * 3.141592653589793 * 3.141592653589793
+	solarMass * pi * pi
 	body.x := x
 	body.y := y
 	body.z := z
@@ -146,7 +147,7 @@ bodies push body
 
 # Offset the Sun's momentum, so the system as a whole stays put.
 let solarMass 4.0
-solarMass * 3.141592653589793 * 3.141592653589793
+solarMass * pi * pi
 let px 0.0
 let py 0.0
 let pz 0.0

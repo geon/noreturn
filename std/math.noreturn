@@ -1,9 +1,26 @@
-# math.noreturn: abs, neg, min and max for Ints and Floats.
+# math.noreturn: abs, neg, min and max for Ints and Floats; square roots,
+# rounding, trigonometry, in radians, exponentials and logarithms for Floats.
 #
 #     number abs          number becomes its distance from 0
 #     number neg          number becomes -number
 #     number min other    number becomes the smaller of the two
 #     number max other    number becomes the larger of the two
+#
+#     number sqrt         number becomes its square root; NaN below 0
+#     number floor        number becomes the nearest whole number below it, or itself
+#     number ceil         number becomes the nearest whole number above it, or itself
+#     number round        number becomes the nearest whole number, halves away from 0
+#     number truncate     number loses its fraction, going toward 0
+#
+#     number sin          number becomes its sine; cos and tan likewise
+#     number asin         number becomes the angle whose sine it is, from -pi/2 to pi/2;
+#                         acos from 0 to pi, atan from -pi/2 to pi/2
+#     angle atan2 y x     angle becomes the direction of the point x, y, from -pi to pi
+#     pi                  the ratio of a circle's circumference to its diameter
+#
+#     number exp          number becomes e to the power of number
+#     number log          number becomes its natural logarithm; NaN below 0, -inf at 0
+#     number pow exponent number becomes number to the power of exponent
 
 Int define abs [ number | let negative Bool < number 0; if negative [ number * -1 ] ]
 Int define neg [ number | number * -1 ]
@@ -16,3 +33,23 @@ Float define abs [ number | let negative Bool < number 0.0; if negative [ number
 Float define neg [ number | number * -1.0 ]
 Float define min [ number other Float | let smaller Bool < other number; if smaller [ number := other ] ]
 Float define max [ number other Float | let larger Bool > other number; if larger [ number := other ] ]
+
+Float define sqrt [ number | `$number = sqrt($number);` ]
+Float define floor [ number | `$number = floor($number);` ]
+Float define ceil [ number | `$number = ceil($number);` ]
+Float define round [ number | `$number = round($number);` ]
+Float define truncate [ number | `$number = trunc($number);` ]
+
+Float define sin [ number | `$number = sin($number);` ]
+Float define cos [ number | `$number = cos($number);` ]
+Float define tan [ number | `$number = tan($number);` ]
+Float define asin [ number | `$number = asin($number);` ]    # NaN outside -1 to 1
+Float define acos [ number | `$number = acos($number);` ]    # NaN outside -1 to 1
+Float define atan [ number | `$number = atan($number);` ]
+Float define atan2 [ angle y Float x Float | `$angle = atan2($y, $x);` ]
+
+Float define exp [ number | `$number = exp($number);` ]
+Float define log [ number | `$number = log($number);` ]
+Float define pow [ number exponent Float | `$number = pow($number, $exponent);` ]
+
+let pi 3.141592653589793

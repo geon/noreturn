@@ -1,7 +1,7 @@
-# math.noreturn: the math library's abs, neg, min and max.
+# math.noreturn: the math library's abs, neg, min, max, trigonometry, exp, log and pow.
 
 import "stdio" stdout
-import "math"
+import "math" pi
 
 let absOfNegative -7
 absOfNegative abs
@@ -54,4 +54,48 @@ let kept 1.0
 kept min nan
 let line String
 line append "abs nan " append nanAbs append ", 1.0 min nan " append kept
+send stdout line
+
+# Trigonometry, in radians. Each value is exact or correctly rounded.
+let halfPi pi
+halfPi / 2.0
+let sine halfPi
+sine sin
+let cosine pi
+cosine cos
+let tangent 0.0
+tangent tan
+let line String
+line append "sin pi/2 " append sine append ", cos pi " append cosine append ", tan 0 " append tangent
+send stdout line
+
+let arcSine 1.0
+arcSine asin
+let arcCosine -1.0
+arcCosine acos
+let piFromAtan 1.0
+piFromAtan atan
+piFromAtan * 4.0               # atan 1 is pi/4
+let direction Float atan2 1.0 -1.0
+let line String
+line append "asin 1 " append arcSine append ", acos -1 " append arcCosine
+line append ", 4 atan 1 " append piFromAtan append ", atan2 1 -1 " append direction
+send stdout line
+
+# Exponentials and logarithms.
+let one 0.0
+one exp
+let euler 1.0
+euler exp
+let zero 1.0
+zero log
+let backToOne euler
+backToOne log
+let kilo 2.0
+kilo pow 10.0
+let root 9.0
+root pow 0.5
+let line String
+line append "exp 0 " append one append ", exp 1 " append euler append ", log 1 " append zero
+line append ", log e " append backToOne append ", 2 pow 10 " append kilo append ", 9 pow 0.5 " append root
 send stdout line

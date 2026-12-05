@@ -17,6 +17,8 @@
 #
 # Written as 1.0+2.0i. Division by 0 gives infinities and NaNs, as Floats do.
 
+import "math"
+
 let Complex Record
 	field re Float
 	field im Float
@@ -68,11 +70,7 @@ Float define norm [ squared z Complex |
 	squared + imSquared
 ]
 Float define modulus [ magnitude z Complex | magnitude norm z; magnitude sqrt ]
-Float define argument [ angle z Complex |
-	let re z.re
-	let im z.im
-	` $angle = atan2($im, $re); `
-]
+Float define argument [ angle z Complex | angle atan2 z.im z.re ]
 
 # 1.0+2.0i, 1.0-2.0i
 Complex format [ text z |

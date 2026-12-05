@@ -594,7 +594,7 @@ class Checker:
                     raise CompileError(a.line, f"expected an argument for '{name}', got {a.val!r}")
             if name == "is" and not (args[1].kind == "name" and args[1].val[0].isupper()):
                 raise CompileError(w.line, f"expected a class, got {args[1].val!r}")
-            msgs.append(Msg(name, args, w.line))
+            msgs.append(Msg(name, args, w.line, w.col))
             k += 1 + n
         shape = [(m.name, len(m.args)) for m in msgs]
         if s.msgs and s.msgs[0].name is not None:  # split before, for another class

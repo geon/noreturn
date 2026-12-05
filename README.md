@@ -472,3 +472,18 @@ Everything built goes to `build/`, at the source's path: `examples/quicksort.nor
 The examples, tests and libraries follow the style in `docs/style.md`.
 
 `benchmarks/run.py` runs benchmarks from Are We Fast Yet (Sieve, Permute, Queens, Towers, Bounce, NBody), and Headers, a String benchmark shaped like reading HTTP headers, each in noreturn (`examples/<name>.noreturn`) and as a C baseline of the same structure (`benchmarks/<name>.c`). It checks that both print the same result and shows their times. Against C, on one machine: Permute 1.0x, NBody 1.2x, Bounce and Towers 1.5x, Queens 1.9x, Sieve 2.1x, Headers 3.3x.
+
+## Editors
+
+`noreturn_lsp.py` is a language server, over standard input and output: go to definition, find references and hover for values, classes, class parameters, fields and methods, and the first compile error as a diagnostic. It takes `-I` like the compiler. Each open file is checked as the main file of a program, with what it imports, so references reach into the files it imports but not into the files that import it. A name in a method has a class per class the method is checked for, and hover shows each. A method no call reaches, whose parameters take their classes from the call, is resolved by scope alone.
+
+`editors/vscode` is a VS Code extension that runs it:
+
+```
+cd editors/vscode
+npm install
+npx @vscode/vsce package -o noreturn.vsix
+code --install-extension noreturn.vsix
+```
+
+Any other editor with an LSP client runs `python3 noreturn_lsp.py` for `.noreturn` files.

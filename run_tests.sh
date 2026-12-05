@@ -1,6 +1,7 @@
 #!/bin/sh
 # Compiles every examples/*.noreturn that has an .expected file, runs it, and
-# compares; then the tests in tests/, errors included; then Chat and HTTP.
+# compares; then the tests in tests/, errors included; then Chat, HTTP and the
+# language server.
 # Everything is built into build/, at the source's path.
 set -e
 cd "$(dirname "$0")"
@@ -36,4 +37,5 @@ for server in chat http http_test; do
 done
 python3 examples/chat_test.py || fail=1
 python3 examples/http_test.py > /dev/null && echo "ok   examples/http.noreturn (std/http; the web chat)" || fail=1
+python3 tests/lsp_test.py || fail=1
 exit $fail

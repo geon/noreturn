@@ -1,0 +1,46 @@
+{
+  "name": "noreturn",
+  "displayName": "noreturn",
+  "description": "The noreturn language: definitions, references, hover and errors, from noreturn_lsp.py.",
+  "version": "0.1.0",
+  "publisher": "noreturn",
+  "license": "UNLICENSED",
+  "repository": { "type": "git", "url": "." },
+  "engines": { "vscode": "^1.82.0" },
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "noreturn",
+        "aliases": ["noreturn"],
+        "extensions": [".noreturn"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configuration": {
+      "title": "noreturn",
+      "properties": {
+        "noreturn.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to noreturn_lsp.py. Empty: the one at the root of an open folder."
+        },
+        "noreturn.python": {
+          "type": "string",
+          "default": "python3",
+          "description": "The Python that runs the language server."
+        },
+        "noreturn.libraryDirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Directories imports are looked for in, as noreturnc.py's -I."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

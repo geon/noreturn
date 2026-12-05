@@ -1,2 +1,4 @@
 __pycache__
 build/
+editors/vscode/node_modules/
+*.vsix

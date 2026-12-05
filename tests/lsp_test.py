@@ -1,0 +1,122 @@
+"""lsp_test.py: drives noreturn_lsp.py over stdio, on examples/modules.noreturn
+and an edited copy of it: definitions, references, hover and diagnostics."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+MAIN = os.path.join(ROOT, "examples", "modules.noreturn")
+GEOMETRY = os.path.join(ROOT, "examples", "lib", "geometry.noreturn")
+URI = Path(MAIN).as_uri()
+
+server = subprocess.Popen([sys.executable, os.path.join(ROOT, "noreturn_lsp.py")],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+ids = iter(range(1, 1000))
+
+
+def send(message):
+    body = json.dumps({"jsonrpc": "2.0", **message}).encode()
+    server.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    server.stdin.flush()
+
+
+def receive():
+    length = None
+    while True:
+        line = server.stdout.readline().strip()
+        if not line:
+            break
+        name, _, value = line.decode().partition(":")
+        if name.lower() == "content-length":
+            length = int(value)
+    return json.loads(server.stdout.read(length))
+
+
+def request(method, params):
+    ident = next(ids)
+    send({"id": ident, "method": method, "params": params})
+    while True:
+        message = receive()
+        if message.get("id") == ident:
+            return message.get("result")
+
+
+def notification(method):
+    while True:
+        message = receive()
+        if message.get("method") == method:
+            return message["params"]
+
+
+def at(text, line, word, nth=0):
+    """The position of the nth whole word on a line (1-based), in the open text."""
+    row = line - 1
+    source = text.split("\n")[row]
+    col, seen = -1, -1
+    while seen < nth:
+        col = source.index(word, col + 1)
+        before = source[col - 1] if col else " "
+        after = source[col + len(word)] if col + len(word) < len(source) else " "
+        if not (before.isalnum() or before == "_") and not (after.isalnum() or after == "_"):
+            seen += 1
+    return {"textDocument": {"uri": URI}, "position": {"line": row, "character": col}}
+
+
+failures = 0
+
+
+def check(what, got, want):
+    global failures
+    if got == want:
+        print(f"ok   lsp: {what}")
+    else:
+        failures += 1
+        print(f"FAIL lsp: {what}\n  want {want!r}\n  got  {got!r}")
+
+
+def places(locations):
+    return sorted((os.path.relpath(Path(location["uri"][len("file://"):]).as_posix(), ROOT),
+                   location["range"]["start"]["line"] + 1) for location in locations)
+
+
+text = open(MAIN).read()
+request("initialize", {"processId": None, "rootUri": Path(ROOT).as_uri(), "capabilities": {}})
+send({"method": "initialized", "params": {}})
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": URI, "languageId": "noreturn", "version": 1, "text": text}}})
+check("no diagnostics", notification("textDocument/publishDiagnostics")["diagnostics"], [])
+
+check("a method's definition, in another file",
+      places(request("textDocument/definition", at(text, 15, "translate"))), [("examples/lib/geometry.noreturn", 8)])
+check("an imported class renamed with as",
+      places(request("textDocument/definition", at(text, 14, "Vec"))), [("examples/lib/geometry.noreturn", 3)])
+check("a field", places(request("textDocument/definition", at(text, 29, "cells"))), [("examples/modules.noreturn", 12)])
+check("a value's uses", places(request("textDocument/references",
+                                       {**at(text, 14, "corner"), "context": {"includeDeclaration": True}})),
+      [("examples/modules.noreturn", 14), ("examples/modules.noreturn", 15),
+       ("examples/modules.noreturn", 17), ("examples/modules.noreturn", 34)])
+geometry_unit = [("examples/lib/geometry.noreturn", line) for line in (17, 18, 19)]
+check("an imported value's uses, in both files",
+      places(request("textDocument/references", {**at(text, 23, "unit"), "context": {"includeDeclaration": False}})),
+      sorted(geometry_unit[1:] + [("examples/modules.noreturn", line) for line in (9, 17, 23, 25, 35)]))
+hover = request("textDocument/hover", at(text, 17, "path"))
+check("hover on a value", hover["contents"]["value"], "```noreturn\npath Points\n```")
+hover = request("textDocument/hover", at(text, 12, "Board"))
+check("hover on a class", hover["contents"]["value"].split("\n")[1], "let Board Record")
+
+broken = text.replace("corner translate 3 4", "corner translate 3 true")
+send({"method": "textDocument/didChange",
+      "params": {"textDocument": {"uri": URI, "version": 2}, "contentChanges": [{"text": broken}]}})
+diagnostics = notification("textDocument/publishDiagnostics")["diagnostics"]
+check("a compile error", [(d["range"]["start"]["line"] + 1, d["message"]) for d in diagnostics],
+      [(15, "translate: dy: expected Int, got Bool")])
+check("what was checked before the error still resolves",
+      places(request("textDocument/definition", at(broken, 14, "corner"))), [("examples/modules.noreturn", 14)])
+
+request("shutdown", None)
+send({"method": "exit"})
+server.wait(timeout=5)
+sys.exit(1 if failures else 0)

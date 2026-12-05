@@ -1,0 +1,904 @@
+#!/usr/bin/env python3
+"""noreturn_lsp: a language server for noreturn, over stdin and stdout.
+
+Usage:
+    noreturn_lsp.py [-I library-dir]...
+
+Go to definition, find references and hover for values (locals, parameters,
+top-level values and imports), classes, class parameters, fields and methods,
+and the first compile error as a diagnostic.
+
+Each open file is loaded as the main file of a program, with the prelude and
+everything it imports, as noreturnc.py loads it, and checked by a checker that
+also records each name it resolves: where it is written and what it means.
+What it means is a symbol:
+
+    ("value", file, line, col)    a local, parameter or top-level value: where it is first bound
+    ("class", name)               a class, by its program-wide name
+    ("param", class, name)        a class parameter, and the class that declares it
+    ("field", class, name)        a record field, and the class that declares it
+    ("method", class, name)       a method, and the class that defines it
+
+A method is checked once per class it is used on, so one name in it may mean
+a value of several classes, or the methods of several. A method no call
+reaches, whose parameters' classes are decided by its calls, is not checked:
+its names are resolved by scope alone, without classes.
+"""
+import json
+import os
+import re
+import sys
+import traceback
+from urllib.parse import unquote, urlparse
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import noreturnc  # noqa: E402
+from noreturnc import BUILTIN_CLASSES, BUILTINS, LITERALS, CompileError, Compiler  # noqa: E402
+from noreturn_types import OBJECT, Checker, is_block, name_of  # noqa: E402
+
+PRELUDE_PATH = os.path.join(os.path.dirname(os.path.abspath(noreturnc.__file__)), "prelude.noreturn")
+WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
+
+
+# ---------------------------------------------------------------- recording
+
+class RecordingChecker(Checker):
+    """The checker, recording every name it resolves. An occurrence is
+    (line, col, length or None, symbol, is_definition). A value is recorded
+    with the scope it was found in, and becomes its symbol once the whole
+    program is checked: a parameter is bound only after its block's scope is
+    made."""
+
+    def __init__(self, modules, closed):
+        super().__init__(modules, closed)
+        self.occurrences = []
+        self.value_symbols = {}  # (id of a scope, name) -> its value symbol
+        self.value_scopes = {}   # value symbol -> [(scope, name)]: where its class is
+        self.declared = {}       # value symbol -> its declared class, where no check gave it one
+        self.kept = []           # every scope recorded, so that no id is reused
+
+    def note(self, line, col, symbol, is_definition=False, length=None):
+        if line is not None and col is not None and symbol is not None:
+            self.occurrences.append((line, col, length, symbol, is_definition))
+
+    # -- values
+
+    def bind(self, scope, name, line, col):
+        """name is bound in scope, at line and col; a second let of it is a use."""
+        known = self.value_symbols.get((id(scope), name))
+        if known:
+            self.note(line, col, known)
+            return
+        symbol = ("value", getattr(line, "file", None), int(line), col)
+        self.kept.append(scope)
+        self.value_symbols[(id(scope), name)] = symbol
+        self.value_scopes.setdefault(symbol, []).append((scope, name))
+        self.note(line, col, symbol, True)
+
+    def use(self, scope, name, line, col):
+        """A use of name: in the nearest scope that has it now."""
+        while scope is not None and name not in scope.vars:
+            scope = scope.parent
+        if scope is not None:
+            self.kept.append(scope)
+            self.note(line, col, ("unresolved", scope, name))
+
+    def bind_params(self, scope, block):
+        for name, (line, col) in zip(block.val[0], block.param_positions or ()):
+            self.bind(scope, name, line, col)
+        for name, position in zip(block.param_classes or (), block.class_positions or ()):
+            if position:
+                self.use_class(name, *position, scope.receiver_class())
+
+    # -- classes, fields, methods
+
+    def class_symbol(self, name, context):
+        """What a class name means: a class, or a parameter of context's class."""
+        if name in self.classes.parent:
+            return ("class", name)
+        owner = context
+        while owner and name not in self.classes.params.get(owner, ()):
+            owner = self.classes.parent.get(owner)
+        if owner is None:  # outside a class that has it: the first that declares it
+            owner = next((c for c, ps in self.classes.params.items() if name in ps), None)
+        return ("param", owner, name) if owner else None
+
+    def use_class(self, name, line, col, context=None):
+        self.note(line, col, self.class_symbol(name, context))
+
+    def owner(self, cls, name, table):
+        """The class cls or the nearest ancestor that has (class, name) in table."""
+        while cls and (cls, name) not in table:
+            cls = self.classes.parent.get(cls)
+        return cls
+
+    def field_symbol(self, cls, name):
+        return ("field", self.owner(cls, name, self.field_declarations) or cls, name)
+
+    def use_path(self, scope, root, segments, line, col):
+        """root.segment...: the root, the index variables, the fields."""
+        if col is None:
+            return
+        self.use(scope, root, line, col)
+        found = scope
+        while found is not None and root not in found.vars:
+            found = found.parent
+        cls = found.vars[root] if found else None
+        col += len(root) + 1
+        for segment in segments:
+            if self.classes.is_array(cls):
+                if segment != "length":
+                    if isinstance(segment, str):
+                        self.use(scope, segment, line, col)
+                    cls = self.classes.element(cls)
+            elif self.classes.is_record(cls) and isinstance(segment, str):
+                field = self.classes.field(cls, segment)
+                if field is None:
+                    return
+                self.note(line, col, self.field_symbol(cls, segment))
+                cls = field[1]
+            else:
+                return
+            col += len(str(segment)) + 1
+
+    def note_class_statement(self, s):
+        """A class statement: the class, its parent, bindings, fields, parameters and methods."""
+        cls = s.target[1]
+        if s.let:
+            self.note(s.line, s.let_col, ("class", cls), True)
+            parent = s.let[1]
+            self.use_class(parent.val, parent.line, parent.col)
+        else:
+            self.use_class(cls, s.line, s.col)
+        for m in s.msgs:
+            if m.name == "of":
+                for a in m.args:
+                    self.use_class(a.val, a.line, a.col, cls)
+            elif m.name == "param":
+                a = m.args[0]
+                self.note(a.line, a.col, ("param", cls, a.val), True)
+            elif m.name == "field":
+                name, field_class = m.args[:2]
+                self.note(name.line, name.col, ("field", cls, name.val), True)
+                self.use_class(field_class.val, field_class.line, field_class.col, cls)
+            elif m.name in ("define", "format"):
+                block = m.args[-1]
+                if m.name == "define":
+                    name = m.args[0]
+                    self.note(name.line, name.col, ("method", cls, name.val), True, len(name.val))
+                for name, position in zip(block.param_classes or (), block.class_positions or ()):
+                    if position:
+                        self.use_class(name, *position, cls)
+
+    def note_import(self, s, scope):
+        """An imported value is the exporter's value; an imported class is its class."""
+        _, exporter, pairs = s.target
+        module = self.modules[exporter]
+        for (name, alias), (name_at, alias_at) in zip(pairs, s.import_positions):
+            if name[0].isupper():
+                symbol = self.class_symbol(module.classes.get(name, name), None)
+            else:
+                symbol = self.value_symbols.get((id(self.scopes[exporter]), name))
+                if symbol:
+                    self.value_symbols[(id(scope), alias)] = symbol
+            self.note(*name_at, symbol)
+            if alias_at != name_at:
+                self.note(*alias_at, symbol)
+
+    # -- the checker's steps, recorded
+
+    def check(self):
+        self.field_declarations = {}
+        for s in self.program:
+            if s.target[0] == "class":
+                for m in s.msgs:
+                    if m.name == "field":
+                        self.field_declarations[(s.target[1], m.args[0].val)] = m.args[0]
+        try:
+            super().check()
+        finally:
+            for (cls, name), block in self.classes.methods.items():
+                if id(block) not in self.method_instances:
+                    self.walk_unchecked(block, cls)
+
+    def check_stmt(self, s, scope):
+        kind = s.target[0]
+        if kind == "class":
+            self.note_class_statement(s)
+        elif kind == "import":
+            super().check_stmt(s, scope)
+            self.note_import(s, scope)
+            return
+        elif s.let:
+            self.bind(scope, s.let[0], s.line, s.let_col)
+        elif kind == "var":
+            self.use(scope, s.target[1], s.line, s.col)
+        elif kind == "path":
+            self.use_path(scope, s.target[1], s.target[2], s.line, s.col)
+        super().check_stmt(s, scope)
+
+    def type_of(self, a, scope):
+        if a.kind == "name" and a.val not in LITERALS:
+            if a.val[0].isupper():
+                self.use_class(a.val, a.line, a.col, scope.receiver_class())
+            else:
+                self.use(scope, a.val, a.line, a.col)
+        elif a.kind == "path":
+            self.use_path(scope, a.val[0], a.val[1], a.line, a.col)
+        return super().type_of(a, scope)
+
+    def check_control(self, m, scope):
+        a = m.args
+        if m.name == "for":
+            self.bind(scope, a[0].val, a[0].line, a[0].col)
+        elif m.name == "receive":
+            for variable in a:
+                self.bind(scope, variable.val, variable.line, variable.col)
+        elif m.name == "call":
+            self.bind(scope, a[2].val, a[2].line, a[2].col)
+        elif m.name == "match":
+            for case, variable in zip(a[1::3], a[2::3]):
+                if case.kind == "name":
+                    self.use_class(case.val, case.line, case.col, scope.receiver_class())
+                if variable.val:
+                    self.bind(scope, variable.val, variable.line, variable.col)
+        super().check_control(m, scope)
+
+    def check_msg(self, t, m, scope):
+        if isinstance(t, str) and not self.classes.dynamic(t):
+            owner = self.owner(t, m.name, self.classes.methods)
+            if owner:
+                self.note(m.line, m.col, ("method", owner, m.name), length=len(m.name))
+        if m.name == "is" and len(m.args) > 1:
+            self.use_class(m.args[1].val, m.args[1].line, m.args[1].col, scope.receiver_class())
+        super().check_msg(t, m, scope)
+
+    def check_function(self, fn, param_types, line, what, accepts=OBJECT):
+        if not is_block(fn):
+            return super().check_function(fn, param_types, line, what, accepts)
+        key = (id(fn[1]), id(fn[2]))
+        before = len(self.block_scopes.get(key, ()))
+        try:
+            super().check_function(fn, param_types, line, what, accepts)
+        finally:
+            for scope in self.block_scopes.get(key, [])[before:]:
+                self.bind_params(scope, fn[1])
+
+    def check_method(self, name, cls, arg_types, line, arg_nodes=()):
+        block = self.classes.find_method(cls, name)
+        before = len(self.method_instances.get(id(block), ()))
+        try:
+            super().check_method(name, cls, arg_types, line, arg_nodes)
+        finally:
+            if block is not None:
+                for _, _, scope in self.method_instances.get(id(block), [])[before:]:
+                    self.bind_params(scope, block)
+
+    def check_format(self, block, cls):
+        scope = super().check_format(block, cls)
+        self.bind_params(scope, block)
+        return scope
+
+    # -- methods no call reached
+
+    def walk_unchecked(self, block, cls):
+        """Resolve the names of a method that was never checked, by scope alone."""
+        home = self.home(block)
+        frames = []
+
+        def bind(name, line, col, declared=None):
+            if col is None:
+                return
+            if name in frames[-1]:
+                self.note(line, col, frames[-1][name])
+                return
+            symbol = ("value", getattr(line, "file", None), int(line), col)
+            frames[-1][name] = symbol
+            if declared:
+                self.declared[symbol] = declared
+            self.note(line, col, symbol, True)
+
+        def use(name, line, col):
+            for frame in reversed(frames):
+                if name in frame:
+                    self.note(line, col, frame[name])
+                    return
+            if name in home.vars:
+                self.use(home, name, line, col)
+
+        def arg(a):
+            if a.kind == "name" and a.val not in LITERALS:
+                if a.val[0].isupper():
+                    self.use_class(a.val, a.line, a.col, cls)
+                else:
+                    use(a.val, a.line, a.col)
+            elif a.kind == "path" and a.col is not None:
+                root, segments = a.val
+                use(root, a.line, a.col)
+                col = a.col + len(root) + 1
+                for segment in segments:
+                    if isinstance(segment, str) and segment != "length":
+                        use(segment, a.line, col)  # an index; a field needs the record's class
+                    col += len(str(segment)) + 1
+            elif a.kind == "block":
+                body(a)
+
+        def body(a, receiver=None):
+            params = a.val[0]
+            if params is not None:
+                frames.append({})
+                for k, (name, (line, col)) in enumerate(zip(params, a.param_positions or ())):
+                    declared = receiver if k == 0 and receiver else a.param_classes[k]
+                    bind(name, line, col, declared)
+                for name, position in zip(a.param_classes or (), a.class_positions or ()):
+                    if position:
+                        self.use_class(name, *position, cls)
+            statements(a.val[1])
+            if params is not None:
+                frames.pop()
+
+        def statements(stmts):
+            for s in stmts:
+                if s.target[0] == "control":
+                    for m in s.msgs:
+                        a = m.args
+                        if m.name == "for":
+                            arg(a[1])
+                            bind(a[0].val, a[0].line, a[0].col)
+                            arg(a[2])
+                        elif m.name == "match":
+                            arg(a[0])
+                            for case, variable, case_body in zip(a[1::3], a[2::3], a[3::3]):
+                                if case.kind == "name":
+                                    self.use_class(case.val, case.line, case.col, cls)
+                                if variable.val:
+                                    bind(variable.val, variable.line, variable.col, case.val)
+                                arg(case_body)
+                        elif m.name in ("receive", "call"):
+                            values = a[:2] if m.name == "call" else ()
+                            for value in values:
+                                arg(value)
+                            for variable in (a if m.name == "receive" else a[2:]):
+                                bind(variable.val, variable.line, variable.col)
+                        elif m.name != "c":
+                            for value in a:
+                                arg(value)
+                    continue
+                if s.let:
+                    value = s.let[1]
+                    arg(value)
+                    literal = {"int": "Int", "float": "Float", "str": "String"}.get(value.kind)
+                    cls_given = value.val if value.kind == "name" and value.val in self.classes.parent else literal
+                    bind(s.let[0], s.line, s.let_col, cls_given)
+                    messages(cls_given, s.words or ())
+                elif s.target[0] == "var":
+                    use(s.target[1], s.line, s.col)
+                    messages(declared(s.target[1]), s.words or ())
+                elif s.target[0] == "path":
+                    arg(noreturnc.Arg("path", (s.target[1], s.target[2]), s.line, s.col))
+                for m in s.msgs:
+                    for value in m.args:
+                        if value.kind != "op":
+                            arg(value)
+
+        def declared(name):
+            for frame in reversed(frames):
+                if name in frame:
+                    return self.declared.get(frame[name])
+            return None
+
+        def messages(receiver, words):
+            """The methods a chain sends, while its receiver's class is known: the
+            method's receiver, or a parameter that declares its class."""
+            k = 0
+            while receiver in self.classes.parent and k < len(words) and words[k].kind in ("name", "op"):
+                word = words[k]
+                owner = self.owner(receiver, word.val, self.classes.methods)
+                if owner:
+                    self.note(word.line, word.col, ("method", owner, word.val), length=len(word.val))
+                    k += len(self.classes.methods[(owner, word.val)].val[0])
+                elif word.val in BUILTINS and word.val != "do":
+                    k += 1 + BUILTINS[word.val]
+                else:
+                    return
+
+        body(block, receiver=cls)
+
+
+# ---------------------------------------------------------------- the index
+
+def word_length(text, col):
+    m = WORD_RE.match(text, col)
+    return m.end() - col if m else None
+
+
+def comment_of(text):
+    """A trailing comment on a line of source, outside strings and C text."""
+    quote = None
+    for k, c in enumerate(text):
+        if quote:
+            if c == "\\" and quote == '"':
+                continue
+            if c == quote:
+                quote = None
+        elif c in '"`':
+            quote = c
+        elif c == "#":
+            return text[k + 1:].strip()
+    return None
+
+
+class Analysis:
+    """One program, checked: where each symbol is, and what it is."""
+
+    def __init__(self, main_path, compiler, checker, read_lines):
+        self.main_path = main_path
+        self.compiler = compiler
+        self.checker = checker
+        self.read_lines = read_lines  # path -> its lines
+        self.by_file = {}             # path -> {(line, col): Occurrence}
+        self.definitions = {}         # symbol -> [(path, line, col, length)]
+        for line, col, length, symbol, is_definition in checker.occurrences:
+            if symbol[0] == "unresolved":
+                _, scope, name = symbol
+                symbol = checker.value_symbols.get((id(scope), name))
+                if symbol is None:
+                    continue
+            path = self.path_of(getattr(line, "file", None))
+            row = int(line) - 1
+            lines = read_lines(path)
+            if row >= len(lines):
+                continue
+            length = length or word_length(lines[row], col)
+            if not length:
+                continue
+            spot = self.by_file.setdefault(path, {}).setdefault((row, col), Occurrence(row, col, length))
+            spot.symbols.add(symbol)
+            if is_definition:
+                spot.definition = True
+                place = (path, row, col, length)
+                if place not in self.definitions.setdefault(symbol, []):
+                    self.definitions[symbol].append(place)
+
+    def path_of(self, label):
+        """The file a Loc's label names."""
+        if label is None:
+            return self.main_path
+        if label == "prelude.noreturn":
+            return PRELUDE_PATH
+        return os.path.normpath(os.path.join(self.compiler.base, label))
+
+    def at(self, path, row, col):
+        """The occurrence at a position, or just before it."""
+        spots = self.by_file.get(path, {}).values()
+        inside = [o for o in spots if o.row == row and o.col <= col < o.col + o.length]
+        if inside:
+            return inside[0]
+        after = [o for o in spots if o.row == row and o.col + o.length == col]
+        return after[0] if after else None
+
+    def references(self, symbols, include_definitions=True):
+        found = []
+        for path, spots in self.by_file.items():
+            for o in spots.values():
+                if o.symbols & symbols and (include_definitions or not o.definition):
+                    found.append((path, o.row, o.col, o.length))
+        return sorted(found)
+
+    # -- hover
+
+    def shown(self, text):
+        """Program-wide class names as they were written."""
+        for mangled, name in self.compiler.display.items():
+            if mangled != name:
+                text = re.sub(rf"\b{re.escape(mangled)}\b", name, text)
+        return text
+
+    def describe(self, symbol):
+        kind = symbol[0]
+        if kind == "value":
+            return self.describe_value(symbol)
+        if kind == "class":
+            return self.describe_class(symbol[1])
+        if kind == "param":
+            _, owner, name = symbol
+            return self.code(f"{owner} param {name}"), None
+        if kind == "field":
+            _, owner, name = symbol
+            declared = dict(self.checker.classes.fields.get(owner, ()))
+            return self.code(f"{owner}.{name} {declared.get(name, '?')}"), None
+        if kind == "method":
+            _, owner, name = symbol
+            block = self.checker.classes.methods.get((owner, name))
+            if block is None:
+                return self.code(f"{owner} define {name}"), None
+            params = [block.val[0][0]] + [p + (f" {c}" if c else "")
+                                           for p, c in zip(block.val[0][1:], block.param_classes[1:])]
+            return self.code(f"{owner} define {name} [ {' '.join(params)} | ... ]"), None
+        return None, None
+
+    def describe_value(self, symbol):
+        _, _, row, col = symbol
+        path = self.path_of(symbol[1])
+        lines = self.read_lines(path)
+        name = lines[row - 1][col:col + (word_length(lines[row - 1], col) or 0)] if row <= len(lines) else "?"
+        classes = []
+        for scope, variable in self.checker.value_scopes.get(symbol, ()):
+            cls = scope.vars.get(variable)
+            if cls is not None and name_of(cls) not in classes:
+                classes.append(name_of(cls))
+        if not classes:
+            declared = self.checker.declared.get(symbol)
+            text = self.code(f"{name} {declared}" if declared else name)
+            note = None if declared else "Its class is decided by each call; no call reaches this method."
+            return text, note
+        text = self.code("\n".join(f"{name} {cls}" for cls in classes))
+        return text, ("One per version of the method: it is checked once per class it is used on."
+                      if len(classes) > 1 else None)
+
+    def describe_class(self, cls):
+        classes = self.checker.classes
+        if cls in classes.closed:
+            return self.code(f"let {cls} " + " ".join(["Object of"] + list(classes.closed[cls]))), None
+        parent = classes.parent.get(cls)
+        if cls in BUILTIN_CLASSES:
+            head = f"{cls}" + (f", a copy of {parent}" if parent and parent != OBJECT else "")
+            lines = [head]
+            note = "Built in."
+        else:
+            lines = [f"let {cls} {parent}"]
+            note = None
+        bindings = classes.bindings.get(cls, {})
+        if bindings:
+            lines[0] += " of " + " ".join(bindings[p] for p in classes.params_of(cls) if p in bindings)
+        if cls in classes.messages:
+            lines[0] += f" of {classes.messages[cls]}"
+        for p in classes.params.get(cls, ()):
+            lines.append(f"\tparam {p}")
+        inherited = len(classes.fields.get(parent, ())) if parent else 0
+        for name, field_class in classes.fields.get(cls, [])[inherited:]:
+            lines.append(f"\tfield {name} {field_class}")
+        return self.code("\n".join(lines)), note
+
+    def code(self, text):
+        return self.shown(text)
+
+    def hover(self, occurrence):
+        parts = []
+        for symbol in sorted(occurrence.symbols, key=repr):
+            text, note = self.describe(symbol)
+            if text is None:
+                continue
+            block = f"```noreturn\n{text}\n```"
+            docs = self.documentation(symbol)
+            parts.append("\n\n".join(p for p in (block, docs, note) if p))
+        return "\n\n---\n\n".join(parts) if parts else None
+
+    def documentation(self, symbol):
+        """The comment lines just above a definition that starts its line, and a
+        comment after it on its line."""
+        found = self.definitions.get(symbol)
+        if not found or symbol[0] in ("param",):
+            return None
+        path, row, col, _ = found[0]
+        lines = self.read_lines(path)
+        own = lines[row]
+        if not re.fullmatch(r"\t*(let |field |[A-Za-z_]\w* define )?", own[:col]):
+            return None
+        comment = []
+        above = row - 1
+        while above >= 0 and lines[above].lstrip("\t").startswith("#"):
+            comment.insert(0, lines[above].lstrip("\t")[1:].strip())
+            above -= 1
+        trailing = comment_of(own)
+        if trailing:
+            comment.append(trailing)
+        return "\n".join(comment).strip() or None
+
+
+class Occurrence:
+    def __init__(self, row, col, length):
+        self.row, self.col, self.length = row, col, length
+        self.symbols = set()
+        self.definition = False
+
+
+# ---------------------------------------------------------------- loading
+
+class OpenFilesCompiler(Compiler):
+    """Loads a file from its editor's buffer where it is open."""
+
+    def __init__(self, open_files):
+        self.open_files = open_files
+
+    def load(self, path, chain, line, src=None):
+        if src is None:
+            src = self.open_files.get(os.path.realpath(path))
+        return super().load(path, chain, line, src)
+
+
+def analyze(path, open_files, lib_dirs=()):
+    """Load and check the program whose main file is path. Returns the analysis,
+    or None if it couldn't be loaded, and the first error."""
+    path = os.path.realpath(path)
+
+    def text_of(p):
+        p = os.path.realpath(p)
+        if p in open_files:
+            return open_files[p]
+        try:
+            with open(p) as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    cache = {}
+
+    def read_lines(p):
+        if p not in cache:
+            cache[p] = text_of(p).split("\n")
+        return cache[p]
+
+    compiler = OpenFilesCompiler(open_files)
+    prelude = text_of(PRELUDE_PATH)
+    # The prelude opened as a program of its own: it is compiled ahead of an empty one.
+    src = "" if path == os.path.realpath(PRELUDE_PATH) else text_of(path)
+    try:
+        compiler.load_program(src, prelude, path, lib_dirs)
+    except CompileError as error:
+        return None, located(error, compiler, path)
+    checker = RecordingChecker(compiler.modules, compiler.closed)
+    error = None
+    try:
+        checker.check()
+    except CompileError as e:
+        error = located(e, compiler, path)
+    return Analysis(path, compiler, checker, read_lines), error
+
+
+def located(error, compiler, main_path):
+    """(path, row, message) of a compile error."""
+    if error.file is None:
+        path = main_path
+    elif error.file == "prelude.noreturn":
+        path = PRELUDE_PATH
+    else:
+        path = os.path.normpath(os.path.join(compiler.base, error.file))
+    message = error.msg
+    for mangled, name in getattr(compiler, "display", {}).items():
+        if mangled != name:
+            message = re.sub(rf"\b{re.escape(mangled)}\b", name, message)
+    return path, max(int(error.line) - 1, 0), message
+
+
+# ---------------------------------------------------------------- the protocol
+
+def uri_to_path(uri):
+    return os.path.realpath(unquote(urlparse(uri).path))
+
+
+def path_to_uri(path):
+    return Path(path).as_uri()
+
+
+def utf16_col(text, col):
+    """A column in code points as LSP counts it, in UTF-16 code units."""
+    return len(text[:col].encode("utf-16-le")) // 2
+
+
+def code_point_col(text, units):
+    count = 0
+    for k, c in enumerate(text):
+        if count >= units:
+            return k
+        count += 2 if ord(c) > 0xFFFF else 1
+    return len(text)
+
+
+class Server:
+    def __init__(self, lib_dirs=()):
+        self.lib_dirs = list(lib_dirs)
+        self.open_files = {}   # path -> text
+        self.analyses = {}     # path -> Analysis, for open files
+        self.stale = set()     # open files whose analysis predates a change
+        self.reported = {}     # path analyzed -> files it reported a diagnostic in
+        self.running = True
+
+    # -- transport
+
+    def read_message(self):
+        length = None
+        while True:
+            line = sys.stdin.buffer.readline()
+            if not line:
+                return None
+            line = line.strip()
+            if not line:
+                break
+            name, _, value = line.decode("ascii").partition(":")
+            if name.lower() == "content-length":
+                length = int(value)
+        return json.loads(sys.stdin.buffer.read(length)) if length is not None else {}
+
+    def send(self, message):
+        body = json.dumps({"jsonrpc": "2.0", **message}).encode("utf-8")
+        sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        sys.stdout.buffer.flush()
+
+    def serve(self):
+        while self.running:
+            message = self.read_message()
+            if message is None:
+                break
+            method, ident = message.get("method"), message.get("id")
+            handler = getattr(self, "on_" + (method or "").replace("/", "_").replace("$", "dollar"), None)
+            try:
+                result = handler(message.get("params") or {}) if handler else None
+            except Exception as e:  # a bug here mustn't end the session
+                traceback.print_exc(file=sys.stderr)
+                if ident is not None:
+                    self.send({"id": ident, "error": {"code": -32603, "message": str(e)}})
+                continue
+            if ident is not None and method is not None:
+                if handler is None:
+                    self.send({"id": ident, "error": {"code": -32601, "message": f"no method {method}"}})
+                else:
+                    self.send({"id": ident, "result": result})
+
+    # -- lifecycle
+
+    def on_initialize(self, params):
+        return {
+            "capabilities": {
+                "textDocumentSync": {"openClose": True, "change": 1},
+                "definitionProvider": True,
+                "referencesProvider": True,
+                "hoverProvider": True,
+            },
+            "serverInfo": {"name": "noreturn"},
+        }
+
+    def on_shutdown(self, params):
+        return None
+
+    def on_exit(self, params):
+        self.running = False
+
+    # -- documents
+
+    def on_textDocument_didOpen(self, params):
+        document = params["textDocument"]
+        self.changed(uri_to_path(document["uri"]), document["text"])
+
+    def on_textDocument_didChange(self, params):
+        changes = params["contentChanges"]
+        if changes:
+            self.changed(uri_to_path(params["textDocument"]["uri"]), changes[-1]["text"])
+
+    def on_textDocument_didClose(self, params):
+        path = uri_to_path(params["textDocument"]["uri"])
+        self.open_files.pop(path, None)
+        self.analyses.pop(path, None)
+        self.stale.discard(path)
+        self.stale |= set(self.analyses)
+        for reported in self.reported.pop(path, ()):
+            self.send({"method": "textDocument/publishDiagnostics",
+                       "params": {"uri": path_to_uri(reported), "diagnostics": []}})
+
+    def changed(self, path, text):
+        self.open_files[path] = text
+        self.stale |= set(self.analyses)  # what imports it may read it differently now
+        self.analysis(path, force=True)
+
+    def analysis(self, path, force=False):
+        """The analysis of the program whose main file is path, made again if
+        a file changed since; and its diagnostic published."""
+        if not force and path in self.analyses and path not in self.stale:
+            return self.analyses[path]
+        result, error = analyze(path, self.open_files, self.lib_dirs)
+        self.stale.discard(path)
+        if result is not None:
+            self.analyses[path] = result
+        self.publish(path, error)
+        return self.analyses.get(path)
+
+    def publish(self, path, error):
+        """The error, in the file it is in; earlier ones of this program cleared."""
+        by_file = {reported: [] for reported in self.reported.get(path, ())}
+        by_file.setdefault(path, [])
+        if error:
+            where, row, message = error
+            lines = self.open_files.get(where)
+            if lines is None:
+                try:
+                    with open(where) as f:
+                        lines = f.read()
+                except OSError:
+                    lines = ""
+            text = lines.split("\n")[row] if row < len(lines.split("\n")) else ""
+            start = len(text) - len(text.lstrip("\t"))
+            by_file.setdefault(where, []).append({
+                "range": {"start": {"line": row, "character": start},
+                          "end": {"line": row, "character": utf16_col(text, len(text))}},
+                "severity": 1,
+                "source": "noreturn",
+                "message": message,
+            })
+        self.reported[path] = {where for where, found in by_file.items() if found}
+        for where, diagnostics in by_file.items():
+            self.send({"method": "textDocument/publishDiagnostics",
+                       "params": {"uri": path_to_uri(where), "diagnostics": diagnostics}})
+
+    # -- queries
+
+    def lookup(self, params):
+        """The analysis and the occurrence a request's position is on."""
+        path = uri_to_path(params["textDocument"]["uri"])
+        if path not in self.open_files:
+            return None, None
+        analysis = self.analysis(path)
+        if analysis is None:
+            return None, None
+        row = params["position"]["line"]
+        lines = analysis.read_lines(path)
+        text = lines[row] if row < len(lines) else ""
+        col = code_point_col(text, params["position"]["character"])
+        return analysis, analysis.at(path, row, col)
+
+    def location(self, analysis, path, row, col, length):
+        text = analysis.read_lines(path)[row]
+        return {"uri": path_to_uri(path),
+                "range": {"start": {"line": row, "character": utf16_col(text, col)},
+                          "end": {"line": row, "character": utf16_col(text, col + length)}}}
+
+    def on_textDocument_definition(self, params):
+        analysis, occurrence = self.lookup(params)
+        if occurrence is None:
+            return None
+        places = []
+        for symbol in sorted(occurrence.symbols, key=repr):
+            for place in analysis.definitions.get(symbol, ()):
+                if place not in places:
+                    places.append(place)
+        return [self.location(analysis, *place) for place in places]
+
+    def on_textDocument_references(self, params):
+        analysis, occurrence = self.lookup(params)
+        if occurrence is None:
+            return None
+        include = params.get("context", {}).get("includeDeclaration", True)
+        return [self.location(analysis, *place)
+                for place in analysis.references(occurrence.symbols, include)]
+
+    def on_textDocument_hover(self, params):
+        analysis, occurrence = self.lookup(params)
+        if occurrence is None:
+            return None
+        text = analysis.hover(occurrence)
+        if text is None:
+            return None
+        path = uri_to_path(params["textDocument"]["uri"])
+        return {"contents": {"kind": "markdown", "value": text},
+                "range": self.location(analysis, path, occurrence.row, occurrence.col, occurrence.length)["range"]}
+
+
+def main(argv):
+    lib_dirs, rest = [], iter(argv[1:])
+    for a in rest:
+        if a == "-I":
+            lib_dirs.append(next(rest, ""))
+        elif a.startswith("-I"):
+            lib_dirs.append(a[2:])
+        elif a == "--stdio":  # what editors pass; stdio is the only transport
+            pass
+        else:
+            print("usage: noreturn_lsp.py [-I library-dir]...", file=sys.stderr)
+            return 2
+    Server(lib_dirs).serve()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

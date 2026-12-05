@@ -233,11 +233,14 @@ def lex(src, file=None):
 # ---------------------------------------------------------------- AST
 
 class Stmt:
-    def __init__(self, target, let, msgs, line, words=None):
+    def __init__(self, target, let, msgs, line, words=None, col=None):
         self.target = target  # ("var", name) | ("path", root, segs) | ("control",) | ("class", name)
         self.let = let        # (name, Arg) or None
         self.msgs = msgs
         self.line = line
+        self.col = col        # where its first token starts, for the language server
+        self.let_col = None   # where a let's name starts
+        self.import_positions = []  # per imported pair: the (line, col) of its name and of its alias
         # A value's chain, before it is split into messages: how many arguments
         # each message takes depends on the receiver's class, which the checker
         # knows. Until then msgs is one Msg named None holding the words.
@@ -245,8 +248,8 @@ class Stmt:
 
 
 class Msg:
-    def __init__(self, name, args, line):
-        self.name, self.args, self.line = name, args, line
+    def __init__(self, name, args, line, col=None):
+        self.name, self.args, self.line, self.col = name, args, line, col
 
 
 class Arg:
@@ -254,28 +257,32 @@ class Arg:
     #   path:  val = (root, [segment, ...]); a segment is an int or a name
     #   block: val = (params or None, [Stmt]); param_classes: a class name or
     #          None per parameter, as declared: [ p dx Int dy Int | ... ]
-    def __init__(self, kind, val, line):
-        self.kind, self.val, self.line = kind, val, line
+    #          param_positions: the (line, col) of each parameter's name, and
+    #          class_positions of its class, or None
+    def __init__(self, kind, val, line, col=None):
+        self.kind, self.val, self.line, self.col = kind, val, line, col
         self.param_classes = None
+        self.param_positions = self.class_positions = None
 
 
 # ---------------------------------------------------------------- parser
 
 def read_import(toks, k):
     """import "path" Name other as alias ...: at toks[k]. Returns the path, the
-    (name, alias) pairs, the line, and where the next statement starts."""
+    (name, alias) pairs, the line, where the next statement starts, and per
+    pair where its name and its alias are."""
     t = toks[k]
     if not t.first or t.col != 0:
         raise CompileError(t.line, "import goes at the top level, at the start of a line")
     p = toks[k + 1]
     if p.kind != "str" or not Parser.continues(p, 0):
         raise CompileError(t.line, 'expected: import "path" Name other as alias ...')
-    j, pairs = k + 2, []
+    j, pairs, positions = k + 2, [], []
     while Parser.continues(toks[j], 0):
         n = toks[j]
         if n.kind != "name" or n.val in RESERVED:
             raise CompileError(n.line, f"expected a name to import, got {n.val!r}")
-        alias, j = n.val, j + 1
+        alias, alias_tok, j = n.val, n, j + 1
         if toks[j].kind == "name" and toks[j].val == "as" and Parser.continues(toks[j], 0):
             a = toks[j + 1]
             if not Parser.continues(a, 0) or a.kind != "name" or a.val in RESERVED:
@@ -283,13 +290,14 @@ def read_import(toks, k):
             if a.val[0].isupper() != n.val[0].isupper():
                 raise CompileError(n.line, f"{n.val} as {a.val}: a class is renamed to a capitalized name, "
                                            "a value to a lowercase one")
-            alias, j = a.val, j + 2
+            alias, alias_tok, j = a.val, a, j + 2
         if alias in BUILTIN_CLASSES:
             raise CompileError(n.line, f"{alias} is a built-in class; import it as another name")
         if alias in (b for _, b in pairs):
             raise CompileError(n.line, f"{alias} is imported twice")
         pairs.append((n.val, alias))
-    return p.val, pairs, t.line, j
+        positions.append(((n.line, n.col), (alias_tok.line, alias_tok.col)))
+    return p.val, pairs, t.line, j, positions
 
 
 def scan_imports(toks):
@@ -297,7 +305,7 @@ def scan_imports(toks):
     found, k = [], 0
     while k < len(toks):
         if toks[k].kind == "name" and toks[k].val == "import":
-            path, pairs, line, k = read_import(toks, k)
+            path, pairs, line, k, _ = read_import(toks, k)
             found.append((path, pairs, line))
         else:
             k += 1
@@ -406,8 +414,9 @@ class Parser:
             if t.col != 0:
                 raise CompileError(t.line, "unexpected indentation")
             if t.kind == "name" and t.val == "import":
-                path, pairs, line, self.pos = read_import(self.toks, self.pos)
-                stmts.append(Stmt(("import", path, pairs), None, [], line))
+                path, pairs, line, self.pos, positions = read_import(self.toks, self.pos)
+                stmts.append(Stmt(("import", path, pairs), None, [], line, col=t.col))
+                stmts[-1].import_positions = positions
                 continue
             if t.kind == "name" and t.val == "declare":
                 self.parse_declare()
@@ -430,7 +439,7 @@ class Parser:
     def parse_stmt(self):
         start = self.next()
         base = start.indent
-        let = None
+        let = let_col = None
         if start.kind == "ctext":
             return self.parse_c(start, base)
         if start.kind == "path":
@@ -445,9 +454,11 @@ class Parser:
             nt = self.peek()
             if nt.kind == "name" and nt.val[0].isupper():  # a new class
                 self.next()
+                let_col = nt.col
                 let = (nt.val, self.class_arg(self.parse_arg(base, "let"), start.line))
                 target = ("class", nt.val)
             else:
+                let_col = nt.col
                 name = self.local_name(self.next())
                 let = (name, self.parse_arg(base, "let"))
                 target = ("var", name)
@@ -480,29 +491,29 @@ class Parser:
                     while (self.continues(self.peek(), base) and self.peek().kind == "name"
                            and self.peek().val[0].isupper()):
                         args.append(self.class_arg(self.parse_arg(base, "of"), t.line))
-                    msgs.append(Msg("of", args, t.line))
+                    msgs.append(Msg("of", args, t.line, t.col))
                     continue
                 if t.val == "param":
                     name = self.next()
                     if not self.continues(name, base) or name.kind != "name" or not name.val[0].isupper():
                         raise CompileError(t.line, "expected: param Name, a capitalized name")
-                    msgs.append(Msg("param", [Arg("symbol", name.val, name.line)], t.line))
+                    msgs.append(Msg("param", [Arg("symbol", name.val, name.line, name.col)], t.line, t.col))
                     continue
                 if t.val == "field":
                     name = self.next()
                     if not self.continues(name, base) or name.kind != "name":
                         raise CompileError(t.line, "expected: field name Class")
                     self.local_name(name)
-                    args = [Arg("symbol", name.val, name.line),
+                    args = [Arg("symbol", name.val, name.line, name.col),
                             self.class_arg(self.parse_arg(base, "field"), t.line, param=True)]
                     # A number or a Bool after the class: the prototype's value.
                     d = self.peek()
                     if self.continues(d, base) and (d.kind in ("int", "float") or d.val in ("true", "false")):
                         args.append(self.parse_arg(base, "field"))
-                    msgs.append(Msg("field", args, t.line))
+                    msgs.append(Msg("field", args, t.line, t.col))
                     continue
                 if t.val == "format":
-                    msgs.append(Msg("format", [self.parse_arg(base, "format")], t.line))
+                    msgs.append(Msg("format", [self.parse_arg(base, "format")], t.line, t.col))
                     continue
                 if t.val != "define":
                     raise CompileError(t.line, f"a class only understands define, of, field, param and format, "
@@ -513,7 +524,8 @@ class Parser:
                         raise CompileError(t.line, f"{target[1]} define {sym.val}: {target[1]} has its own {sym.val}")
                 elif sym.kind != "name":
                     raise CompileError(t.line, "expected: define name [ ... ]")
-                msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line), self.parse_arg(base, "define")], t.line))
+                msgs.append(Msg("define", [Arg("symbol", sym.val, sym.line, sym.col), self.parse_arg(base, "define")],
+                                t.line, t.col))
         if target[0] != "class":
             # Messages and their arguments, as words: the checker splits them.
             words = []
@@ -521,17 +533,20 @@ class Parser:
                 t = self.peek()
                 if t.kind == "op":
                     self.next()
-                    words.append(Arg("op", t.val, t.line))
+                    words.append(Arg("op", t.val, t.line, t.col))
                 else:
                     words.append(self.parse_arg(base, "a message"))
             if words:
                 msgs = [Msg(None, words, words[0].line)]
             if not words and not let:
                 raise CompileError(start.line, f"'{start.val}' is sent no message")
-            return Stmt(target, let, msgs, start.line, words)
-        if not msgs and not let:
-            raise CompileError(start.line, f"'{start.val}' is sent no message")
-        return Stmt(target, let, msgs, start.line)
+            stmt = Stmt(target, let, msgs, start.line, words, start.col)
+        else:
+            if not msgs and not let:
+                raise CompileError(start.line, f"'{start.val}' is sent no message")
+            stmt = Stmt(target, let, msgs, start.line, col=start.col)
+        stmt.let_col = let_col
+        return stmt
 
     def parse_control(self, start, base):
         """A control flow statement: if, ifElse, unless, loop, stop, for, send, receive."""
@@ -556,7 +571,7 @@ class Parser:
                 raise CompileError(start.line, f"{name}: expected a body [ ... ]")
         if self.continues(self.peek(), base):
             raise CompileError(start.line, f"{name}: one statement at a time; start the next on a new line or after ;")
-        return Stmt(("control",), None, [Msg(name, args, start.line)], start.line)
+        return Stmt(("control",), None, [Msg(name, args, start.line, start.col)], start.line, col=start.col)
 
     def parse_match(self, start, base):
         """match value, then cases: a class and a body taking the value as that
@@ -567,9 +582,9 @@ class Parser:
         while self.continues(self.peek(), base):
             t = self.next()
             if t.kind == "name" and t.val == "else":
-                case = Arg("symbol", "else", t.line)
+                case = Arg("symbol", "else", t.line, t.col)
             elif t.kind == "name" and t.val[0].isupper():
-                case = self.class_arg(Arg("name", t.val, t.line), t.line)
+                case = self.class_arg(Arg("name", t.val, t.line, t.col), t.line)
             else:
                 raise CompileError(t.line, f"match: expected a class or else, got {t.val!r}")
             body = self.parse_arg(base, "match")
@@ -582,10 +597,12 @@ class Parser:
             if params and case.kind == "symbol":
                 raise CompileError(t.line, "match: else takes no parameter")
             var = Arg("symbol", params[0] if params else None, t.line)
-            args += [case, var, Arg("block", (None, stmts), body.line)]
+            if params:
+                var.line, var.col = body.param_positions[0]
+            args += [case, var, Arg("block", (None, stmts), body.line, body.col)]
         if len(args) == 1:
             raise CompileError(start.line, "match: expected cases, as in: match v  Int [ n | ... ]  else [ ... ]")
-        return Stmt(("control",), None, [Msg("match", args, start.line)], start.line)
+        return Stmt(("control",), None, [Msg("match", args, start.line, start.col)], start.line, col=start.col)
 
     def parse_c(self, text, base):
         """`C text`: C, written in place. $name stands for a variable."""
@@ -593,7 +610,8 @@ class Parser:
             raise CompileError(text.line, "C text is only allowed in the prelude and std/")
         if self.continues(self.peek(), base):
             raise CompileError(text.line, "C text: one statement at a time; start the next on a new line or after ;")
-        return Stmt(("control",), None, [Msg("c", [Arg("ctext", text.val, text.line)], text.line)], text.line)
+        return Stmt(("control",), None, [Msg("c", [Arg("ctext", text.val, text.line, text.col)], text.line, text.col)],
+                    text.line, col=text.col)
 
     def parse_declare(self):
         """declare `C text`: C at file scope, ahead of every function the program
@@ -614,19 +632,22 @@ class Parser:
             raise CompileError(self.toks[self.pos - 1].line, f"missing argument for '{msg_name}'")
         self.next()
         if t.kind in ("int", "float", "str", "name", "path"):
-            return Arg(t.kind, t.val, t.line)
+            return Arg(t.kind, t.val, t.line, t.col)
         if t.kind == "[":
             # Parameters, each optionally followed by its class: [ p dx Int dy Int | ... ]
-            save, params, classes = self.pos, [], []
+            save, params, classes, class_positions = self.pos, [], [], []
             while self.peek().kind == "name":
                 p = self.next()
                 if not p.val[0].isupper():
                     params.append(p)
                     classes.append(None)
+                    class_positions.append(None)
                 elif params and classes[-1] is None:
                     classes[-1] = self.class_arg(Arg("name", p.val, p.line), p.line, param=True).val
+                    class_positions[-1] = (p.line, p.col)
                 else:
                     break  # not a parameter list
+            param_positions = [(p.line, p.col) for p in params]
             if self.peek().kind == "|" and params:
                 self.next()
                 params = [self.local_name(p) for p in params]
@@ -643,8 +664,10 @@ class Parser:
                 elif p.kind == "]":
                     self.next()
                     self.depth -= 1
-                    block = Arg("block", (params, stmts), t.line)
+                    block = Arg("block", (params, stmts), t.line, t.col)
                     block.param_classes = classes
+                    if params is not None:
+                        block.param_positions, block.class_positions = param_positions, class_positions
                     return block
                 elif p.kind == "eof":
                     raise CompileError(t.line, "unclosed [")
@@ -821,6 +844,14 @@ class Compiler:
                 rename_classes(module.stmts, canon)
 
     def compile(self, src, runtime, prelude="", path=None, lib_dirs=()):
+        self.load_program(src, prelude, path, lib_dirs)
+        import noreturn_types
+        import noreturn_emit
+        self.checker = noreturn_types.check(self.modules, self.closed)
+        return noreturn_emit.generate(self, runtime)
+
+    def load_program(self, src, prelude="", path=None, lib_dirs=()):
+        """Lex, parse and load the program and every module it imports, unchecked."""
         self.base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
         # Where imports are looked for after the importing file's own directory.
         env = [d for d in os.environ.get("NORETURN_PATH", "").split(os.pathsep) if d]
@@ -834,10 +865,6 @@ class Compiler:
         self.add_module(lex(prelude, "prelude.noreturn"), [], [], main=False, trusted=True)
         self.load(path or "main.noreturn", [], None, src)
         self.close_objects()
-        import noreturn_types
-        import noreturn_emit
-        self.checker = noreturn_types.check(self.modules, self.closed)
-        return noreturn_emit.generate(self, runtime)
 
 
 def main(argv):

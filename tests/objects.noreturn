@@ -29,12 +29,12 @@ things keep 2.5
 let copy things
 let indexes Range until things.length
 for index indexes [
-    match things.index
-        Int [ number | number + 1; things put index number ]
-        String [ text | text append "!"; things put index text ]
-        Point [ moved | moved.x + 11; moved.y + 2; things put index moved ]
-        Ints [ list | list push 8; list.0 + 100; things put index list ]
-        else [ ]
+	match things.index
+		Int [ number | number + 1; things put index number ]
+		String [ text | text append "!"; things put index text ]
+		Point [ moved | moved.x + 11; moved.y + 2; things put index moved ]
+		Ints [ list | list push 8; list.0 + 100; things put index list ]
+		else [ ]
 ]
 
 let isPoint Bool is things.2 Point
@@ -54,8 +54,8 @@ send stdout line
 
 let points 0
 for thing things [
-    let found Bool is thing Point
-    if found [ points + 1 ]
+	let found Bool is thing Point
+	if found [ points + 1 ]
 ]
 line := "points: "
 line append points

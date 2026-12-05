@@ -5,12 +5,12 @@ import "stdio" stdout
 
 let Ints Array of Int
 let Bag Record
-    field items Ints
-    field size Int
+	field items Ints
+	field size Int
 let Pair Record
-    field left Bag
-    field right Bag
-    field span Range
+	field left Bag
+	field right Bag
+	field span Range
 Bag define add [ bag item Int | bag.items push item; bag.size + 1 ]
 Bag define absorb [ bag other Bag | for item other.items [ bag add item ] ]
 Bag define grab [ bag other Bag | other add 100; bag.size + other.size ]
@@ -36,9 +36,9 @@ send stdout line
 # A field can start at a number or a Bool other than its class's prototype;
 # a copy of the class keeps it. Range is such a record, made in the prelude.
 let Gauge Record
-    field level Float 0.5
-    field on Bool true
-    field count Int -3
+	field level Float 0.5
+	field on Bool true
+	field count Int -3
 let Dial Gauge field turns Int
 let dial Dial
 dial.count + 1

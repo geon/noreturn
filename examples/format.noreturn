@@ -3,20 +3,20 @@
 import "stdio" stdout
 
 let Point Record
-    field x Int
-    field y Int
+	field x Int
+	field y Int
 let Point3 Point field z Int        # no format of its own: Point's
 let Points Array of Point
 let Line Record
-    field start Point
-    field end Point
+	field start Point
+	field end Point
 
 Point format [ text point |
-    text append "(" append point.x append ", " append point.y append ")"
+	text append "(" append point.x append ", " append point.y append ")"
 ]
 
 Line format [ text segment |
-    text append segment.start append " -> " append segment.end    # each end by Point's format
+	text append segment.start append " -> " append segment.end    # each end by Point's format
 ]
 
 let point Point
@@ -39,15 +39,15 @@ send stdout line
 # Built-in classes get theirs from the prelude, and a program can replace them.
 # appendDecimal writes the digits without asking Int's format again.
 Bool format [ text flag |
-    ifElse flag [ text append "yes" ] [ text append "no" ]
+	ifElse flag [ text append "yes" ] [ text append "no" ]
 ]
 Int format [ text number |
-    let negative Bool < number 0
-    if negative [
-        text append "minus "
-        number * -1
-    ]
-    text appendDecimal number
+	let negative Bool < number 0
+	if negative [
+		text append "minus "
+		number * -1
+	]
+	text appendDecimal number
 ]
 
 let line String

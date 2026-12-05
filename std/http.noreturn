@@ -18,17 +18,17 @@ import "network" Connection Close
 let Strings Array of String
 
 let Header Record
-    field name String       # lower case: header names are case-insensitive
-    field value String
+	field name String       # lower case: header names are case-insensitive
+	field value String
 let Headers Array of Header
 
 let Request Record
-    field method String
-    field path String
-    field version String
-    field headers Headers
-    field body String
-    field complete Bool   # false if the request was malformed or the client left
+	field method String
+	field path String
+	field version String
+	field headers Headers
+	field body String
+	field complete Bool   # false if the request was malformed or the client left
 
 # What a connection answers when asked: the line or the bytes, or nil if the
 # client has left (or the connection has closed).
@@ -36,137 +36,137 @@ let Answer Object of String Nil
 
 # Each part is a call, so only the connection's answer is taken for it.
 Request define readFrom [ request connection Connection |
-    let first Answer
-    call connection 0 first
-    match first
-        String [ text |
-            let parts Strings
-            parts split text " "
-            let wellFormed Bool == parts.length 3
-            if wellFormed [
-                request.method := parts.0
-                request.path := parts.1
-                request.version := parts.2
-                request.complete := true
-            ]
-        ]
-        Nil [ ]
+	let first Answer
+	call connection 0 first
+	match first
+		String [ text |
+			let parts Strings
+			parts split text " "
+			let wellFormed Bool == parts.length 3
+			if wellFormed [
+				request.method := parts.0
+				request.path := parts.1
+				request.version := parts.2
+				request.complete := true
+			]
+		]
+		Nil [ ]
 
-    # Headers, one per line, up to an empty line.
-    let reading request.complete
-    loop [
-        unless reading [ stop ]
-        let line Answer
-        call connection 0 line
-        match line
-            String [ text |
-                let blank Bool == text.length 0
-                ifElse blank [ reading := false ] [
-                    let colon -1
-                    colon indexOf text ":"
-                    let hasColon Bool > colon 0
-                    if hasColon [
-                        let header Header
-                        header.name slice text 0 colon
-                        header.name toLowerCase
-                        let start colon + 1
-                        header.value slice text start text.length
-                        header.value trim
-                        request.headers push header
-                    ]
-                ]
-            ]
-            Nil [
-                reading := false
-                request.complete := false
-            ]
-    ]
+	# Headers, one per line, up to an empty line.
+	let reading request.complete
+	loop [
+		unless reading [ stop ]
+		let line Answer
+		call connection 0 line
+		match line
+			String [ text |
+				let blank Bool == text.length 0
+				ifElse blank [ reading := false ] [
+					let colon -1
+					colon indexOf text ":"
+					let hasColon Bool > colon 0
+					if hasColon [
+						let header Header
+						header.name slice text 0 colon
+						header.name toLowerCase
+						let start colon + 1
+						header.value slice text start text.length
+						header.value trim
+						request.headers push header
+					]
+				]
+			]
+			Nil [
+				reading := false
+				request.complete := false
+			]
+	]
 
-    # The body: exactly Content-Length bytes.
-    let size 0
-    let found Header
-    found find request.headers [ answer header | answer == header.name "content-length" ]
-    size parse found.value
-    let hasBody Bool > size 0
-    if hasBody [
-        if request.complete [
-            let body Answer
-            call connection size body
-            match body
-                String [ text | request.body := text ]
-                Nil [ request.complete := false ]
-        ]
-    ]
+	# The body: exactly Content-Length bytes.
+	let size 0
+	let found Header
+	found find request.headers [ answer header | answer == header.name "content-length" ]
+	size parse found.value
+	let hasBody Bool > size 0
+	if hasBody [
+		if request.complete [
+			let body Answer
+			call connection size body
+			match body
+				String [ text | request.body := text ]
+				Nil [ request.complete := false ]
+		]
+	]
 ]
 
 # The value of a request's header, by any capitalization of its name.
 # Unchanged if the request has no such header.
 String define headerFrom [ value request Request name String |
-    let key String
-    key append name toLowerCase
-    let found Header
-    found.name append key
-    found.value := value
-    found find request.headers [ answer header | answer == header.name key ]
-    value := found.value
+	let key String
+	key append name toLowerCase
+	let found Header
+	found.name append key
+	found.value := value
+	found find request.headers [ answer header | answer == header.name key ]
+	value := found.value
 ]
 
 let Reason Record
-    field code Int
-    field text String
+	field code Int
+	field text String
 let Reasons Array of Reason
 
 Reasons define entry [ table code Int text String |
-    let reason Reason
-    reason.code := code
-    reason.text append text
-    table push reason
+	let reason Reason
+	reason.code := code
+	reason.text append text
+	table push reason
 ]
 
 let reasons Reasons
 reasons
-    entry 200 "OK"
-    entry 201 "Created"
-    entry 204 "No Content"
-    entry 303 "See Other"
-    entry 400 "Bad Request"
-    entry 404 "Not Found"
-    entry 405 "Method Not Allowed"
-    entry 500 "Internal Server Error"
+	entry 200 "OK"
+	entry 201 "Created"
+	entry 204 "No Content"
+	entry 303 "See Other"
+	entry 400 "Bad Request"
+	entry 404 "Not Found"
+	entry 405 "Method Not Allowed"
+	entry 500 "Internal Server Error"
 
 let Response Record
-    field status Int      # 200 unless set
-    field type String       # text/plain unless set
-    field headers Headers # any others
-    field body String
+	field status Int      # 200 unless set
+	field type String       # text/plain unless set
+	field headers Headers # any others
+	field body String
 
 Response define header [ response name String value String |
-    let header Header
-    header.name append name
-    header.value append value
-    response.headers push header
+	let header Header
+	header.name append name
+	header.value append value
+	response.headers push header
 ]
 
 Response define sendTo [ response connection Connection |
-    let status response.status
-    let unset Bool == status 0
-    if unset [ status := 200 ]
-    let reason Reason
-    reason.text append "Unknown"
-    reason find reasons [ answer entry | answer == entry.code status ]
-    let type response.type
-    let untyped Bool == type.length 0
-    if untyped [ type append "text/plain; charset=utf-8" ]
+	let status response.status
+	let unset Bool == status 0
+	if unset [ status := 200 ]
+	let reason Reason
+	reason.text append "Unknown"
+	reason find reasons [ answer entry | answer == entry.code status ]
+	let type response.type
+	let untyped Bool == type.length 0
+	if untyped [ type append "text/plain; charset=utf-8" ]
 
-    let out String
-    out append "HTTP/1.1 " append status append " " append reason.text append "\r\n"
-    out append "Content-Type: " append type append "\r\n"
-    for header response.headers [
-        out append header.name append ": " append header.value append "\r\n"
-    ]
-    out append "Content-Length: " append response.body.length append "\r\n"
-    out append "Connection: close\r\n\r\n" append response.body
-    send connection out
-    let close Close
-    send connection close
+	let out String
+	out append "HTTP/1.1 " append status append " " append reason.text append "\r\n"
+	out append "Content-Type: " append type append "\r\n"
+	for header response.headers [
+		out append header.name append ": " append header.value append "\r\n"
+	]
+	out append "Content-Length: " append response.body.length append "\r\n"
+	out append "Connection: close\r\n\r\n" append response.body
+	send connection out
+	let close Close
+	send connection close
 ]

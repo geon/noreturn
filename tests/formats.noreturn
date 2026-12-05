@@ -9,14 +9,14 @@ import "stdio" stdout
 Int format [ text number | text appendString "#" appendDecimal number ]
 
 let Point Record
-    field x Int
-    field y Int
+	field x Int
+	field y Int
 let Points Array of Point
 let Shape Record
-    field name String
-    field corners Points
-    field closed Bool
-    field area Float
+	field name String
+	field corners Points
+	field closed Bool
+	field area Float
 let unit "cm"
 Point format [ text point | text append "(" append point.x append " " append unit append ", " append point.y append ")" ]
 unit := "mm"

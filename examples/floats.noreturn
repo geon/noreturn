@@ -39,9 +39,9 @@ send stdout line
 let guess 1.0
 let steps Range until 6
 guess fold steps [ estimate step |
-    let quotient 2.0
-    quotient / estimate
-    estimate + quotient * 0.5   # (guess + 2 / guess) / 2
+	let quotient 2.0
+	quotient / estimate
+	estimate + quotient * 0.5   # (guess + 2 / guess) / 2
 ]
 let exact 2.0
 exact sqrt
@@ -67,11 +67,11 @@ line append "samples " append samples append ", sum " append sum append ", large
 send stdout line
 
 let Vector Record
-    field x Float
-    field y Float
+	field x Float
+	field y Float
 Vector define scale [ vector factor Float |
-    vector.x * factor
-    vector.y * factor
+	vector.x * factor
+	vector.y * factor
 ]
 let vector Vector
 vector.x := 3.0

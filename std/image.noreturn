@@ -13,59 +13,59 @@
 # Row 0 is the top row. Plotting outside the image ends the program.
 
 let Color Record
-    field r Int
-    field g Int
-    field b Int
+	field r Int
+	field g Int
+	field b Int
 let Colors Array of Color
 let Pixels Array of Byte
 
 let Image Record
-    field width Int
-    field height Int
-    field pixels Pixels      # row after row, from the top
-    field palette Colors
+	field width Int
+	field height Int
+	field pixels Pixels      # row after row, from the top
+	field palette Colors
 
 # `picture size width height`: width by height pixels, all index 0. The
 # palette stays.
 Image define size [ picture width Int height Int |
-    ` if ($width < 0 || $height < 0) nr_fail("size: an image can't be %lld by %lld", (long long)$width, (long long)$height); `
-    let pixels Pixels
-    let count width
-    count * height
-    let all Range until count
-    pixels collect all [ pixel index | pixel := 0 ]
-    picture.width := width
-    picture.height := height
-    picture.pixels := pixels
+	` if ($width < 0 || $height < 0) nr_fail("size: an image can't be %lld by %lld", (long long)$width, (long long)$height); `
+	let pixels Pixels
+	let count width
+	count * height
+	let all Range until count
+	pixels collect all [ pixel index | pixel := 0 ]
+	picture.width := width
+	picture.height := height
+	picture.pixels := pixels
 ]
 
 Image define addColor [ picture red Int green Int blue Int |
-    let color Color
-    color.r := red
-    color.g := green
-    color.b := blue
-    picture.palette push color
+	let color Color
+	color.r := red
+	color.g := green
+	color.b := blue
+	picture.palette push color
 ]
 
 # Where pixel x, y is in pixels; ends the program if it is outside.
 Int define pixelIndex [ index picture Image x Int y Int |
-    let width picture.width
-    let height picture.height
-    ` if ($x < 0 || $y < 0 || $x >= $width || $y >= $height)
-          nr_fail("the pixel %lld, %lld is outside the %lld by %lld image",
-                  (long long)$x, (long long)$y, (long long)$width, (long long)$height); `
-    index := y
-    index * width + x
+	let width picture.width
+	let height picture.height
+	` if ($x < 0 || $y < 0 || $x >= $width || $y >= $height)
+			nr_fail("the pixel %lld, %lld is outside the %lld by %lld image",
+					(long long)$x, (long long)$y, (long long)$width, (long long)$height); `
+	index := y
+	index * width + x
 ]
 
 Image define plot [ picture x Int y Int entry Int |
-    let index 0
-    index pixelIndex picture x y
-    picture.pixels put index entry
+	let index 0
+	index pixelIndex picture x y
+	picture.pixels put index entry
 ]
 
 Int define pixelAt [ entry picture Image x Int y Int |
-    let index 0
-    index pixelIndex picture x y
-    entry := picture.pixels.index
+	let index 0
+	index pixelIndex picture x y
+	entry := picture.pixels.index
 ]

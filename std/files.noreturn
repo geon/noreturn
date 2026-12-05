@@ -23,43 +23,43 @@
 # Relative paths start from the working directory.
 
 declare `
-    /* The file's bytes into *text; 0 if it can't be read. A disk may be
-       slow, so its worker steps aside meanwhile. */
-    static int nr_read_file(const NrString *path, NrString **text) {
-        char *p = nr_c_path(path);
-        nr_blocking_begin();
-        FILE *f = fopen(p, "rb");
-        free(p);
-        NrString *got = NULL;
-        int ok = 0;
-        if (f) {
-            char buf[65536];
-            size_t n;
-            while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
-            ok = !ferror(f);
-            fclose(f);
-        }
-        nr_blocking_end();
-        if (ok) NrString_assign(text, got);
-        NrString_release(got);
-        return ok;
-    }
+	/* The file's bytes into *text; 0 if it can't be read. A disk may be
+		slow, so its worker steps aside meanwhile. */
+	static int nr_read_file(const NrString *path, NrString **text) {
+		char *p = nr_c_path(path);
+		nr_blocking_begin();
+		FILE *f = fopen(p, "rb");
+		free(p);
+		NrString *got = NULL;
+		int ok = 0;
+		if (f) {
+			char buf[65536];
+			size_t n;
+			while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
+			ok = !ferror(f);
+			fclose(f);
+		}
+		nr_blocking_end();
+		if (ok) NrString_assign(text, got);
+		NrString_release(got);
+		return ok;
+	}
 
-    /* Replaces the file with text; 0 if it can't be written. */
-    static int nr_write_file(const NrString *path, const NrString *text) {
-        char *p = nr_c_path(path);
-        nr_blocking_begin();
-        FILE *f = fopen(p, "wb");
-        free(p);
-        int ok = 0;
-        if (f) {
-            long n = NrString_len(text);
-            ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
-            ok = fclose(f) == 0 && ok;
-        }
-        nr_blocking_end();
-        return ok;
-    }
+	/* Replaces the file with text; 0 if it can't be written. */
+	static int nr_write_file(const NrString *path, const NrString *text) {
+		char *p = nr_c_path(path);
+		nr_blocking_begin();
+		FILE *f = fopen(p, "wb");
+		free(p);
+		int ok = 0;
+		if (f) {
+			long n = NrString_len(text);
+			ok = n == 0 || fwrite(text->data, 1, (size_t)n, f) == (size_t)n;
+			ok = fclose(f) == 0 && ok;
+		}
+		nr_blocking_end();
+		return ok;
+	}
 `
 
 String define readFile [ contents path String | ` nr_read_file($path, &$contents); ` ]
@@ -72,27 +72,27 @@ let FileRequest Object of ReadFile WriteFile
 let Files Address of FileRequest
 
 let files Files run 0 [ state |
-    loop [
-        receive message sender
-        let requester sender
-        match message
-            ReadFile [ read |
-                let reader Address run read [ request |
-                    let path request.path
-                    let contents String
-                    let ok false
-                    ` $ok = nr_read_file($path, &$contents); `
-                    ifElse ok [ send requester contents ] [ send requester nil ]
-                ]
-            ]
-            WriteFile [ write |
-                let writer Address run write [ request |
-                    let path request.path
-                    let text request.text
-                    let ok false
-                    ` $ok = nr_write_file($path, $text); `
-                    send requester ok
-                ]
-            ]
-    ]
+	loop [
+		receive message sender
+		let requester sender
+		match message
+			ReadFile [ read |
+				let reader Address run read [ request |
+					let path request.path
+					let contents String
+					let ok false
+					` $ok = nr_read_file($path, &$contents); `
+					ifElse ok [ send requester contents ] [ send requester nil ]
+				]
+			]
+			WriteFile [ write |
+				let writer Address run write [ request |
+					let path request.path
+					let text request.text
+					let ok false
+					` $ok = nr_write_file($path, $text); `
+					send requester ok
+				]
+			]
+	]
 ]

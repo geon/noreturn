@@ -12,8 +12,8 @@ Messages chain. Indented lines continue the chain:
 
 ```
 numbers
-    push 1
-    push 2
+	push 1
+	push 2
 ```
 
 `let` binds a local, and the chain continues on it:
@@ -60,16 +60,16 @@ Copying `Record` makes a class of records. `field` gives it fields, each with a 
 
 ```
 let Point Record
-    field x Int
-    field y Int
+	field x Int
+	field y Int
 
 let Point3 Point field z Int      # x and y, then z
 
 let Points Array of Point
 
 let Line Record
-    field start Point
-    field end Point
+	field start Point
+	field end Point
 ```
 
 A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A field can start at another number or Bool, written after its class: `field step Int 1`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
@@ -78,10 +78,10 @@ A class can leave classes open with `param`, and copies bind them with `of`, in 
 
 ```
 let Pair Record
-    param First
-    param Second
-    field first First
-    field second Second
+	param First
+	param Second
+	field first First
+	field second Second
 Pair define set [ pair a First b Second | pair.first := a; pair.second := b ]
 
 let Entry Pair of String Int        # set takes a String and an Int
@@ -96,9 +96,9 @@ The compiler checks classes before the program runs. A method declares the class
 ```
 receive message
 match message
-    Address [ joiner | members push joiner ]
-    String [ said | members each [ member | send member said ] ]
-    else [ ]                 # an Object can be anything: its match needs an else
+	Address [ joiner | members push joiner ]
+	String [ said | members each [ member | send member said ] ]
+	else [ ]                 # an Object can be anything: its match needs an else
 ```
 
 An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `isPoint is value Point` tests a value's exact class.
@@ -107,11 +107,11 @@ A message to an Object, a path through one (`message.x`) or an Object where a cl
 
 ```
 match things.0
-    Point [ point |
-        point.x + 1
-        things put 0 point
-    ]
-    else [ ]
+	Point [ point |
+		point.x + 1
+		things put 0 point
+	]
+	else [ ]
 ```
 
 The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
@@ -151,8 +151,8 @@ squares each [ square | send stdout square ]                   # on a copy: for 
 
 ```
 let names Strings
-    collect people [ name person | name append person.name ]
-    filter [ keep name | keep != name.length 0 ]
+	collect people [ name person | name append person.name ]
+	filter [ keep name | keep != name.length 0 ]
 ```
 
 A source is an array or a `Range`: the Ints from `from` up to, but not including, `until`, `by` at a time. Range is a record made in the prelude, with fields `from`, `until` and `step` (which starts at 1) and methods `from`, `until` and `by` that set them. A negative step counts down:
@@ -170,9 +170,9 @@ A block with parameters can change only its receiver. When a loop has to change 
 
 ```
 for run runs [
-    ...
-    let wrong Bool != count 669
-    if wrong [ allCorrect := false ]
+	...
+	let wrong Bool != count 669
+	if wrong [ allCorrect := false ]
 ]
 ```
 
@@ -203,11 +203,11 @@ A `String` is an `Array of Byte`, so everything an array does works on its bytes
 
 ```
 Point format [ text p |
-    text append "(" append p.x append ", " append p.y append ")"
+	text append "(" append p.x append ", " append p.y append ")"
 ]
 
 Line format [ text l |
-    text append l.start append " -> " append l.end    # each end by Point's format
+	text append l.start append " -> " append l.end    # each end by Point's format
 ]
 ```
 
@@ -219,12 +219,12 @@ A program replaces a built-in class's format like any other. To write the number
 
 ```
 Int format [ text n |
-    let negative Bool < n 0
-    if negative [ text append "minus " ]
-    let magnitude n
-    let negative Bool < magnitude 0
-    if negative [ magnitude * -1 ]
-    text appendDecimal magnitude
+	let negative Bool < n 0
+	if negative [ text append "minus " ]
+	let magnitude n
+	let negative Bool < magnitude 0
+	if negative [ magnitude * -1 ]
+	text appendDecimal magnitude
 ]
 ```
 
@@ -238,7 +238,7 @@ See `examples/format.noreturn`.
 
 ```
 Array define quicksort [ items first Int last Int |
-    ...
+	...
 ]
 
 numbers filter [ keep n | keep < n limit ]
@@ -248,7 +248,7 @@ A method declares its parameters' classes, but not the receiver's, which is the 
 
 ```
 Object define fold [ total source f Block |
-    for element source [ total do f element ]
+	for element source [ total do f element ]
 ]
 ```
 
@@ -260,20 +260,20 @@ A method takes a block with a `Block` parameter, and runs it on a value with `do
 
 ```
 Int define times [ count action Block |
-    let index 0
-    loop [
-        let more Bool < index count
-        unless more [ stop ]
-        index do action count   # action on index, with count
-        index + 1
-    ]
+	let index 0
+	loop [
+		let more Bool < index count
+		unless more [ stop ]
+		index do action count   # action on index, with count
+		index + 1
+	]
 ]
 
 let rounds 3
 rounds times [ round total Int |
-    let line String
-    line append round append " of " append total
-    send stdout line
+	let line String
+	line append round append " of " append total
+	send stdout line
 ]
 ```
 
@@ -296,9 +296,9 @@ A condition is any Bool: a variable, a field, `true`. A comparison is a message 
 
 ```
 loop [
-    let more Bool < index items.length
-    unless more [ stop ]
-    ...
+	let more Bool < index items.length
+	unless more [ stop ]
+	...
 ]
 ```
 
@@ -310,10 +310,10 @@ An address is a plain value you can pass around. A new one is nowhere. `run` mak
 
 ```
 let counter Address run 0 [ total |
-    loop [
-        receive amount sender     # waits for the next message; sender is who sent it
-        total + amount
-    ]
+	loop [
+		receive amount sender     # waits for the next message; sender is who sent it
+		total + amount
+	]
 ]
 
 send counter 5              # the sending actor's address goes along as sender
@@ -324,9 +324,9 @@ The actor's variables are the block's own, so they last as long as it runs. It s
 
 ```
 let session Address run client [ client |
-    send client 0             # ask the connection for a line
-    receive line              # this session waits; others go on
-    ...
+	send client 0             # ask the connection for a line
+	receive line              # this session waits; others go on
+	...
 ]
 ```
 
@@ -339,13 +339,13 @@ let RoomMessage Object of Address String Leave
 let Room Address of RoomMessage
 
 let room Room run AddressArray [ members |
-    loop [
-        receive message           # a RoomMessage
-        match message
-            Address [ joiner | members push joiner ]
-            String [ said | members each [ member | send member said ] ]
-            Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
-    ]
+	loop [
+		receive message           # a RoomMessage
+		match message
+			Address [ joiner | members push joiner ]
+			String [ said | members each [ member | send member said ] ]
+			Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
+	]
 ]
 send room 2.5                     # compile error: room takes RoomMessage, not Float
 ```
@@ -356,12 +356,12 @@ An address that takes more can be held where one that takes less is wanted, and 
 
 ```
 let shop Address run 0 [ state |
-    loop [
-        receive order sender
-        let price 0
-        call prices order price   # only prices' answer comes here; an Int, checked as it arrives
-        send sender price
-    ]
+	loop [
+		receive order sender
+		let price 0
+		call prices order price   # only prices' answer comes here; an Int, checked as it arrives
+		send sender price
+	]
 ]
 ```
 
@@ -421,12 +421,12 @@ The prelude and the libraries in `std/` may write C in place: C text between bac
 
 ```
 String define readFile [ contents path String |
-    `
-        char *p = nr_c_path($path);
-        FILE *f = fopen(p, "rb");
-        ...
-        if (!ferror(f)) NrString_assign(&$contents, text);
-    `
+	`
+		char *p = nr_c_path($path);
+		FILE *f = fopen(p, "rb");
+		...
+		if (!ferror(f)) NrString_assign(&$contents, text);
+	`
 ]
 ```
 

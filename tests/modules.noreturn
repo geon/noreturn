@@ -28,17 +28,17 @@ send stdout line
 let greeting "hello"
 String define greet [ text | text append greeting ]
 let early Address run 0 [ state |
-    receive question sender
-    let reply String
-    reply greet
-    send sender reply
+	receive question sender
+	let reply String
+	reply greet
+	send sender reply
 ]
 greeting := "hi"
 let late Address run 0 [ state |
-    receive question sender
-    let reply String
-    reply greet
-    send sender reply
+	receive question sender
+	let reply String
+	reply greet
+	send sender reply
 ]
 let now String
 now greet

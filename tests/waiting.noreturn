@@ -8,42 +8,42 @@ import "stdio" stdout
 # Answers each Int it is asked with twice the Int.
 let Doubler Address of Int
 let doubler Doubler run 0 [ state |
-    loop [
-        receive number sender
-        let twice number
-        twice * 2
-        send sender twice
-    ]
+	loop [
+		receive number sender
+		let twice number
+		twice * 2
+		send sender twice
+	]
 ]
 
 let Pair Record
-    field left Int
-    field right Int
+	field left Int
+	field right Int
 
 # Both halves of a pair doubled, by asking: a record parameter kept across waits.
 Int define doubleBoth [ total pair Pair |
-    let left 0
-    call doubler pair.left left
-    let right 0
-    call doubler pair.right right
-    total := left
-    total + right
+	let left 0
+	call doubler pair.left left
+	let right 0
+	call doubler pair.right right
+	total := left
+	total + right
 ]
 
 # A method that waits, calling one that waits.
 Int define quadrupleBoth [ total pair Pair |
-    total doubleBoth pair
-    call doubler total total
+	total doubleBoth pair
+	call doubler total total
 ]
 
 # Recursion through waits: 2^exponent, each level asking the doubler.
 Int define power [ result exponent Int |
-    let zero Bool == exponent 0
-    ifElse zero [ result := 1 ] [
-        exponent - 1
-        result power exponent
-        call doubler result result
-    ]
+	let zero Bool == exponent 0
+	ifElse zero [ result := 1 ] [
+		exponent - 1
+		result power exponent
+		call doubler result result
+	]
 ]
 
 let pair Pair
@@ -79,14 +79,14 @@ send stdout line
 let sum 0
 let firstFour Range until 4
 for number firstFour [
-    let doubled 0
-    call doubler number doubled
-    sum + doubled
+	let doubled 0
+	call doubler number doubled
+	sum + doubled
 ]
 for number numbers [
-    let doubled 0
-    call doubler number doubled
-    sum + doubled
+	let doubled 0
+	call doubler number doubled
+	sum + doubled
 ]
 let line String
 line append "sum: " append sum
@@ -94,22 +94,22 @@ send stdout line
 
 # An actor whose block waits in a method on a field of its state.
 let Counter Record
-    field count Int
-    field name String
+	field count Int
+	field name String
 Int define tally [ count |
-    receive more
-    match more
-        Int [ amount | count + amount ]
-        else [ ]
+	receive more
+	match more
+		Int [ amount | count + amount ]
+		else [ ]
 ]
 let counter Address run 0 [ initial |
-    let state Counter
-    state.name := "counted"
-    state.count tally
-    state.count tally
-    let report String
-    report append state.name append " " append state.count
-    send stdout report
+	let state Counter
+	state.name := "counted"
+	state.count tally
+	state.count tally
+	let report String
+	report append state.name append " " append state.count
+	send stdout report
 ]
 send counter 5
 send counter 6

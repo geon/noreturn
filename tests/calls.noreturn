@@ -9,27 +9,27 @@ import "stdio" stdout
 let Shop Address of String
 
 let prices Shop run 0 [ state |
-    loop [
-        receive item sender               # a String
-        let price 5
-        let apple Bool == item "apple"
-        if apple [ price := 3 ]
-        send sender price
-        send sender "a second reply, to nowhere"
-    ]
+	loop [
+		receive item sender               # a String
+		let price 5
+		let apple Bool == item "apple"
+		if apple [ price := 3 ]
+		send sender price
+		send sender "a second reply, to nowhere"
+	]
 ]
 
 # The shop asks prices for each order's price, while more orders queue up
 # behind; a receive there would have taken the next order as the price.
 let shop Shop run 0 [ state |
-    loop [
-        receive order sender
-        let price 0
-        call prices order price          # an Int answer, checked as it comes
-        let line String
-        line append order append " costs " append price
-        send sender line
-    ]
+	loop [
+		receive order sender
+		let price 0
+		call prices order price          # an Int answer, checked as it comes
+		let line String
+		line append order append " costs " append price
+		send sender line
+	]
 ]
 send shop "apple"
 send shop "pear"

@@ -9,126 +9,126 @@
 import "stdio" stdout
 
 let Body Record
-    field x Float
-    field y Float
-    field z Float
-    field vx Float
-    field vy Float
-    field vz Float
-    field mass Float
+	field x Float
+	field y Float
+	field z Float
+	field vx Float
+	field vy Float
+	field vz Float
+	field mass Float
 let Bodies Array of Body
 
 Body define init [ body x Float y Float z Float vx Float vy Float vz Float mass Float |
-    let solarMass 4.0
-    solarMass * 3.141592653589793 * 3.141592653589793
-    body.x := x
-    body.y := y
-    body.z := z
-    body.vx := vx * 365.24
-    body.vy := vy * 365.24
-    body.vz := vz * 365.24
-    body.mass := mass * solarMass
+	let solarMass 4.0
+	solarMass * 3.141592653589793 * 3.141592653589793
+	body.x := x
+	body.y := y
+	body.z := z
+	body.vx := vx * 365.24
+	body.vy := vy * 365.24
+	body.vz := vz * 365.24
+	body.mass := mass * solarMass
 ]
 
 Bodies define advance [ bodies dt Float |
-    let indexes Range until 5
-    for i indexes [
-        let next i + 1
-        let others Range from next until 5
-        for j others [
-            let dx bodies.i.x
-            dx - bodies.j.x
-            let dy bodies.i.y
-            dy - bodies.j.y
-            let dz bodies.i.z
-            dz - bodies.j.z
-            let dSquared dx
-            dSquared * dx
-            let dySquared dy
-            dySquared * dy
-            dSquared + dySquared
-            let dzSquared dz
-            dzSquared * dz
-            dSquared + dzSquared
-            let distance dSquared
-            distance sqrt
-            let distanceCubed dSquared
-            distanceCubed * distance
-            let magnitude dt
-            magnitude / distanceCubed
-            let dvx dx
-            dvx * bodies.j.mass * magnitude
-            bodies.i.vx - dvx
-            let dvy dy
-            dvy * bodies.j.mass * magnitude
-            bodies.i.vy - dvy
-            let dvz dz
-            dvz * bodies.j.mass * magnitude
-            bodies.i.vz - dvz
-            let dvx dx
-            dvx * bodies.i.mass * magnitude
-            bodies.j.vx + dvx
-            let dvy dy
-            dvy * bodies.i.mass * magnitude
-            bodies.j.vy + dvy
-            let dvz dz
-            dvz * bodies.i.mass * magnitude
-            bodies.j.vz + dvz
-        ]
-    ]
-    for index indexes [
-        let dx dt
-        dx * bodies.index.vx
-        bodies.index.x + dx
-        let dy dt
-        dy * bodies.index.vy
-        bodies.index.y + dy
-        let dz dt
-        dz * bodies.index.vz
-        bodies.index.z + dz
-    ]
+	let indexes Range until 5
+	for i indexes [
+		let next i + 1
+		let others Range from next until 5
+		for j others [
+			let dx bodies.i.x
+			dx - bodies.j.x
+			let dy bodies.i.y
+			dy - bodies.j.y
+			let dz bodies.i.z
+			dz - bodies.j.z
+			let dSquared dx
+			dSquared * dx
+			let dySquared dy
+			dySquared * dy
+			dSquared + dySquared
+			let dzSquared dz
+			dzSquared * dz
+			dSquared + dzSquared
+			let distance dSquared
+			distance sqrt
+			let distanceCubed dSquared
+			distanceCubed * distance
+			let magnitude dt
+			magnitude / distanceCubed
+			let dvx dx
+			dvx * bodies.j.mass * magnitude
+			bodies.i.vx - dvx
+			let dvy dy
+			dvy * bodies.j.mass * magnitude
+			bodies.i.vy - dvy
+			let dvz dz
+			dvz * bodies.j.mass * magnitude
+			bodies.i.vz - dvz
+			let dvx dx
+			dvx * bodies.i.mass * magnitude
+			bodies.j.vx + dvx
+			let dvy dy
+			dvy * bodies.i.mass * magnitude
+			bodies.j.vy + dvy
+			let dvz dz
+			dvz * bodies.i.mass * magnitude
+			bodies.j.vz + dvz
+		]
+	]
+	for index indexes [
+		let dx dt
+		dx * bodies.index.vx
+		bodies.index.x + dx
+		let dy dt
+		dy * bodies.index.vy
+		bodies.index.y + dy
+		let dz dt
+		dz * bodies.index.vz
+		bodies.index.z + dz
+	]
 ]
 
 let Floats Array of Float
 
 # The energy is summed into the receiver, total.0: a method changes only its receiver.
 Floats define energy [ total bodies Bodies |
-    let indexes Range until 5
-    for i indexes [
-        let speedSquared bodies.i.vx
-        speedSquared * bodies.i.vx
-        let vySquared bodies.i.vy
-        vySquared * bodies.i.vy
-        speedSquared + vySquared
-        let vzSquared bodies.i.vz
-        vzSquared * bodies.i.vz
-        speedSquared + vzSquared
-        let kinetic 0.5
-        kinetic * bodies.i.mass * speedSquared
-        total.0 + kinetic
-        let next i + 1
-        let others Range from next until 5
-        for j others [
-            let dx bodies.i.x
-            dx - bodies.j.x
-            let dy bodies.i.y
-            dy - bodies.j.y
-            let dz bodies.i.z
-            dz - bodies.j.z
-            let distance dx
-            distance * dx
-            let dySquared dy
-            dySquared * dy
-            distance + dySquared
-            let dzSquared dz
-            dzSquared * dz
-            distance + dzSquared
-            distance sqrt
-            let potential bodies.i.mass
-            potential * bodies.j.mass / distance
-            total.0 - potential
-        ]
-    ]
+	let indexes Range until 5
+	for i indexes [
+		let speedSquared bodies.i.vx
+		speedSquared * bodies.i.vx
+		let vySquared bodies.i.vy
+		vySquared * bodies.i.vy
+		speedSquared + vySquared
+		let vzSquared bodies.i.vz
+		vzSquared * bodies.i.vz
+		speedSquared + vzSquared
+		let kinetic 0.5
+		kinetic * bodies.i.mass * speedSquared
+		total.0 + kinetic
+		let next i + 1
+		let others Range from next until 5
+		for j others [
+			let dx bodies.i.x
+			dx - bodies.j.x
+			let dy bodies.i.y
+			dy - bodies.j.y
+			let dz bodies.i.z
+			dz - bodies.j.z
+			let distance dx
+			distance * dx
+			let dySquared dy
+			dySquared * dy
+			distance + dySquared
+			let dzSquared dz
+			dzSquared * dz
+			distance + dzSquared
+			distance sqrt
+			let potential bodies.i.mass
+			potential * bodies.j.mass / distance
+			total.0 - potential
+		]
+	]
 ]
 
 let bodies Bodies
@@ -152,15 +152,15 @@ let py 0.0
 let pz 0.0
 let indexes Range until 5
 for index indexes [
-    let bodyPx bodies.index.vx
-    bodyPx * bodies.index.mass
-    px + bodyPx
-    let bodyPy bodies.index.vy
-    bodyPy * bodies.index.mass
-    py + bodyPy
-    let bodyPz bodies.index.vz
-    bodyPz * bodies.index.mass
-    pz + bodyPz
+	let bodyPx bodies.index.vx
+	bodyPx * bodies.index.mass
+	px + bodyPx
+	let bodyPy bodies.index.vy
+	bodyPy * bodies.index.mass
+	py + bodyPy
+	let bodyPz bodies.index.vz
+	bodyPz * bodies.index.mass
+	pz + bodyPz
 ]
 px / solarMass
 py / solarMass

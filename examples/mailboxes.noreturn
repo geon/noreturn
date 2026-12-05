@@ -6,35 +6,35 @@
 import "stdio" stdout
 
 let keeper Address run stdout [ saved |
-    loop [
-        receive message sender
-        let registering Bool == message 0
-        ifElse registering
-            [
-                saved := sender
-                send sender "registered"
-            ]
-            [
-                send saved "stale: sent to an actor that has ended"
-                send sender "fresh"
-            ]
-    ]
+	loop [
+		receive message sender
+		let registering Bool == message 0
+		ifElse registering
+			[
+				saved := sender
+				send sender "registered"
+			]
+			[
+				send saved "stale: sent to an actor that has ended"
+				send sender "fresh"
+			]
+	]
 ]
 
 # register registers and ends: the call to it gets nil once it has. By the
 # time asker asks, keeper's saved address reaches nothing.
 let register Address run 0 [ state |
-    receive go
-    send keeper 0
-    receive registered
+	receive go
+	send keeper 0
+	receive registered
 ]
 call register 0 ended
 let asker Address run 0 [ state |
-    receive go from
-    send keeper 1
-    receive reply
-    send from reply                 # "fresh" only
-    receive done
+	receive go from
+	send keeper 1
+	receive reply
+	send from reply                 # "fresh" only
+	receive done
 ]
 call asker 0 reply
 send stdout reply
@@ -45,8 +45,8 @@ call asker 0 gone                   # nil, once asker has ended
 # gets nil once it has ended, so its slot is free before the next starts.
 let rounds Range until 100000
 for round rounds [
-    let worker Address run round [ id | receive question ]
-    call worker 0 answer
+	let worker Address run round [ id | receive question ]
+	call worker 0 answer
 ]
 let probe Address run 0 [ state | receive message ]
 let line String

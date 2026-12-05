@@ -47,19 +47,19 @@ send stdout line
 
 # Iterations of z := z² + point until |z| > 2, at most 100.
 Int define escape [ iterations point Complex |
-    let z Complex
-    iterations := 0
-    loop [
-        let more Bool < iterations 100
-        unless more [ stop ]
-        let size 0.0
-        size norm z
-        let escaped Bool > size 4.0
-        if escaped [ stop ]
-        z square
-        z add point
-        iterations + 1
-    ]
+	let z Complex
+	iterations := 0
+	loop [
+		let more Bool < iterations 100
+		unless more [ stop ]
+		let size 0.0
+		size norm z
+		let escaped Bool > size 4.0
+		if escaped [ stop ]
+		z square
+		z add point
+		iterations + 1
+	]
 ]
 let inside Complex
 inside set -0.5 0.5

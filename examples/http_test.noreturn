@@ -11,53 +11,53 @@ import "network" Listen Listener network Connection
 
 # Fill in the response for a request.
 Response define route [ response request Request |
-    let root Bool == request.path "/"
-    ifElse root [
-        response.body append "hello from noreturn\n"
-    ] [
-    let echo Bool == request.path "/echo"
-    ifElse echo [
-        let posted Bool == request.method "POST"
-        ifElse posted [
-            response.body append request.body
-        ] [
-            response.status := 405
-            response.body append "POST something to echo\n"
-        ]
-    ] [
-    let agentPage Bool == request.path "/agent"
-    ifElse agentPage [
-        let agent String
-        agent append "unknown"
-        agent headerFrom request "User-Agent"
-        response.body append "you are " append agent append "\n"
-    ] [
-        response.status := 404
-        response.body append "nothing at " append request.path append "\n"
-    ] ] ]
+	let root Bool == request.path "/"
+	ifElse root [
+		response.body append "hello from noreturn\n"
+	] [
+	let echo Bool == request.path "/echo"
+	ifElse echo [
+		let posted Bool == request.method "POST"
+		ifElse posted [
+			response.body append request.body
+		] [
+			response.status := 405
+			response.body append "POST something to echo\n"
+		]
+	] [
+	let agentPage Bool == request.path "/agent"
+	ifElse agentPage [
+		let agent String
+		agent append "unknown"
+		agent headerFrom request "User-Agent"
+		response.body append "you are " append agent append "\n"
+	] [
+		response.status := 404
+		response.body append "nothing at " append request.path append "\n"
+	] ] ]
 ]
 
 # Every connection gets a session of its own.
 let server Listener run 0 [ state |
-    loop [
-        receive message
-        match message
-            Connection [ connection |
-                let session Address run connection [ client |
-                    let request Request
-                    request readFrom client
-                    let response Response
-                    ifElse request.complete
-                        [ response route request ]
-                        [
-                            response.status := 400
-                            response.body append "bad request\n"
-                        ]
-                    response sendTo client
-                ]
-            ]
-            Nil [ ]
-    ]
+	loop [
+		receive message
+		match message
+			Connection [ connection |
+				let session Address run connection [ client |
+					let request Request
+					request readFrom client
+					let response Response
+					ifElse request.complete
+						[ response route request ]
+						[
+							response.status := 400
+							response.body append "bad request\n"
+						]
+					response sendTo client
+				]
+			]
+			Nil [ ]
+	]
 ]
 
 let listen Listen

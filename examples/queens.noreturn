@@ -9,40 +9,40 @@ import "stdio" stdout
 let Bools Array of Bool
 let Ints Array of Int
 let Board Record
-    field freeRows Bools
-    field freeMaxs Bools
-    field freeMins Bools
-    field queenRows Ints
-    field solved Bool
+	field freeRows Bools
+	field freeMaxs Bools
+	field freeMins Bools
+	field queenRows Ints
+	field solved Bool
 
 # Place a queen in the given column and every column after it, or leave the board as it was.
 Board define placeQueen [ board column Int |
-    let rows Range until 8
-    for row rows [
-        let maxIndex column + row
-        let minIndex column - row + 7
-        if board.freeRows.row [
-            if board.freeMaxs.maxIndex [
-                if board.freeMins.minIndex [
-                    board.queenRows.row := column
-                    board.freeRows.row := false
-                    board.freeMaxs.maxIndex := false
-                    board.freeMins.minIndex := false
-                    let lastColumn Bool == column 7
-                    ifElse lastColumn [ board.solved := true ] [
-                        let nextColumn column + 1
-                        board placeQueen nextColumn
-                    ]
-                    unless board.solved [
-                        board.freeRows.row := true
-                        board.freeMaxs.maxIndex := true
-                        board.freeMins.minIndex := true
-                    ]
-                ]
-            ]
-        ]
-        if board.solved [ stop ]
-    ]
+	let rows Range until 8
+	for row rows [
+		let maxIndex column + row
+		let minIndex column - row + 7
+		if board.freeRows.row [
+			if board.freeMaxs.maxIndex [
+				if board.freeMins.minIndex [
+					board.queenRows.row := column
+					board.freeRows.row := false
+					board.freeMaxs.maxIndex := false
+					board.freeMins.minIndex := false
+					let lastColumn Bool == column 7
+					ifElse lastColumn [ board.solved := true ] [
+						let nextColumn column + 1
+						board placeQueen nextColumn
+					]
+					unless board.solved [
+						board.freeRows.row := true
+						board.freeMaxs.maxIndex := true
+						board.freeMins.minIndex := true
+					]
+				]
+			]
+		]
+		if board.solved [ stop ]
+	]
 ]
 
 let iterations 2000
@@ -52,19 +52,19 @@ let rows Range until 8
 let diagonals Range until 16
 let allCorrect true
 for run runs [
-    for try tries [
-        let board Board
-        for index rows [
-            board.freeRows push true
-            board.queenRows push -1
-        ]
-        for index diagonals [
-            board.freeMaxs push true
-            board.freeMins push true
-        ]
-        board placeQueen 0
-        unless board.solved [ allCorrect := false ]
-    ]
+	for try tries [
+		let board Board
+		for index rows [
+			board.freeRows push true
+			board.queenRows push -1
+		]
+		for index diagonals [
+			board.freeMaxs push true
+			board.freeMins push true
+		]
+		board placeQueen 0
+		unless board.solved [ allCorrect := false ]
+	]
 ]
 
 let line String

@@ -48,178 +48,178 @@ let Inbox Address of ConnectionInbox
 # once outgoing is written. watching: what its socket is watched for, 1 to
 # read, 2 to write, 3 both.
 let ConnectionState Record
-    field fd Int
-    field listener Listener
-    field owner Address
-    field mode Int
-    field pending Bool
-    field want Int
-    field buffer String
-    field outgoing String
-    field closing Bool
-    field watching Int
+	field fd Int
+	field listener Listener
+	field owner Address
+	field mode Int
+	field pending Bool
+	field want Int
+	field buffer String
+	field outgoing String
+	field closing Bool
+	field watching Int
 
 # `connection deliver`: pass on what connection has read, as its mode says.
 ConnectionState define deliver [ connection |
-    loop [
-        let pushing Bool == connection.mode 1
-        let pulling Bool == connection.mode 2
-        pulling && connection.pending
-        let more pushing
-        more || pulling
-        unless more [ stop ]
-        let want 0
-        if pulling [ want := connection.want ]
-        let buffer connection.buffer
-        let part String
-        let found false
-        `
-            long n = NrString_len($buffer), take = -1, skip = 0;
-            if ($want > 0) {
-                if (n >= $want) take = $want;
-            } else {
-                char *nl = n ? memchr($buffer->data, '\n', (size_t)n) : NULL;
-                if (nl) {
-                    take = nl - (char *)$buffer->data;
-                    skip = 1;
-                    if (take > 0 && $buffer->data[take - 1] == '\r') { take--; skip++; }
-                }
-            }
-            if (take >= 0) {
-                NrString *front = NULL, *rest = NULL;
-                nr_str_append(&front, (const char *)$buffer->data, take);
-                nr_str_append(&rest, (const char *)$buffer->data + take + skip, n - take - skip);
-                NrString_assign(&$part, front);
-                NrString_assign(&$buffer, rest);
-                NrString_release(front);
-                NrString_release(rest);
-                $found = 1;
-            }
-        `
-        unless found [ stop ]
-        connection.buffer := buffer
-        connection.pending := false
-        send connection.owner part
-    ]
+	loop [
+		let pushing Bool == connection.mode 1
+		let pulling Bool == connection.mode 2
+		pulling && connection.pending
+		let more pushing
+		more || pulling
+		unless more [ stop ]
+		let want 0
+		if pulling [ want := connection.want ]
+		let buffer connection.buffer
+		let part String
+		let found false
+		`
+			long n = NrString_len($buffer), take = -1, skip = 0;
+			if ($want > 0) {
+				if (n >= $want) take = $want;
+			} else {
+				char *nl = n ? memchr($buffer->data, '\n', (size_t)n) : NULL;
+				if (nl) {
+					take = nl - (char *)$buffer->data;
+					skip = 1;
+					if (take > 0 && $buffer->data[take - 1] == '\r') { take--; skip++; }
+				}
+			}
+			if (take >= 0) {
+				NrString *front = NULL, *rest = NULL;
+				nr_str_append(&front, (const char *)$buffer->data, take);
+				nr_str_append(&rest, (const char *)$buffer->data + take + skip, n - take - skip);
+				NrString_assign(&$part, front);
+				NrString_assign(&$buffer, rest);
+				NrString_release(front);
+				NrString_release(rest);
+				$found = 1;
+			}
+		`
+		unless found [ stop ]
+		connection.buffer := buffer
+		connection.pending := false
+		send connection.owner part
+	]
 ]
 
 # `connection take`: read what the socket has, and pass it on; if the client has
 # left, say so and close.
 ConnectionState define take [ connection |
-    let fd connection.fd
-    let buffer connection.buffer
-    let gone false
-    `
-        char tmp[4096];
-        ssize_t n = read((int)$fd, tmp, sizeof tmp);
-        if (n > 0) nr_str_append(&$buffer, tmp, (long)n);
-        else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) $gone = 1;
-    `
-    connection.buffer := buffer
-    ifElse gone [
-        let unclaimed Bool == connection.mode 0
-        ifElse unclaimed [ send connection.listener nil ] [ send connection.owner nil ]
-        connection.closing := true
-    ] [
-        connection deliver
-    ]
+	let fd connection.fd
+	let buffer connection.buffer
+	let gone false
+	`
+		char tmp[4096];
+		ssize_t n = read((int)$fd, tmp, sizeof tmp);
+		if (n > 0) nr_str_append(&$buffer, tmp, (long)n);
+		else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) $gone = 1;
+	`
+	connection.buffer := buffer
+	ifElse gone [
+		let unclaimed Bool == connection.mode 0
+		ifElse unclaimed [ send connection.listener nil ] [ send connection.owner nil ]
+		connection.closing := true
+	] [
+		connection deliver
+	]
 ]
 
 # `connection flush`: write what the socket takes of outgoing, and keep the rest.
 # If the client is gone, nothing more can be written: drop it.
 ConnectionState define flush [ connection |
-    let text connection.outgoing
-    let empty Bool == text.length 0
-    unless empty [
-        let fd connection.fd
-        let rest String
-        `
-            long n = NrString_len($text), off = 0;
-            while (off < n) {
-                ssize_t w = write((int)$fd, $text->data + off, (size_t)(n - off));
-                if (w > 0) off += w;
-                else if (w < 0 && errno == EINTR) continue;
-                else {
-                    if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-                        nr_str_append(&$rest, (const char *)$text->data + off, n - off);
-                    break;
-                }
-            }
-        `
-        connection.outgoing := rest
-    ]
+	let text connection.outgoing
+	let empty Bool == text.length 0
+	unless empty [
+		let fd connection.fd
+		let rest String
+		`
+			long n = NrString_len($text), off = 0;
+			while (off < n) {
+				ssize_t w = write((int)$fd, $text->data + off, (size_t)(n - off));
+				if (w > 0) off += w;
+				else if (w < 0 && errno == EINTR) continue;
+				else {
+					if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+						nr_str_append(&$rest, (const char *)$text->data + off, n - off);
+					break;
+				}
+			}
+		`
+		connection.outgoing := rest
+	]
 ]
 
 # `connection rewatch`: watch the socket for what the connection waits for: to
 # read, unless it is closing, and to write, while outgoing waits.
 ConnectionState define rewatch [ connection |
-    let want 0
-    let closing connection.closing
-    unless closing [ want := 1 ]
-    let waiting Bool > connection.outgoing.length 0
-    if waiting [ want + 2 ]
-    let same Bool == want connection.watching
-    unless same [
-        let fd connection.fd
-        ` nr_watch_events((int)$fd, nr_actor_address(), ($want & 1 ? POLLIN : 0) | ($want & 2 ? POLLOUT : 0)); `
-        connection.watching := want
-    ]
+	let want 0
+	let closing connection.closing
+	unless closing [ want := 1 ]
+	let waiting Bool > connection.outgoing.length 0
+	if waiting [ want + 2 ]
+	let same Bool == want connection.watching
+	unless same [
+		let fd connection.fd
+		` nr_watch_events((int)$fd, nr_actor_address(), ($want & 1 ? POLLIN : 0) | ($want & 2 ? POLLOUT : 0)); `
+		connection.watching := want
+	]
 ]
 
 ConnectionState define close [ connection |
-    let fd connection.fd
-    `
-        nr_unwatch((int)$fd);
-        close((int)$fd);
-    `
+	let fd connection.fd
+	`
+		nr_unwatch((int)$fd);
+		close((int)$fd);
+	`
 ]
 
 # `connection serve`: the connection's actor, until it closes. Its messages come to
 # this method, which runs as part of the actor. After each, it writes what it
 # can, and closes once it is closing and all is written.
 ConnectionState define serve [ connection |
-    let fd connection.fd
-    ` fcntl((int)$fd, F_SETFL, O_NONBLOCK); `
-    connection rewatch
-    loop [
-        let message ConnectionInbox
-        receive message sender
-        let closing connection.closing   # closing: only writing what is left matters now
-        match message
-            Nil [                        # from nowhere: the socket can be read or written
-                connection.watching := 0 # the watch that fired is gone
-                unless closing [ connection take ]
-            ]
-            String [ text |
-                unless closing [ connection.outgoing append text ]
-            ]
-            Int [ want |
-                unless closing [
-                    ` if ($want < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$want); `
-                    connection.owner := sender
-                    connection.mode := 2
-                    connection.pending := true
-                    connection.want := want
-                    connection deliver
-                ]
-            ]
-            Attach [ attach |
-                unless closing [
-                    connection.owner := sender
-                    connection.mode := 1
-                    connection.pending := false
-                    connection.want := 0
-                    connection deliver
-                ]
-            ]
-            Close [ close | connection.closing := true ]
-        connection flush
-        let written Bool == connection.outgoing.length 0
-        let closed connection.closing
-        closed && written
-        if closed [ connection close; stop ]
-        connection rewatch
-    ]
+	let fd connection.fd
+	` fcntl((int)$fd, F_SETFL, O_NONBLOCK); `
+	connection rewatch
+	loop [
+		let message ConnectionInbox
+		receive message sender
+		let closing connection.closing   # closing: only writing what is left matters now
+		match message
+			Nil [                        # from nowhere: the socket can be read or written
+				connection.watching := 0 # the watch that fired is gone
+				unless closing [ connection take ]
+			]
+			String [ text |
+				unless closing [ connection.outgoing append text ]
+			]
+			Int [ want |
+				unless closing [
+					` if ($want < 0) nr_fail("send: a connection can't be asked for %lld bytes", (long long)$want); `
+					connection.owner := sender
+					connection.mode := 2
+					connection.pending := true
+					connection.want := want
+					connection deliver
+				]
+			]
+			Attach [ attach |
+				unless closing [
+					connection.owner := sender
+					connection.mode := 1
+					connection.pending := false
+					connection.want := 0
+					connection deliver
+				]
+			]
+			Close [ close | connection.closing := true ]
+		connection flush
+		let written Bool == connection.outgoing.length 0
+		let closed connection.closing
+		closed && written
+		if closed [ connection close; stop ]
+		connection rewatch
+	]
 ]
 
 let Acceptor Record field fd Int field listener Listener
@@ -227,50 +227,50 @@ let Acceptor Record field fd Int field listener Listener
 # The network: send it a Listen to listen on 127.0.0.1 at its port.
 let Network Address of Listen
 let network Network run 0 [ state |
-    loop [
-        receive request
-        let port request.port
-        let nowhere Address
-        let lost Bool == request.listener nowhere
-        if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
-        let fd -1
-        `
-            if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
-            int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
-            setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-            struct sockaddr_in sa;
-            memset(&sa, 0, sizeof sa);
-            sa.sin_family = AF_INET;
-            sa.sin_port = htons((uint16_t)$port);
-            sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
-                nr_fail("network: cannot listen on port %d", (int)$port);
-            $fd = s;
-        `
-        let acceptorState Acceptor
-        acceptorState.fd := fd
-        acceptorState.listener := request.listener
-        let acceptor Address run acceptorState [ socket |
-            let fd socket.fd
-            loop [
-                receive ready
-                let client -1
-                `
-                    $client = accept((int)$fd, NULL, NULL);
-                    nr_watch((int)$fd, nr_actor_address());
-                `
-                let accepted Bool >= client 0
-                if accepted [
-                    let connectionState ConnectionState
-                    connectionState.fd := client
-                    connectionState.listener := socket.listener
-                    let inbox Inbox run connectionState [ connection | connection serve ]
-                    let connection Connection
-                    connection := inbox
-                    send socket.listener connection
-                ]
-            ]
-        ]
-        ` nr_watch((int)$fd, $acceptor); `
-    ]
+	loop [
+		receive request
+		let port request.port
+		let nowhere Address
+		let lost Bool == request.listener nowhere
+		if lost [ ` nr_fail("network: the Listen's listener is nowhere"); ` ]
+		let fd -1
+		`
+			if ($port < 1 || $port > 65535) nr_fail("network: port %lld is not a port", (long long)$port);
+			int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+			setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+			struct sockaddr_in sa;
+			memset(&sa, 0, sizeof sa);
+			sa.sin_family = AF_INET;
+			sa.sin_port = htons((uint16_t)$port);
+			sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			if (s < 0 || bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(s, 16) < 0)
+				nr_fail("network: cannot listen on port %d", (int)$port);
+			$fd = s;
+		`
+		let acceptorState Acceptor
+		acceptorState.fd := fd
+		acceptorState.listener := request.listener
+		let acceptor Address run acceptorState [ socket |
+			let fd socket.fd
+			loop [
+				receive ready
+				let client -1
+				`
+					$client = accept((int)$fd, NULL, NULL);
+					nr_watch((int)$fd, nr_actor_address());
+				`
+				let accepted Bool >= client 0
+				if accepted [
+					let connectionState ConnectionState
+					connectionState.fd := client
+					connectionState.listener := socket.listener
+					let inbox Inbox run connectionState [ connection | connection serve ]
+					let connection Connection
+					connection := inbox
+					send socket.listener connection
+				]
+			]
+		]
+		` nr_watch((int)$fd, $acceptor); `
+	]
 ]

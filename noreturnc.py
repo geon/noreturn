@@ -126,21 +126,25 @@ def lex(src, file=None):
         line = lines[li]
         li += 1
         ln = Loc(li, file)
-        i, n = 0, len(line)
+        n = len(line)
+        # A line is indented with tabs only; its first token's column is the
+        # number of tabs. Spaces after the first token only align things.
+        tabs = len(line) - len(line.lstrip("\t"))
+        i = tabs
         indent = None
         while i < n:
             c = line[i]
-            if c == "\t":
-                raise CompileError(ln, "tabs are not allowed; indent with spaces")
-            if c == " ":
+            if c in " \t":
                 i += 1
                 continue
             if c == "#":
                 break
-            col = i
             first = indent is None
             if first:
-                indent = col
+                if i > tabs:
+                    raise CompileError(ln, "indent with tabs, not spaces")
+                indent = tabs
+            col = indent if first else i
             two = line[i:i + 2]
             if two in OPS or two in (":=", "&&", "||"):
                 kind, val = "op", two

@@ -6,13 +6,13 @@ import "stdio" stdout
 
 let Counter Address of Int
 let counter Counter run 0 [ total |
-    loop [
-        receive amount sender     # an Int: what a Counter takes
-        let asking Bool == amount 0
-        ifElse asking
-            [ send sender total ]
-            [ total + amount ]
-    ]
+	loop [
+		receive amount sender     # an Int: what a Counter takes
+		let asking Bool == amount 0
+		ifElse asking
+			[ send sender total ]
+			[ total + amount ]
+	]
 ]
 
 send counter 5
@@ -22,17 +22,17 @@ receive total             # suspended until the counter replies
 
 let line String
 line
-  append "total: "
-  append total
+	append "total: "
+	append total
 send stdout line
 
 # Addresses are plain values: this block captures a copy of stdout.
 Int define report [ number |
-    let line String
-    line
-      append "reported "
-      append number
-    send stdout line
+	let line String
+	line
+		append "reported "
+		append number
+	send stdout line
 ]
 let answer 42
 answer report
@@ -45,6 +45,6 @@ call counter 0 fetched
 
 let line String
 line
-  append "fetched "
-  append fetched
+	append "fetched "
+	append fetched
 send stdout line

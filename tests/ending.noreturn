@@ -15,22 +15,22 @@ numbers push 1 push 2 push 3
 let base 10
 
 let echo Address run numbers [ items |
-    items push 4                    # its own copy
-    loop [
-        receive message sender
-        let sum base                # a value from outside, copied when run started
-        let found false
-        for item items [
-            sum + item
-            found == item 4
-            if found [ stop ]       # leaves the for only
-        ]
-        send sender sum
-        let done Bool is message String
-        if done [ stop ]            # leaves the loop: the block returns and the actor ends
-    ]
-    send stdout "the block goes on after its loop, then ends"
-    receive bye                     # main's call: echo ends without answering it
+	items push 4                    # its own copy
+	loop [
+		receive message sender
+		let sum base                # a value from outside, copied when run started
+		let found false
+		for item items [
+			sum + item
+			found == item 4
+			if found [ stop ]       # leaves the for only
+		]
+		send sender sum
+		let done Bool is message String
+		if done [ stop ]            # leaves the loop: the block returns and the actor ends
+	]
+	send stdout "the block goes on after its loop, then ends"
+	receive bye                     # main's call: echo ends without answering it
 ]
 send echo 0
 receive first
@@ -49,11 +49,11 @@ send stdout line
 
 let rounds 0
 loop [
-    let more Bool < rounds 1000
-    unless more [ stop ]
-    let worker Address run rounds [ round | receive message ]
-    call worker 0 answer
-    rounds + 1
+	let more Bool < rounds 1000
+	unless more [ stop ]
+	let worker Address run rounds [ round | receive message ]
+	call worker 0 answer
+	rounds + 1
 ]
 let last Address run 0 [ state | receive message ]
 line := "after 1000 actors that ended: "

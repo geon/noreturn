@@ -17,105 +17,105 @@ let Strings Array of String
 let Addresses Array of Address
 
 let Room Record
-    field messages Strings
-    field waiting Addresses     # readers who have every message, waiting for the next
+	field messages Strings
+	field waiting Addresses     # readers who have every message, waiting for the next
 
 # The room keeps every message. Send it a String to say something, or an Int N
 # to get its messages once it has more than N.
 let RoomRequest Object of Int String
 let RoomAddress Address of RoomRequest
 let room RoomAddress run Room [ state |
-    loop [
-        receive message sender
-        match message
-            String [ text |
-                state.messages push text
-                for reader state.waiting [ send reader state.messages ]
-                state.waiting := Addresses
-            ]
-            Int [ after |
-                let behind Bool != after state.messages.length
-                ifElse behind
-                    [ send sender state.messages ]
-                    [ state.waiting push sender ]
-            ]
-    ]
+	loop [
+		receive message sender
+		match message
+			String [ text |
+				state.messages push text
+				for reader state.waiting [ send reader state.messages ]
+				state.waiting := Addresses
+			]
+			Int [ after |
+				let behind Bool != after state.messages.length
+				ifElse behind
+					[ send sender state.messages ]
+					[ state.waiting push sender ]
+			]
+	]
 ]
 
 Response define route [ response request Request |
-    let parts Strings
-    parts split request.path "?"
-    let path parts.0
-    let root Bool == path "/"
-    ifElse root [
-        let page String
-        page readFile "examples/http.html"
-        let found Bool > page.length 0
-        ifElse found [
-            response.type append "text/html; charset=utf-8"
-            response.body append page
-        ] [
-            response.status := 500
-            response.body append "can't read examples/http.html: run the server from the repository root\n"
-        ]
-    ] [
-    let saying Bool == path "/say"
-    ifElse saying [
-        let said request.body
-        said trim
-        let nonEmpty Bool > said.length 0
-        if nonEmpty [ send room said ]
-        response.status := 204
-    ] [
-    let reading Bool == path "/messages"
-    ifElse reading [
-        # after=N in the query: how many messages the reader has already.
-        let after 0
-        let hasQuery Bool == parts.length 2
-        if hasQuery [
-            let query Strings
-            query split parts.1 "="
-            let pair Bool == query.length 2
-            if pair [
-                let isAfter Bool == query.0 "after"
-                if isAfter [ after parse query.1 ]
-            ]
-        ]
-        let messages Strings
-        call room after messages     # once there are more than after
-        # A reader that has more than there are (the server restarted) starts over.
-        let ahead Bool > after messages.length
-        if ahead [ after := 0 ]
-        response.body append messages.length
-        let newer Range from after until messages.length
-        for index newer [ response.body append "\n" append messages.index ]
-    ] [
-        response.status := 404
-        response.body append "nothing at " append request.path append "\n"
-    ] ] ]
+	let parts Strings
+	parts split request.path "?"
+	let path parts.0
+	let root Bool == path "/"
+	ifElse root [
+		let page String
+		page readFile "examples/http.html"
+		let found Bool > page.length 0
+		ifElse found [
+			response.type append "text/html; charset=utf-8"
+			response.body append page
+		] [
+			response.status := 500
+			response.body append "can't read examples/http.html: run the server from the repository root\n"
+		]
+	] [
+	let saying Bool == path "/say"
+	ifElse saying [
+		let said request.body
+		said trim
+		let nonEmpty Bool > said.length 0
+		if nonEmpty [ send room said ]
+		response.status := 204
+	] [
+	let reading Bool == path "/messages"
+	ifElse reading [
+		# after=N in the query: how many messages the reader has already.
+		let after 0
+		let hasQuery Bool == parts.length 2
+		if hasQuery [
+			let query Strings
+			query split parts.1 "="
+			let pair Bool == query.length 2
+			if pair [
+				let isAfter Bool == query.0 "after"
+				if isAfter [ after parse query.1 ]
+			]
+		]
+		let messages Strings
+		call room after messages     # once there are more than after
+		# A reader that has more than there are (the server restarted) starts over.
+		let ahead Bool > after messages.length
+		if ahead [ after := 0 ]
+		response.body append messages.length
+		let newer Range from after until messages.length
+		for index newer [ response.body append "\n" append messages.index ]
+	] [
+		response.status := 404
+		response.body append "nothing at " append request.path append "\n"
+	] ] ]
 ]
 
 # Every connection gets a session of its own.
 let server Listener run 0 [ state |
-    loop [
-        receive message
-        match message
-            Connection [ connection |
-                let session Address run connection [ client |
-                    let request Request
-                    request readFrom client
-                    let response Response
-                    ifElse request.complete
-                        [ response route request ]
-                        [
-                            response.status := 400
-                            response.body append "bad request\n"
-                        ]
-                    response sendTo client
-                ]
-            ]
-            Nil [ ]
-    ]
+	loop [
+		receive message
+		match message
+			Connection [ connection |
+				let session Address run connection [ client |
+					let request Request
+					request readFrom client
+					let response Response
+					ifElse request.complete
+						[ response route request ]
+						[
+							response.status := 400
+							response.body append "bad request\n"
+						]
+					response sendTo client
+				]
+			]
+			Nil [ ]
+	]
 ]
 
 let listen Listen

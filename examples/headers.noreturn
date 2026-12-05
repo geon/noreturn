@@ -15,28 +15,28 @@ for lineNumber lineNumbers [ text append "  Content-Length: " append lineNumber 
 let total 0
 let rounds Range until 5
 for round rounds [
-    let lines Strings
-    lines split text "\n"
-    for line lines [
-        let colon -1
-        colon indexOf line ":"
-        let hasName Bool > colon 0
-        if hasName [
-            let name String
-            name slice line 0 colon
-            name toLowerCase
-            name trim
-            let valueStart colon
-            valueStart + 1
-            let value String
-            value slice line valueStart line.length
-            value trim
-            let number 0
-            number parse value
-            total + number
-            total + name.length
-        ]
-    ]
+	let lines Strings
+	lines split text "\n"
+	for line lines [
+		let colon -1
+		colon indexOf line ":"
+		let hasName Bool > colon 0
+		if hasName [
+			let name String
+			name slice line 0 colon
+			name toLowerCase
+			name trim
+			let valueStart colon
+			valueStart + 1
+			let value String
+			value slice line valueStart line.length
+			value trim
+			let number 0
+			number parse value
+			total + number
+			total + name.length
+		]
+	]
 ]
 let result String
 result append total

@@ -7,9 +7,9 @@ import "stdio" stdout
 let Ints Array of Int
 let Strings Array of String
 let Point Record
-    field x Int
-    field y Int
-    field tags Ints
+	field x Int
+	field y Int
+	field tags Ints
 let Points Array of Point
 let ten Range until 10
 let squares Ints collect ten [ square number | square := number * number ]
@@ -56,32 +56,32 @@ send stdout line
 
 # item do action index: action runs on item, with index. The method is compiled once for each block.
 Ints define twice [ items action Block |
-    let index 0
-    for item items [
-        item do action index
-        items put index item
-        index + 1
-    ]
+	let index 0
+	for item items [
+		item do action index
+		items put index item
+		index + 1
+	]
 ]
 # A block goes on, to other methods and into blocks.
 Points define each2 [ items action Block |
-    for point items [ point do action ]
+	for point items [ point do action ]
 ]
 Points define shifted [ items offset Point action Block |
-    items each2 [ point |
-        point.x + offset.x
-        point do action
-    ]
+	items each2 [ point |
+		point.x + offset.x
+		point do action
+	]
 ]
 # The same block, all the way down.
 Int define times [ count action Block |
-    let more Bool > count 0
-    if more [
-        let left count
-        left - 1
-        count do action
-        left times action
-    ]
+	let more Bool > count 0
+	if more [
+		let left count
+		left - 1
+		count do action
+		left times action
+	]
 ]
 let scale 10
 let numbers Ints
@@ -92,10 +92,10 @@ offset.x := 100
 # A block changes its own copies of the values it uses: total stays 0.
 let total 0
 points shifted offset [ point |
-    total + point.x
-    let line String
-    line append "shifted " append point.x append ", total " append total
-    send stdout line
+	total + point.x
+	let line String
+	line append "shifted " append point.x append ", total " append total
+	send stdout line
 ]
 let three 3
 three times [ count | let line String; line append "times " append count; send stdout line ]
@@ -108,12 +108,12 @@ send stdout line
 
 # value has no class: a version for each class it is given.
 String define twiceOf [ text value |
-    text append value append value
+	text append value append value
 ]
 # Item means the receiver's element class.
 Array define pushFresh [ items |
-    let fresh Item
-    items push fresh
+	let fresh Item
+	items push fresh
 ]
 let doubled String
 doubled twiceOf 7

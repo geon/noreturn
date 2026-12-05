@@ -31,12 +31,12 @@ send stdout line
 
 let number 0
 match shapes.0
-    Int [ held | number := held ]
-    else [ ]
+	Int [ held | number := held ]
+	else [ ]
 let text String
 match shapes.1
-    String [ word | text := word ]
-    else [ ]
+	String [ word | text := word ]
+	else [ ]
 let wide Wide
 wide := shapes.3                        # wider: holds all a Shape may hold
 let firstIsThree Bool == shapes.0 3

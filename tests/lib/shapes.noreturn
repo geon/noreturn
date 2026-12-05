@@ -2,9 +2,9 @@
 
 let Ints Array of Int
 let Box Record
-    field width Int
-    field height Int
-    field tags Ints
+	field width Int
+	field height Int
+	field tags Ints
 let scale 3
 let unit Box
 unit.width := 1

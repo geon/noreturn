@@ -3,21 +3,21 @@
 import "stdio" stdout
 
 let Point Record
-    field x Int
-    field y Int
+	field x Int
+	field y Int
 
 let Point3 Point field z Int       # x and y from Point, then z
 
 let Points Array of Point
 
 let Line Record
-    field start Point
-    field end Point
-    field label String
+	field start Point
+	field end Point
+	field label String
 
 Point define translate [ point dx Int dy Int |
-    point.x + dx
-    point.y + dy
+	point.x + dx
+	point.y + dy
 ]
 
 # ---- a record is a value ----
@@ -85,11 +85,11 @@ let Things Array of Object
 let things Things
 things push point push 5
 match things.0                    # a box is opened with match
-    Point [ boxed |
-        boxed.x + 1
-        things put 0 boxed        # a changed value goes back in
-    ]
-    else [ ]
+	Point [ boxed |
+		boxed.x + 1
+		things put 0 boxed        # a changed value goes back in
+	]
+	else [ ]
 let isPoint Bool is things.0 Point
 let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
@@ -97,18 +97,18 @@ send stdout line
 
 # an actor whose state is a record
 let Tally Record
-    field count Int
-    field sum Int
+	field count Int
+	field sum Int
 let Adder Address of Int
 let tally Adder run Tally [ counts |
-    loop [
-        receive amount            # an Int
-        counts.count + 1
-        counts.sum + amount
-        let line String
-        line append "tally " append counts
-        send stdout line
-    ]
+	loop [
+		receive amount            # an Int
+		counts.count + 1
+		counts.sum + amount
+		let line String
+		line append "tally " append counts
+		send stdout line
+	]
 ]
 send tally 5
 send tally 7

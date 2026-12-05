@@ -25,56 +25,56 @@ let Session Address of Line
 #   a String      is sent to everyone
 #   a Leave       its connection leaves
 let room Room run Connections [ members |
-    loop [
-        receive message
-        match message
-            Connection [ joiner | members push joiner ]
-            String [ said | members each [ member | send member said ] ]
-            Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
-    ]
+	loop [
+		receive message
+		match message
+			Connection [ joiner | members push joiner ]
+			String [ said | members each [ member | send member said ] ]
+			Leave [ gone | members filter [ answer member | answer != member gone.connection ] ]
+	]
 ]
 
 # The lobby listens: for each new connection it starts a session.
 let lobby Listener run 0 [ state |
-    loop [
-        receive message
-        match message
-            Connection [ connection |
-                let session Session run connection [ client |
-                    let attach Attach
-                    send client attach        # client's lines now come to this session
-                    send client "your name?\n"
-                    receive answer
-                    match answer
-                        String [ name |
-                            send room client
-                            let hello String
-                            hello append "welcome to the room, " append name append "\n"
-                            send client hello
+	loop [
+		receive message
+		match message
+			Connection [ connection |
+				let session Session run connection [ client |
+					let attach Attach
+					send client attach        # client's lines now come to this session
+					send client "your name?\n"
+					receive answer
+					match answer
+						String [ name |
+							send room client
+							let hello String
+							hello append "welcome to the room, " append name append "\n"
+							send client hello
 
-                            loop [
-                                receive line          # nil when the client disconnects
-                                match line
-                                    String [ text |
-                                        let said String
-                                        said append name append ": " append text append "\n"
-                                        send room said
-                                    ]
-                                    Nil [ stop ]
-                            ]
+							loop [
+								receive line          # nil when the client disconnects
+								match line
+									String [ text |
+										let said String
+										said append name append ": " append text append "\n"
+										send room said
+									]
+									Nil [ stop ]
+							]
 
-                            let left Leave
-                            left.connection := client
-                            send room left
-                            let bye String
-                            bye append name append " left\n"
-                            send room bye
-                        ]
-                        Nil [ ]
-                ]
-            ]
-            Nil [ ]
-    ]
+							let left Leave
+							left.connection := client
+							send room left
+							let bye String
+							bye append name append " left\n"
+							send room bye
+						]
+						Nil [ ]
+				]
+			]
+			Nil [ ]
+	]
 ]
 
 let listen Listen

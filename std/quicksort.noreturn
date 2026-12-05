@@ -2,25 +2,25 @@
 
 # Sort items[first..last]. The last element is the pivot (Lomuto partition).
 Array define quicksort [ items first Int last Int |
-    let several Bool < first last
-    if several [
-        let pivot items.last
-        # Everything before boundary is smaller than the pivot.
-        let boundary first
-        let before Range from first until last
-        for index before [
-            let smaller Bool < items.index pivot
-            if smaller [
-                items swap boundary index
-                boundary + 1
-            ]
-        ]
-        # Put the pivot between the two parts, then sort each part.
-        items swap boundary last
-        let beforeBoundary boundary - 1
-        let afterBoundary boundary + 1
-        items
-            quicksort first beforeBoundary
-            quicksort afterBoundary last
-    ]
+	let several Bool < first last
+	if several [
+		let pivot items.last
+		# Everything before boundary is smaller than the pivot.
+		let boundary first
+		let before Range from first until last
+		for index before [
+			let smaller Bool < items.index pivot
+			if smaller [
+				items swap boundary index
+				boundary + 1
+			]
+		]
+		# Put the pivot between the two parts, then sort each part.
+		items swap boundary last
+		let beforeBoundary boundary - 1
+		let afterBoundary boundary + 1
+		items
+			quicksort first beforeBoundary
+			quicksort afterBoundary last
+	]
 ]

@@ -45,17 +45,21 @@ parameter names, then what it does:
 ## Layout
 
 - One statement per line. `;` only joins short statements in a one-line block.
-- Four spaces of indentation. A block that doesn't fit on its line opens with
-  `[` at the end of it and closes with `]` on a line of its own.
+- Indent with tabs, one per level; the compiler rejects spaces before a
+  line's first token. Spaces only align things within a line, such as
+  trailing comments. A block that doesn't fit on its line opens with `[` at
+  the end of it and closes with `]` on a line of its own.
 - A condition is a Bool computed on the line before the statement that uses
   it, named for what it means:
 
-      loop [
-          let more Bool < index items.length
-          unless more [ stop ]
-          ...
-          index + 1
-      ]
+  ```
+  loop [
+  	let more Bool < index items.length
+  	unless more [ stop ]
+  	...
+  	index + 1
+  ]
+  ```
 
 - Trailing comments in a group of lines line up in one column.
 - A chain of messages that doesn't fit continues on indented lines, one

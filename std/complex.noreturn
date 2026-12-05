@@ -18,8 +18,8 @@
 # Written as 1.0+2.0i. Division by 0 gives infinities and NaNs, as Floats do.
 
 let Complex Record
-    field re Float
-    field im Float
+	field re Float
+	field im Float
 
 Complex define set [ z re Float im Float | z.re := re; z.im := im ]
 Complex define add [ z other Complex | z.re + other.re; z.im + other.im ]
@@ -31,54 +31,54 @@ Complex define neg [ z | z.re * -1.0; z.im * -1.0 ]
 # (a + bi)(c + di) = (ac - bd) + (ad + bc)i. Both parts are worked out
 # before z changes, so z mul z squares.
 Complex define mul [ z other Complex |
-    let re z.re
-    re * other.re
-    let imIm z.im
-    imIm * other.im
-    re - imIm
-    let im z.re
-    im * other.im
-    let imRe z.im
-    imRe * other.re
-    im + imRe
-    z.re := re
-    z.im := im
+	let re z.re
+	re * other.re
+	let imIm z.im
+	imIm * other.im
+	re - imIm
+	let im z.re
+	im * other.im
+	let imRe z.im
+	imRe * other.re
+	im + imRe
+	z.re := re
+	z.im := im
 ]
 
 Complex define square [ z | let original z; z mul original ]
 
 # (a + bi) / (c + di) = (a + bi)(c - di) / (c² + d²).
 Complex define div [ z divisor Complex |
-    let denominator divisor.re
-    denominator * divisor.re
-    let imSquared divisor.im
-    imSquared * divisor.im
-    denominator + imSquared
-    divisor conj
-    z mul divisor
-    z.re / denominator
-    z.im / denominator
+	let denominator divisor.re
+	denominator * divisor.re
+	let imSquared divisor.im
+	imSquared * divisor.im
+	denominator + imSquared
+	divisor conj
+	z mul divisor
+	z.re / denominator
+	z.im / denominator
 ]
 
 Float define norm [ squared z Complex |
-    squared := z.re
-    squared * z.re
-    let imSquared z.im
-    imSquared * z.im
-    squared + imSquared
+	squared := z.re
+	squared * z.re
+	let imSquared z.im
+	imSquared * z.im
+	squared + imSquared
 ]
 Float define modulus [ magnitude z Complex | magnitude norm z; magnitude sqrt ]
 Float define argument [ angle z Complex |
-    let re z.re
-    let im z.im
-    ` $angle = atan2($im, $re); `
+	let re z.re
+	let im z.im
+	` $angle = atan2($im, $re); `
 ]
 
 # 1.0+2.0i, 1.0-2.0i
 Complex format [ text z |
-    text append z.re
-    let negative Bool < z.im 0.0
-    let im z.im
-    ifElse negative [ text append "-"; im * -1.0 ] [ text append "+" ]
-    text append im append "i"
+	text append z.re
+	let negative Bool < z.im 0.0
+	let im z.im
+	ifElse negative [ text append "-"; im * -1.0 ] [ text append "+" ]
+	text append im append "i"
 ]

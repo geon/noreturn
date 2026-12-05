@@ -1,13 +1,13 @@
 # geometry.noreturn: a module. Any top-level name can be imported from it.
 
 let Point Record
-    field x Int
-    field y Int
+	field x Int
+	field y Int
 let Points Array of Point
 
 Point define translate [ point dx Int dy Int |
-    point.x + dx
-    point.y + dy
+	point.x + dx
+	point.y + dy
 ]
 
 # Formats and methods belong to the class, so they apply wherever Points go.

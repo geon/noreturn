@@ -6,11 +6,11 @@ import "./geometry" Point
 
 let Tally Address of Point
 let tally Tally run 0 [ total |
-    loop [
-        receive point             # a Point
-        total + point.x + point.y
-        let line String
-        line append "tally got " append point append ", total " append total
-        send stdout line
-    ]
+	loop [
+		receive point             # a Point
+		total + point.x + point.y
+		let line String
+		line append "tally got " append point append ", total " append total
+		send stdout line
+	]
 ]

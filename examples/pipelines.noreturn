@@ -13,8 +13,8 @@ import "stdio" stdout
 let Ints Array of Int
 let Strings Array of String
 let Point Record
-    field x Int
-    field y Int
+	field x Int
+	field y Int
 let Points Array of Point
 
 let digits Range until 10                   # 0 to 9
@@ -26,9 +26,9 @@ send stdout line
 # Messages chain on the receiver, so a pipeline reads left to right.
 let limit 50
 let small Ints
-    collect squares [ item square | item := square ]
-    filter [ keep square | keep < square limit ]
-    map [ square | square + 1000 ]
+	collect squares [ item square | item := square ]
+	filter [ keep square | keep < square limit ]
+	map [ square | square + 1000 ]
 let line String
 line append "small squares, plus 1000 " append small
 send stdout line
@@ -50,20 +50,20 @@ send stdout line
 
 let joined String
 joined fold labels [ text label |
-    let notFirst Bool > text.length 0
-    if notFirst [ text append ", " ]
-    text append label
+	let notFirst Bool > text.length 0
+	if notFirst [ text append ", " ]
+	text append label
 ]
 send stdout joined
 
 # Records: build them, change them in place, read a field out of each.
 let diagonal Points collect digits [ point digit |
-    point.x := digit
-    point.y := digit * 2
+	point.x := digit
+	point.y := digit * 2
 ]
 diagonal
-    filter [ keep point | keep < point.x 4 ]
-    map [ point | point.y + 100 ]
+	filter [ keep point | keep < point.x 4 ]
+	map [ point | point.y + 100 ]
 let ys Ints collect diagonal [ y point | y := point.y ]
 let line String
 line append "diagonal " append diagonal append ", ys " append ys
@@ -99,7 +99,7 @@ send stdout line
 # each runs on a copy: for sending, not for changing.
 let three Range from 1 until 4
 three each [ number |
-    let line String
-    line append "count " append number
-    send stdout line
+	let line String
+	line append "count " append number
+	send stdout line
 ]

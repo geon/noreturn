@@ -12,11 +12,11 @@ let Shapes Array of Shape
 let Things Array of Object
 
 String define describe [ text shape Shape |
-    match shape
-        Int [ number | text append "the Int " append number ]
-        Point [ point | text append "a Point at " append point.x append "," append point.y ]
-        String [ word | text append "the String " append word ]
-        Nil [ text append "nothing" ]
+	match shape
+		Int [ number | text append "the Int " append number ]
+		Point [ point | text append "a Point at " append point.x append "," append point.y ]
+		String [ word | text append "the String " append word ]
+		Nil [ text append "nothing" ]
 ]
 
 let point Point
@@ -25,17 +25,17 @@ point.y := 4
 let shapes Shapes
 shapes push 7 push point push "seven" push nil
 for shape shapes [
-    let text String
-    text describe shape
-    send stdout text
+	let text String
+	text describe shape
+	send stdout text
 ]
 
 # Only some cases, with else; and stop inside a case.
 let count 0
 for shape shapes [
-    match shape
-        String [ word | stop ]
-        else [ count + 1 ]
+	match shape
+		String [ word | stop ]
+		else [ count + 1 ]
 ]
 let line String
 line append "before the String: " append count
@@ -45,25 +45,25 @@ send stdout line
 let things Things
 things push 1.5 push point push "x" push true
 for thing things [
-    let said String
-    match thing
-        Float [ number | said append "Float " append number ]
-        Bool [ flag | said append "Bool " append flag ]
-        else [ said append "something else: " append thing ]
-    send stdout said
+	let said String
+	match thing
+		Float [ number | said append "Float " append number ]
+		Bool [ flag | said append "Bool " append flag ]
+		else [ said append "something else: " append thing ]
+	send stdout said
 ]
 
 # The case changes the value it matched; its variable kept a copy.
 let mine Shape
 mine := "first"
 match mine
-    String [ first |
-        mine := 2
-        let both String
-        both append first append " then " append mine
-        send stdout both
-    ]
-    else [ ]
+	String [ first |
+		mine := 2
+		let both String
+		both append first append " then " append mine
+		send stdout both
+	]
+	else [ ]
 
 # A message received into a Shape is checked as it comes in.
 let echo Address run 0 [ state | receive message sender; send sender 1.5 ]

@@ -11,20 +11,20 @@ let BoolArray Array of Bool
 # Count the primes up to size. flags.index says whether index + 1 may still be
 # prime.
 Int define sieve [ primeCount flags BoolArray size Int |
-    let end size + 1
-    let candidates Range from 2 until end
-    for number candidates [
-        let index number - 1
-        if flags.index [
-            primeCount + 1
-            let first number + number
-            let multiples Range from first until end by number
-            for multiple multiples [
-                let index multiple - 1
-                flags.index := false
-            ]
-        ]
-    ]
+	let end size + 1
+	let candidates Range from 2 until end
+	for number candidates [
+		let index number - 1
+		if flags.index [
+			primeCount + 1
+			let first number + number
+			let multiples Range from first until end by number
+			for multiple multiples [
+				let index multiple - 1
+				flags.index := false
+			]
+		]
+	]
 ]
 
 let iterations 3000
@@ -32,18 +32,18 @@ let runs Range until iterations
 let positions Range until 5000
 let allCorrect true
 for run runs [
-    let flags BoolArray
-    for position positions [ flags push true ]
-    let count 0
-    count sieve flags 5000
-    let wrong Bool != count 669
-    if wrong [ allCorrect := false ]
+	let flags BoolArray
+	for position positions [ flags push true ]
+	let count 0
+	count sieve flags 5000
+	let wrong Bool != count 669
+	if wrong [ allCorrect := false ]
 ]
 
 let line String
 line
-  append "Sieve: "
-  append iterations
-  append " runs, all found 669 primes: "
-  append allCorrect
+	append "Sieve: "
+	append iterations
+	append " runs, all found 669 primes: "
+	append allCorrect
 send stdout line

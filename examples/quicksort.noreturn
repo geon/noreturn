@@ -13,16 +13,16 @@ let IntArray Array of Int
 
 let numbers IntArray
 numbers
-  push 33
-  push 7
-  push 21
-  push -4
-  push 15
-  push 0
-  push 98
-  push 7
-  push 42
-  push 1
+	push 33
+	push 7
+	push 21
+	push -4
+	push 15
+	push 0
+	push 98
+	push 7
+	push 42
+	push 1
 
 let original numbers            # a copy; sorting numbers leaves it unchanged
 let last numbers.length - 1
@@ -34,20 +34,20 @@ small filter [ answer number | answer < number limit ]   # the block captures a 
 
 let line String
 line
-  append "before:   "
-  append original
+	append "before:   "
+	append original
 send stdout line
 
 let line String
 line
-  append "after:    "
-  append numbers
+	append "after:    "
+	append numbers
 send stdout line
 
 let line String
 line
-  append "below 10: "
-  append small
+	append "below 10: "
+	append small
 send stdout line
 
 
@@ -57,9 +57,9 @@ let seed 12345
 let random IntArray
 let draws Range until 2000
 for draw draws [
-    seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
-    let value seed % 1000
-    random push value
+	seed * 1103515245 + 12345 % 2147483648     # (seed * 1103515245 + 12345) mod 2^31
+	let value seed % 1000
+	random push value
 ]
 
 let lastRandom random.length - 1
@@ -69,8 +69,8 @@ random quicksort 0 lastRandom
 let positions Range from 1 until random.length
 let descent -1
 descent find positions [ answer position |
-    let previous position - 1
-    answer > random.previous random.position
+	let previous position - 1
+	answer > random.previous random.position
 ]
 let sorted true
 let unsorted Bool != descent -1
@@ -81,16 +81,16 @@ let highest random.lastRandom
 
 let line String
 line
-  append "sorted "
-  append random.length
-  append " numbers: "
-  append sorted
+	append "sorted "
+	append random.length
+	append " numbers: "
+	append sorted
 send stdout line
 
 let line String
 line
-  append "min "
-  append lowest
-  append ", max "
-  append highest
+	append "min "
+	append lowest
+	append ", max "
+	append highest
 send stdout line

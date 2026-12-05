@@ -7,8 +7,8 @@ import "stdio" stdout
 let Ints Array of Int
 let Grid Array of Ints
 let Bag Record
-    field items Ints
-    field count Int
+	field items Ints
+	field count Int
 let Bags Array of Bag
 Bag define add [ bag item Int | bag.items push item; bag.count + 1 ]
 Grid define grow [ grid row Ints | grid push row ]

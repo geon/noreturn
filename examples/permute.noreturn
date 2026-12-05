@@ -9,38 +9,38 @@ import "stdio" stdout
 
 let Ints Array of Int
 let Permuter Record
-    field count Int
-    field elements Ints
+	field count Int
+	field elements Ints
 
 Permuter define permute [ permuter size Int |
-    permuter.count + 1
-    let nonEmpty Bool != size 0
-    if nonEmpty [
-        let last size - 1
-        permuter permute last
-        # A while, not a Range: the bounds change with every call, and a Range
-        # made per call would cost an allocation in the hot path.
-        let index last
-        loop [
-            let more Bool >= index 0
-            unless more [ stop ]
-            permuter.elements swap last index
-            permuter permute last
-            permuter.elements swap last index
-            index - 1
-        ]
-    ]
+	permuter.count + 1
+	let nonEmpty Bool != size 0
+	if nonEmpty [
+		let last size - 1
+		permuter permute last
+		# A while, not a Range: the bounds change with every call, and a Range
+		# made per call would cost an allocation in the hot path.
+		let index last
+		loop [
+			let more Bool >= index 0
+			unless more [ stop ]
+			permuter.elements swap last index
+			permuter permute last
+			permuter.elements swap last index
+			index - 1
+		]
+	]
 ]
 
 let iterations 2000
 let runs Range until iterations
 let allCorrect true
 for run runs [
-    let permuter Permuter
-    permuter.elements push 0 push 0 push 0 push 0 push 0 push 0
-    permuter permute 6
-    let wrong Bool != permuter.count 8660
-    if wrong [ allCorrect := false ]
+	let permuter Permuter
+	permuter.elements push 0 push 0 push 0 push 0 push 0 push 0
+	permuter permute 6
+	let wrong Bool != permuter.count 8660
+	if wrong [ allCorrect := false ]
 ]
 
 let line String

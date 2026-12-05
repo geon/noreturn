@@ -4,14 +4,14 @@
 import "stdio" stdout
 
 let Pair Record
-    param First
-    param Second
-    field first First
-    field second Second
+	param First
+	param Second
+	field first First
+	field second Second
 
 Pair define set [ pair first First second Second |
-    pair.first := first
-    pair.second := second
+	pair.first := first
+	pair.second := second
 ]
 
 Pair format [ text pair | text append "(" append pair.first append ", " append pair.second append ")" ]
@@ -38,11 +38,11 @@ send stdout line
 
 # Array's parameter is Item: a method on Array can take an element.
 Array define pushTwice [ items first Item second Item |
-    items push first push second
+	items push first push second
 ]
 Array define fill [ items count Int value Item |
-    let times Range until count
-    for index times [ items push value ]
+	let times Range until count
+	for index times [ items push value ]
 ]
 
 let Ints Array of Int

@@ -11,8 +11,8 @@ import "process" process
 
 let given Bool > process.arguments.length 0
 unless given [
-    send stderr "usage: mandelbrot output.bmp"
-    process exit 2
+	send stderr "usage: mandelbrot output.bmp"
+	process exit 2
 ]
 let path process.arguments.0
 let width 800
@@ -33,65 +33,65 @@ halfWidth / 2
 
 # Iterations of z := z² + point until |z| > 2, at most limit.
 Int define escape [ iterations point Complex |
-    let z Complex
-    iterations := 0
-    loop [
-        let more Bool < iterations limit
-        unless more [ stop ]
-        let normSquared 0.0
-        normSquared norm z
-        let escaped Bool > normSquared 4.0
-        if escaped [ stop ]
-        z square
-        z add point
-        iterations + 1
-    ]
+	let z Complex
+	iterations := 0
+	loop [
+		let more Bool < iterations limit
+		unless more [ stop ]
+		let normSquared 0.0
+		normSquared norm z
+		let escaped Bool > normSquared 4.0
+		if escaped [ stop ]
+		z square
+		z add point
+		iterations + 1
+	]
 ]
 
 # The palette index for a point's iterations: 0, black, inside the set, else
 # 1 to 255, going round the palette every 255 iterations.
 Int define shade [ index iterations Int |
-    let inside Bool == iterations limit
-    ifElse inside [ index := 0 ] [ index := iterations; index % 255 + 1 ]
+	let inside Bool == iterations limit
+	ifElse inside [ index := 0 ] [ index := iterations; index % 255 + 1 ]
 ]
 
 # What a row's actor sends back.
 let Row Record
-    field y Int
-    field pixels Pixels
+	field y Int
+	field pixels Pixels
 
 let rows Range until height
 for y rows [
-    let worker Address run y [ row |
-        receive go sender
-        # Row 0 is the top: the imaginary part goes down the image.
-        let halfHeight height
-        halfHeight / 2
-        let im 0.0
-        let rowOffset halfHeight
-        rowOffset - row
-        im fromInt rowOffset
-        im * step + centerIm
-        let line Row
-        line.y := row
-        let columns Range until width
-        for x columns [
-            let re 0.0
-            let column x
-            column - halfWidth
-            re fromInt column
-            re * step + centerRe
-            let point Complex
-            point set re im
-            let iterations 0
-            iterations escape point
-            let index 0
-            index shade iterations
-            line.pixels push index
-        ]
-        send sender line
-    ]
-    send worker 0
+	let worker Address run y [ row |
+		receive go sender
+		# Row 0 is the top: the imaginary part goes down the image.
+		let halfHeight height
+		halfHeight / 2
+		let im 0.0
+		let rowOffset halfHeight
+		rowOffset - row
+		im fromInt rowOffset
+		im * step + centerIm
+		let line Row
+		line.y := row
+		let columns Range until width
+		for x columns [
+			let re 0.0
+			let column x
+			column - halfWidth
+			re fromInt column
+			re * step + centerRe
+			let point Complex
+			point set re im
+			let iterations 0
+			iterations escape point
+			let index 0
+			index shade iterations
+			line.pixels push index
+		]
+		send sender line
+	]
+	send worker 0
 ]
 
 let picture Image
@@ -101,37 +101,37 @@ picture size width height
 picture addColor 0 0 0
 let shades Range from 1 until 256
 for level shades [
-    let fraction 0.0
-    fraction fromInt level
-    fraction / 255.0
-    let rest 1.0
-    rest - fraction
-    let red 9.0
-    red * rest * fraction * fraction * fraction * 255.0
-    let green 15.0
-    green * rest * rest * fraction * fraction * 255.0
-    let blue 8.5
-    blue * rest * rest * rest * fraction * 255.0
-    let redByte 0
-    redByte fromFloat red
-    let greenByte 0
-    greenByte fromFloat green
-    let blueByte 0
-    blueByte fromFloat blue
-    picture addColor redByte greenByte blueByte
+	let fraction 0.0
+	fraction fromInt level
+	fraction / 255.0
+	let rest 1.0
+	rest - fraction
+	let red 9.0
+	red * rest * fraction * fraction * fraction * 255.0
+	let green 15.0
+	green * rest * rest * fraction * fraction * 255.0
+	let blue 8.5
+	blue * rest * rest * rest * fraction * 255.0
+	let redByte 0
+	redByte fromFloat red
+	let greenByte 0
+	greenByte fromFloat green
+	let blueByte 0
+	blueByte fromFloat blue
+	picture addColor redByte greenByte blueByte
 ]
 
 let inside 0
 for y rows [
-    let line Row
-    receive line
-    let columns Range until width
-    for x columns [
-        let index line.pixels.x
-        picture plot x line.y index
-        let black Bool == index 0
-        if black [ inside + 1 ]
-    ]
+	let line Row
+	receive line
+	let columns Range until width
+	for x columns [
+		let index line.pixels.x
+		picture plot x line.y index
+		let black Bool == index 0
+		if black [ inside + 1 ]
+	]
 ]
 
 let written false

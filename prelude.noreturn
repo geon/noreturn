@@ -36,7 +36,7 @@ Int format [ text value | text appendDecimal value ]
 Float format [ text value | text appendFloat value ]       # 2.0, 0.1, 6.02e+23
 
 Bool format [ text value |
-    ifElse value [ text appendString "true" ] [ text appendString "false" ]
+	ifElse value [ text appendString "true" ] [ text appendString "false" ]
 ]
 
 String format [ text value | text appendString value ]
@@ -44,17 +44,17 @@ String format [ text value | text appendString value ]
 Address format [ text address | text appendAddress address ]
 
 Array format [ text items |
-    text appendString "["
-    let index 0
-    loop [
-        let more Bool < index items.length
-        unless more [ stop ]
-        let later Bool > index 0
-        if later [ text appendString ", " ]
-        text append items.index
-        index + 1
-    ]
-    text appendString "]"
+	text appendString "["
+	let index 0
+	loop [
+		let more Bool < index items.length
+		unless more [ stop ]
+		let later Bool > index 0
+		if later [ text appendString ", " ]
+		text append items.index
+		index + 1
+	]
+	text appendString "]"
 ]
 
 # ---- Range: the Ints from `from` up to, but not including, `until`, `step`
@@ -62,9 +62,9 @@ Array format [ text items |
 # through one as a plain C loop.
 
 let Range Record
-    field from Int
-    field until Int
-    field step Int 1
+	field from Int
+	field until Int
+	field step Int 1
 
 Range define from [ range from Int | range.from := from ]
 Range define until [ range until Int | range.until := until ]
@@ -74,45 +74,45 @@ Range define by [ range step Int | range.step := step ]
 
 # `items each [ element | ... ]`: the block on a copy of each element.
 Array define each [ items action Block |
-    for element items [ element do action ]
+	for element items [ element do action ]
 ]
 Range define each [ range action Block |
-    for element range [ element do action ]
+	for element range [ element do action ]
 ]
 
 # `items map [ element | ... ]`: the block changes every element in place.
 Array define map [ items change Block |
-    let index 0
-    loop [
-        let more Bool < index items.length
-        unless more [ stop ]
-        items.index do change
-        index + 1
-    ]
+	let index 0
+	loop [
+		let more Bool < index items.length
+		unless more [ stop ]
+		items.index do change
+		index + 1
+	]
 ]
 
 # `items filter [ keep element | ... ]`: keep the elements the block answers
 # true for, in order. The kept ones move to the front, then the rest is dropped.
 Array define filter [ items test Block |
-    let index 0
-    let kept 0
-    loop [
-        let more Bool < index items.length
-        unless more [ stop ]
-        let element items.index
-        let keep Bool
-        keep do test element
-        if keep [
-            items put kept element
-            kept + 1
-        ]
-        index + 1
-    ]
-    loop [
-        let extra Bool > items.length kept
-        unless extra [ stop ]
-        items pop
-    ]
+	let index 0
+	let kept 0
+	loop [
+		let more Bool < index items.length
+		unless more [ stop ]
+		let element items.index
+		let keep Bool
+		keep do test element
+		if keep [
+			items put kept element
+			kept + 1
+		]
+		index + 1
+	]
+	loop [
+		let extra Bool > items.length kept
+		unless extra [ stop ]
+		items pop
+	]
 ]
 
 # The receiver is the destination; source is an array or a Range.
@@ -120,29 +120,29 @@ Array define filter [ items test Block |
 # `items collect source [ item element | ... ]`: one new item per element,
 # starting as a copy of the prototype, filled in by the block.
 Array define collect [ items source fill Block |
-    for element source [
-        let item Item
-        item do fill element
-        items push item
-    ]
+	for element source [
+		let item Item
+		item do fill element
+		items push item
+	]
 ]
 
 # `total fold source [ total element | ... ]`: the receiver takes in each element.
 Object define fold [ total source combine Block |
-    for element source [ total do combine element ]
+	for element source [ total do combine element ]
 ]
 
 # `found find source [ answer element | ... ]`: the first element the block
 # answers true for. If none does, the receiver stays as it was.
 Object define find [ found source test Block |
-    for element source [
-        let answer Bool
-        answer do test element
-        if answer [
-            found := element
-            stop
-        ]
-    ]
+	for element source [
+		let answer Bool
+		answer do test element
+		if answer [
+			found := element
+			stop
+		]
+	]
 ]
 
 # ---- Strings: text over Array of Byte. Positions count bytes. ----
@@ -150,165 +150,165 @@ Object define find [ found source test Block |
 # `position indexOfFrom text needle start`: where needle first occurs in text,
 # at or after start. Unchanged if it doesn't.
 Int define indexOfFrom [ position text String needle String start Int |
-    loop [
-        let room start
-        room + needle.length
-        let fits Bool <= room text.length
-        unless fits [ stop ]
-        let same true
-        let offset 0
-        loop [
-            let more Bool < offset needle.length
-            unless more [ stop ]
-            let index start
-            index + offset
-            same == text.index needle.offset
-            unless same [ stop ]
-            offset + 1
-        ]
-        if same [ position := start; stop ]
-        start + 1
-    ]
+	loop [
+		let room start
+		room + needle.length
+		let fits Bool <= room text.length
+		unless fits [ stop ]
+		let same true
+		let offset 0
+		loop [
+			let more Bool < offset needle.length
+			unless more [ stop ]
+			let index start
+			index + offset
+			same == text.index needle.offset
+			unless same [ stop ]
+			offset + 1
+		]
+		if same [ position := start; stop ]
+		start + 1
+	]
 ]
 
 # `position indexOf text needle`: where needle first occurs. Unchanged if it doesn't.
 Int define indexOf [ position text String needle String |
-    position indexOfFrom text needle 0
+	position indexOfFrom text needle 0
 ]
 
 # `part slice text from until`: part becomes the bytes from up to, not including, until.
 String define slice [ part text String from Int until Int |
-    part := String
-    loop [
-        let more Bool < from until
-        unless more [ stop ]
-        part push text.from
-        from + 1
-    ]
+	part := String
+	loop [
+		let more Bool < from until
+		unless more [ stop ]
+		part push text.from
+		from + 1
+	]
 ]
 
 # `parts split text separator`: push the pieces of text between separators.
 # With an empty separator, the whole text is one piece.
 Array define split [ parts text String separator String |
-    let start 0
-    loop [
-        let at -1
-        let found Bool > separator.length 0
-        if found [ at indexOfFrom text separator start ]
-        found >= at 0
-        let end text.length
-        if found [ end := at ]
-        let piece String
-        piece slice text start end
-        parts push piece
-        unless found [ stop ]
-        start := at
-        start + separator.length
-    ]
+	let start 0
+	loop [
+		let at -1
+		let found Bool > separator.length 0
+		if found [ at indexOfFrom text separator start ]
+		found >= at 0
+		let end text.length
+		if found [ end := at ]
+		let piece String
+		piece slice text start end
+		parts push piece
+		unless found [ stop ]
+		start := at
+		start + separator.length
+	]
 ]
 
 # `text toLowerCase`: ASCII letters only; other bytes stay.
 String define toLowerCase [ text |
-    text map [ byte |
-        let upper Bool >= byte 65
-        let letter Bool <= byte 90
-        upper && letter
-        if upper [ byte + 32 ]
-    ]
+	text map [ byte |
+		let upper Bool >= byte 65
+		let letter Bool <= byte 90
+		upper && letter
+		if upper [ byte + 32 ]
+	]
 ]
 
 # `answer isSpace byte`: whether byte is a space, a tab, a carriage return or a newline.
 Bool define isSpace [ answer byte Int |
-    answer == byte 32
-    let other Bool == byte 9
-    answer || other
-    other == byte 13
-    answer || other
-    other == byte 10
-    answer || other
+	answer == byte 32
+	let other Bool == byte 9
+	answer || other
+	other == byte 13
+	answer || other
+	other == byte 10
+	answer || other
 ]
 
 # `text trim`: drop spaces, tabs, carriage returns and newlines from both ends.
 String define trim [ text |
-    let start 0
-    let end text.length
-    loop [
-        let more Bool < start end
-        unless more [ stop ]
-        let space Bool isSpace text.start
-        unless space [ stop ]
-        start + 1
-    ]
-    loop [
-        let more Bool < start end
-        unless more [ stop ]
-        let last end
-        last - 1
-        let space Bool isSpace text.last
-        unless space [ stop ]
-        end - 1
-    ]
-    let same Bool == start 0
-    let full Bool == end text.length
-    same && full
-    unless same [
-        let whole text
-        text slice whole start end
-    ]
+	let start 0
+	let end text.length
+	loop [
+		let more Bool < start end
+		unless more [ stop ]
+		let space Bool isSpace text.start
+		unless space [ stop ]
+		start + 1
+	]
+	loop [
+		let more Bool < start end
+		unless more [ stop ]
+		let last end
+		last - 1
+		let space Bool isSpace text.last
+		unless space [ stop ]
+		end - 1
+	]
+	let same Bool == start 0
+	let full Bool == end text.length
+	same && full
+	unless same [
+		let whole text
+		text slice whole start end
+	]
 ]
 
 # `number parse text`: number becomes the Int text spells, the whole of it:
 # digits, after an optional -. Unchanged if text isn't one, or the number
 # doesn't fit an Int.
 Int define parse [ number text String |
-    let index 0
-    let negative Bool > text.length 0
-    if negative [ negative == text.0 45 ]
-    if negative [ index := 1 ]
-    let ok Bool < index text.length
-    # The number read so far, negated: an Int has room for one more below 0 than above.
-    let value 0
-    loop [
-        let more Bool < index text.length
-        unless more [ stop ]
-        let digit text.index
-        digit - 48
-        let wrong Bool < digit 0
-        let high Bool > digit 9
-        wrong || high
-        let edge Bool == value -922337203685477580
-        let big Bool > digit 8
-        edge && big
-        let over Bool < value -922337203685477580
-        over || edge
-        wrong || over
-        if wrong [ ok := false; stop ]
-        value * 10
-        value - digit
-        index + 1
-    ]
-    let positive negative
-    positive !
-    let tooBig Bool < value -9223372036854775807
-    tooBig && positive
-    if tooBig [ ok := false ]
-    positive && ok
-    if positive [ value * -1 ]
-    if ok [ number := value ]
+	let index 0
+	let negative Bool > text.length 0
+	if negative [ negative == text.0 45 ]
+	if negative [ index := 1 ]
+	let ok Bool < index text.length
+	# The number read so far, negated: an Int has room for one more below 0 than above.
+	let value 0
+	loop [
+		let more Bool < index text.length
+		unless more [ stop ]
+		let digit text.index
+		digit - 48
+		let wrong Bool < digit 0
+		let high Bool > digit 9
+		wrong || high
+		let edge Bool == value -922337203685477580
+		let big Bool > digit 8
+		edge && big
+		let over Bool < value -922337203685477580
+		over || edge
+		wrong || over
+		if wrong [ ok := false; stop ]
+		value * 10
+		value - digit
+		index + 1
+	]
+	let positive negative
+	positive !
+	let tooBig Bool < value -9223372036854775807
+	tooBig && positive
+	if tooBig [ ok := false ]
+	positive && ok
+	if positive [ value * -1 ]
+	if ok [ number := value ]
 ]
 
 # `number parse text`: number becomes the Float text spells, the whole of it:
 # no spaces, no +. Unchanged if text isn't one.
 Float define parse [ number text String |
-    `
-        char buf[64];
-        long n = NrString_len($text);
-        if (n > 0 && n < (long)sizeof buf) {
-            memcpy(buf, $text->data, (size_t)n);
-            buf[n] = 0;
-            char *end;
-            double v = strtod(buf, &end);
-            if (*end == 0 && strchr(" \t\r\n+", buf[0]) == NULL) $number = v;
-        }
-    `
+	`
+		char buf[64];
+		long n = NrString_len($text);
+		if (n > 0 && n < (long)sizeof buf) {
+			memcpy(buf, $text->data, (size_t)n);
+			buf[n] = 0;
+			char *end;
+			double v = strtod(buf, &end);
+			if (*end == 0 && strchr(" \t\r\n+", buf[0]) == NULL) $number = v;
+		}
+	`
 ]

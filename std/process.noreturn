@@ -18,7 +18,7 @@ let Strings Array of String
 let Process Record field arguments Strings
 
 Process define exit [ program status Int |
-    ` fflush(stdout); fflush(stderr); exit((int)$status); `
+	` fflush(stdout); fflush(stderr); exit((int)$status); `
 ]
 
 let process Process
@@ -26,10 +26,10 @@ let argumentCount 0
 ` $argumentCount = nr_argc; `
 let index 1
 loop [
-    let more Bool < index argumentCount
-    unless more [ stop ]
-    let argument String
-    ` nr_str_append(&$argument, nr_argv[$index], (long)strlen(nr_argv[$index])); `
-    process.arguments push argument
-    index + 1
+	let more Bool < index argumentCount
+	unless more [ stop ]
+	let argument String
+	` nr_str_append(&$argument, nr_argv[$index], (long)strlen(nr_argv[$index])); `
+	process.arguments push argument
+	index + 1
 ]

@@ -14,70 +14,70 @@ import "files"
 
 # The low bytes of value, the lowest first, as BMP's numbers are written.
 String define pushLittleEndian [ out value Int bytes Int |
-    let index 0
-    loop [
-        let more Bool < index bytes
-        unless more [ stop ]
-        out push value                # a Byte keeps the low 8 bits
-        value / 256
-        index + 1
-    ]
+	let index 0
+	loop [
+		let more Bool < index bytes
+		unless more [ stop ]
+		out push value                # a Byte keeps the low 8 bits
+		value / 256
+		index + 1
+	]
 ]
 
 String define appendBMP [ out picture Image |
-    let width picture.width
-    let height picture.height
-    let colors picture.palette.length
-    ` if ($colors < 1 || $colors > 256) nr_fail("appendBMP: %lld colors; a BMP has 1 to 256", (long long)$colors); `
-    let rowSize width                 # each row is padded to a multiple of 4 bytes
-    rowSize + 3 / 4 * 4
-    let padding rowSize
-    padding - width
-    let offset colors
-    offset * 4 + 54                   # the headers, 14 and 40 bytes, then the palette
-    let data rowSize
-    data * height
-    let size offset
-    size + data
-    # The file header.
-    out push 66 push 77               # "BM"
-    out pushLittleEndian size 4
-    out pushLittleEndian 0 4
-    out pushLittleEndian offset 4
-    # The image header: BITMAPINFOHEADER.
-    out pushLittleEndian 40 4
-    out pushLittleEndian width 4
-    out pushLittleEndian height 4     # positive: the rows go from the bottom up
-    out pushLittleEndian 1 2          # planes
-    out pushLittleEndian 8 2          # bits a pixel
-    out pushLittleEndian 0 4          # not compressed
-    out pushLittleEndian data 4
-    out pushLittleEndian 2835 4       # 72 dots an inch, as dots a meter
-    out pushLittleEndian 2835 4
-    out pushLittleEndian colors 4
-    out pushLittleEndian 0 4
-    # The palette: blue, green, red, 0.
-    for color picture.palette [ out push color.b push color.g push color.r push 0 ]
-    # The pixels, the bottom row first.
-    let last height
-    last - 1
-    let rows Range from last until -1 by -1
-    let columns Range until width
-    let pad Range until padding
-    for y rows [
-        let start y
-        start * width
-        for x columns [
-            let index start
-            index + x
-            out push picture.pixels.index
-        ]
-        for byte pad [ out push 0 ]
-    ]
+	let width picture.width
+	let height picture.height
+	let colors picture.palette.length
+	` if ($colors < 1 || $colors > 256) nr_fail("appendBMP: %lld colors; a BMP has 1 to 256", (long long)$colors); `
+	let rowSize width                 # each row is padded to a multiple of 4 bytes
+	rowSize + 3 / 4 * 4
+	let padding rowSize
+	padding - width
+	let offset colors
+	offset * 4 + 54                   # the headers, 14 and 40 bytes, then the palette
+	let data rowSize
+	data * height
+	let size offset
+	size + data
+	# The file header.
+	out push 66 push 77               # "BM"
+	out pushLittleEndian size 4
+	out pushLittleEndian 0 4
+	out pushLittleEndian offset 4
+	# The image header: BITMAPINFOHEADER.
+	out pushLittleEndian 40 4
+	out pushLittleEndian width 4
+	out pushLittleEndian height 4     # positive: the rows go from the bottom up
+	out pushLittleEndian 1 2          # planes
+	out pushLittleEndian 8 2          # bits a pixel
+	out pushLittleEndian 0 4          # not compressed
+	out pushLittleEndian data 4
+	out pushLittleEndian 2835 4       # 72 dots an inch, as dots a meter
+	out pushLittleEndian 2835 4
+	out pushLittleEndian colors 4
+	out pushLittleEndian 0 4
+	# The palette: blue, green, red, 0.
+	for color picture.palette [ out push color.b push color.g push color.r push 0 ]
+	# The pixels, the bottom row first.
+	let last height
+	last - 1
+	let rows Range from last until -1 by -1
+	let columns Range until width
+	let pad Range until padding
+	for y rows [
+		let start y
+		start * width
+		for x columns [
+			let index start
+			index + x
+			out push picture.pixels.index
+		]
+		for byte pad [ out push 0 ]
+	]
 ]
 
 Bool define writeBMP [ written path String picture Image |
-    let bytes String
-    bytes appendBMP picture
-    written writeFile path bytes
+	let bytes String
+	bytes appendBMP picture
+	written writeFile path bytes
 ]

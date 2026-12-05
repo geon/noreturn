@@ -207,7 +207,12 @@ Each stage ends with every example and test passing and the benchmarks run.
   - Try the lock ~200 times (with a pause instruction) before sleeping on
     it: tried in a generated program, 2.67 s to 2.03 s on 10 workers
     (system time 11.3 s to 7.7 s), 1.78 s to 1.65 s on 4. The macOS
-    first-fit mutex policy made no difference.
+    first-fit mutex policy made no difference. Done (2026-12-05,
+    `nr_lock_take`, NR_LOCK_SPINS 200), with stackless actors: on 4
+    workers 0.77 s to 0.72 s, on 6 1.30 s to 0.75 s (system time 3.3 s to
+    0.6 s), on 10 1.76 s to 1.49 s (8.9 s to 5.9 s); 1 and 2 as before.
+    50 spins helped less; 1000 was better on 10 (1.0-1.3 s) but worse and
+    noisier on 4 and 6; 5000 worse throughout.
   - Take the lock fewer times per actor (~10 now, maybe 4-5): make and
     queue an actor in one step, send and wake in one, a worker's
     bookkeeping after a task in one, and open calls marked in the mailbox

@@ -300,6 +300,27 @@ typedef struct {
 #define NR_GEN_MASK 0x7fffffffLL /* generations wrap, keeping addresses positive */
 
 static pthread_mutex_t nr_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* A pause in a spin: lets the core's other thread run, and saves power. */
+static inline void nr_pause(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("yield");
+#elif defined(__x86_64__)
+    __asm__ volatile("pause");
+#endif
+}
+
+/* nr_lock is held for short stretches, so a thread that finds it taken
+ * tries again a while before it sleeps in the kernel: waking it again
+ * costs more than the wait. */
+#define NR_LOCK_SPINS 200
+static inline void nr_lock_take(void) {
+    for (int k = 0; k < NR_LOCK_SPINS; k++) {
+        if (pthread_mutex_trylock(&nr_lock) == 0) return;
+        nr_pause();
+    }
+    pthread_mutex_lock(&nr_lock);
+}
 static pthread_cond_t nr_work = PTHREAD_COND_INITIALIZER;   /* a task was queued */
 static pthread_cond_t nr_quiet = PTHREAD_COND_INITIALIZER;  /* main's mail came, or work ran out */
 static NrMailbox *nr_mailboxes;
@@ -456,7 +477,7 @@ static void nr_console_print_Object(NrBox *b) {
 NR_FN void nr_send(int64_t to, NrBox *body) {
     if (to < 0) nr_fail("send: this address is nowhere; bind it with run first");
     int64_t sender = nr_actor_address();
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     NrMailbox *b = nr_mailbox(to);
     int console = b && b->kind == NR_CONSOLE;
     if (b && !console) nr_enqueue(to, body, sender);
@@ -540,11 +561,7 @@ static void nr_spin(void) {
     clock_gettime(CLOCK_MONOTONIC, &start);
     for (int k = 1;; k++) {
         if (__atomic_load_n(&nr_nqueued, __ATOMIC_RELAXED)) return;
-#if defined(__aarch64__)
-        __asm__ volatile("yield");
-#elif defined(__x86_64__)
-        __asm__ volatile("pause");
-#endif
+        nr_pause();
         if (k % 64 == 0) {
             clock_gettime(CLOCK_MONOTONIC, &now);
             if ((now.tv_sec - start.tv_sec) * 1000000000L + (now.tv_nsec - start.tv_nsec) > 50000) return;
@@ -579,7 +596,7 @@ static void *nr_worker(void *unused) {
     (void)unused;
     nr_thread_signals();
     nr_find_stack();
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     for (;;) {
         if (nr_workers - nr_blocked > nr_target) {
             nr_workers--;
@@ -593,7 +610,7 @@ static void *nr_worker(void *unused) {
                 nr_spinning = 1;
                 pthread_mutex_unlock(&nr_lock);
                 nr_spin();
-                pthread_mutex_lock(&nr_lock);
+                nr_lock_take();
                 nr_spinning = 0;
             } else {
                 nr_idle++;
@@ -618,7 +635,7 @@ static void *nr_worker(void *unused) {
             if (!t->top) { ended = 1; break; }
         }
         nr_current = NULL;
-        pthread_mutex_lock(&nr_lock);
+        nr_lock_take();
         nr_running--;
         if (ended) { nr_kill(t->addr); free(t); }
         else if (t->wait == NR_AGAIN || NR_MAILBOX(t->wait)->head) nr_runq_push(t);
@@ -641,7 +658,7 @@ static void nr_start_workers(void) {
     const char *env = getenv("NR_THREADS");
     long n = env ? atol(env) : sysconf(_SC_NPROCESSORS_ONLN);
     if (n < 1) n = 1;
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     nr_target = (int)n;
     nr_workers = 1;
     pthread_mutex_unlock(&nr_lock);
@@ -671,7 +688,7 @@ static void nr_add_spare(void) {
  * tasks. On the main program's thread, nothing. */
 NR_FN void nr_blocking_begin(void) {
     if (!nr_self()) return;
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     nr_blocked++;
     nr_add_spare();
     pthread_mutex_unlock(&nr_lock);
@@ -679,7 +696,7 @@ NR_FN void nr_blocking_begin(void) {
 
 NR_FN void nr_blocking_end(void) {
     if (!nr_self()) return;
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     nr_blocked--;
     if (nr_workers - nr_blocked > nr_target) pthread_cond_broadcast(&nr_work);  /* a spare too many: idle ones end */
     pthread_mutex_unlock(&nr_lock);
@@ -697,7 +714,7 @@ NR_FN void nr_run(int64_t *self, NrFrame *root, void *shared) {
     memset(t, 0, sizeof *t);
     t->top = root;
     t->shared = shared;
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     t->addr = *self = nr_new_address();
     NR_MAILBOX(t->addr)->kind = NR_ACTOR;
     nr_runq_push(t);
@@ -727,7 +744,7 @@ static void *nr_poller(void *unused) {
     int cap = 0;
     for (;;) {
         /* What is watched now, with the pipe first. */
-        pthread_mutex_lock(&nr_lock);
+        nr_lock_take();
         int n = nr_nwatches;
         if (n + 1 > cap) {
             cap = (n + 1) * 2;
@@ -746,7 +763,7 @@ static void *nr_poller(void *unused) {
         if (fds[0].revents) while (read(nr_wake[0], drain, sizeof drain) > 0) {}
         /* A watch that fired ends, and its actor is told; unless it changed
          * meanwhile, as the fd was unwatched and maybe watched again. */
-        pthread_mutex_lock(&nr_lock);
+        nr_lock_take();
         for (int i = 0; i < n; i++) {
             if (!(fds[i + 1].revents & (POLLIN | POLLOUT | POLLHUP | POLLERR))) continue;
             for (int k = 0; k < nr_nwatches; k++) {
@@ -779,7 +796,7 @@ static void nr_wake_poller(void) {
 
 NR_FN void nr_watch_events(int fd, int64_t addr, short events) {
     if (events) pthread_once(&nr_poller_once, nr_start_poller);
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     int k = 0;
     while (k < nr_nwatches && nr_watches[k].fd != fd) k++;
     int changed = k < nr_nwatches || events;
@@ -812,7 +829,7 @@ NR_FN void nr_unwatch(int fd) { nr_watch_events(fd, -1, 0); }
 NR_FN int nr_take(int64_t me, NrBox **got, int64_t *sender) {
     NrTask *t = nr_self();
     int r = 0;
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     NrMsg *m = nr_dequeue(me);
     if (!m) {
         t->wait = me;
@@ -834,7 +851,7 @@ NR_FN int nr_take(int64_t me, NrBox **got, int64_t *sender) {
  * reaching anything before it answers. */
 NR_FN int64_t nr_call_begin(int64_t to, NrBox *body) {
     if (to < 0) nr_fail("call: this address is nowhere; bind it with run first");
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     NrMailbox *b = nr_mailbox(to);
     if (b && b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
     int64_t me = nr_new_address();
@@ -854,7 +871,7 @@ NR_FN int64_t nr_call_begin(int64_t to, NrBox *body) {
 }
 
 NR_FN void nr_call_end(int64_t me) {
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     for (int k = 0; k < nr_ncalls; k++)
         if (nr_calls[k].me == me) { nr_calls[k] = nr_calls[--nr_ncalls]; break; }
     nr_kill(me);
@@ -897,7 +914,7 @@ static int nr_main_ended;  /* set by the generated program as it ends */
 static void nr_run_main(NrStep program) {
     int64_t addr;
     nr_run(&addr, nr_frame(sizeof(NrFrame), program), NULL);
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     while (!nr_is_quiet()) pthread_cond_wait(&nr_quiet, &nr_lock);
     if (!nr_main_ended) nr_fail("receive: deadlock, no message can ever arrive");
     pthread_mutex_unlock(&nr_lock);
@@ -923,7 +940,7 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
 
 /* std/console's address: a mailbox that prints what is sent to it, at once. */
 NR_FN int64_t nr_console(void) {
-    pthread_mutex_lock(&nr_lock);
+    nr_lock_take();
     int64_t console = nr_new_address();  /* before NR_MAILBOX reads the table it may move */
     NR_MAILBOX(console)->kind = NR_CONSOLE;
     pthread_mutex_unlock(&nr_lock);

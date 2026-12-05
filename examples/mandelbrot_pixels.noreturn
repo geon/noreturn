@@ -124,16 +124,13 @@ picture addColor 0 0 0
 let shades Range until 255
 for shade shades [
 	# Where the shade falls in the cycle: between stops.segment and the next.
-	let position Float fromInt shade
-	position * stopCount / 255.0
+	let position Float fromInt shade * stopCount / 255.0
 	let segment Int fromFloat position
-	let fraction position
 	let whole Float fromInt segment
-	fraction - whole
+	let fraction position - whole
 	let next segment + 1 % stops.length
 	let color stops.segment
-	let toNext stops.next
-	toNext - color * fraction
+	let toNext stops.next - color * fraction
 	color + toNext
 	let shadeColor Srgb fromOklab color
 	picture addColor shadeColor.r shadeColor.g shadeColor.b

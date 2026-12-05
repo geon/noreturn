@@ -4,9 +4,9 @@
 # 1. An actor waits while main waits too. The actor's go-ahead can only come
 #    after main resumes.
 # relay remembers who registered (message 0), then forwards everything else to them.
-import "console" console
+import "stdio" stdout
 
-let relay Address run console [ target |
+let relay Address run stdout [ target |
     loop [
         receive msg sender
         let registering Bool == msg 0
@@ -25,7 +25,7 @@ let a Address run 0 [ s |
     receive go
     let line String
     line append "a got go: " append go
-    send console line
+    send stdout line
     send from 2                     # done: main goes on to part 2
 ]
 
@@ -33,7 +33,7 @@ send a 0
 receive one
 let line String
 line append "main resumed with " append one
-send console line
+send stdout line
 send relay 2
 receive done
 
@@ -45,7 +45,7 @@ let spinner Address run 0 [ n |
         match message
             Address [ self | send self self ]
             String [ word |
-                send console word
+                send stdout word
                 stop
             ]
             else [ ]
@@ -53,7 +53,7 @@ let spinner Address run 0 [ n |
 ]
 let late Address run 0 [ s |
     receive msg
-    send console "late got its message"
+    send stdout "late got its message"
     send spinner "the spinner stops"
 ]
 send spinner spinner

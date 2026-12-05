@@ -1,0 +1,14 @@
+# stdio.noreturn: standard output and standard error, as addresses.
+#
+#     import "stdio" stdout stderr
+#     send stdout "hello"
+#     send stderr "something went wrong"
+#
+# Each prints every message it gets on a line of its own, as append writes
+# it. It prints as the message is sent, not on a later turn, so what was
+# sent before a run-time error is printed ahead of it.
+
+let stdout Address
+` $stdout = nr_stdout(); `
+let stderr Address
+` $stderr = nr_stderr(); `

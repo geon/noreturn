@@ -5,7 +5,7 @@
 # The path is relative to this file. Capitalized names are classes, lowercase
 # names are values: an imported value is a copy, like any value.
 
-import "console" console
+import "stdio" stdout
 import "./lib/geometry" Point as Vec Points origin unit
 import "./lib/tally" tally
 
@@ -18,18 +18,18 @@ path push origin push a push unit
 
 let line String
 line append "path " append path      # Point's format came with the class
-send console line
+send stdout line
 
 unit translate 10 10                 # changes this file's copy only
 let line String
 line append "unit here " append unit append ", origin " append origin
-send console line
+send stdout line
 
 let b Board
 b.cells := 64
 let line String
 line append "board " append b
-send console line
+send stdout line
 
 send tally a                   # the actor tally.noreturn made
 send tally unit

@@ -3,7 +3,7 @@
 # as they were when its actor was started; what it changes is a copy of its
 # own. An importer sees a value as its module left it.
 
-import "console" console
+import "stdio" stdout
 import "./lib/shapes" Box unit scale as factor Ints as Numbers
 let b unit
 b grow
@@ -20,7 +20,7 @@ m shifted 5
 let line String
 line append n append " " append b.w append " " append b.tags.length append " " append b.tags.1
 line append " " append b.tags.2 append " " append factor append " " append unit.tags.length append " " append m
-send console line
+send stdout line
 
 # An actor's methods see the top-level values as they were when the actor
 # was started: it gets a copy of its own. The main program's see them live.
@@ -42,8 +42,8 @@ let late Address run 0 [ x |
 ]
 let now String
 now greet
-send console now
+send stdout now
 call early 0 first
-send console first
+send stdout first
 call late 0 second
-send console second
+send stdout second

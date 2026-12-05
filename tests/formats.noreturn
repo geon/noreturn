@@ -4,7 +4,7 @@
 # the program's own format for Int. A class's last format is used everywhere,
 # by appends before it too.
 
-import "console" console
+import "stdio" stdout
 
 Int format [ text n | text appendString "#" appendDecimal n ]
 
@@ -29,7 +29,7 @@ square.corners push corner push Point
 let empty Points
 let line String
 line append square append " " append empty append " " append square.corners.0
-send console line
+send stdout line
 let tagged String
 tagged append 42 append " " append corner
-send console tagged
+send stdout tagged

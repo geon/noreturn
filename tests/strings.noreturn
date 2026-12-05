@@ -3,7 +3,7 @@
 # write, Strings in an array, a literal passed to a method, an Array of Byte
 # of the program's own, and a Byte out of range, which ends the program.
 
-import "console" console
+import "stdio" stdout
 
 let Strings Array of String
 let Bytes Array of Byte
@@ -40,13 +40,13 @@ raw push 1 push 255
 raw collect codes [ x n | x := n - 48 ]
 let line String
 line append s append " | " append t append " | " append upper append " | " append letters
-send console line
+send stdout line
 line := "first="
 line append first append " fifth=" append fifth append " sum=" append sum append " length=" append s.length
-send console line
+send stdout line
 line := ""
 line append digits append " " append popped append " " append words append " " append raw
-send console line
+send stdout line
 # A Byte wraps as it is stored, an Int as it overflows.
 let w "abc"
 w put 0 300                 # 300 - 256: 44, a comma
@@ -57,4 +57,4 @@ let big 9223372036854775807
 big + 1
 line := ""
 line append w.0 append " " append w.1 append " " append w.2 append " " append big
-send console line
+send stdout line

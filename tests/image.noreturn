@@ -3,7 +3,7 @@
 # padded to 4 bytes; the palette is blue, green, red, 0. Plotting outside
 # the image ends the program.
 
-import "console" console
+import "stdio" stdout
 import "image" Image
 import "bmp"
 
@@ -23,7 +23,7 @@ let bytes String
 bytes appendBMP picture
 let line String
 line append "length " append bytes.length append ", pixels " append corner append " " append middle
-send console line
+send stdout line
 
 # The headers' fields: "BM", size, offset; width, height, planes, bits, size of the pixels, colors.
 let at Ints
@@ -38,6 +38,6 @@ let rows Ints
 for k data [ rows push bytes.k ]
 line := ""
 line append fields append " " append colors append " " append rows
-send console line
+send stdout line
 
 picture plot 3 0 1

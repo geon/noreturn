@@ -4,4 +4,4 @@ plum costs 5
 main asked: 3
 an actor that ended while asked: nil
 an actor that had ended: nil
-noreturn runtime error: call: the console prints, and never answers
+noreturn runtime error: call: stdout and stderr print, and never answer

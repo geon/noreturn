@@ -4,7 +4,7 @@
 # actor of its own, so the rows are done side by side; the main program puts
 # them into a palettized image as they come.
 
-import "console" console
+import "stdio" stdout
 import "complex" Complex
 import "image" Image Pixels
 import "bmp"
@@ -133,4 +133,4 @@ written writeBMP "examples/mandelbrot.bmp" picture
 let report String
 report append "written: " append written append ", " append width append " by " append height
 report append ", " append inside append " pixels inside the set"
-send console report
+send stdout report

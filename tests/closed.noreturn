@@ -6,7 +6,7 @@
 # it comes in. append and == see the class it holds. Ends with a message of a
 # class the closed Object doesn't take.
 
-import "console" console
+import "stdio" stdout
 
 let Shape Object of Int String Nil
 let Other Object of Nil String Int      # the same class as Shape
@@ -27,7 +27,7 @@ shapes push fresh                       # nil: its prototype
 
 let line String
 line append shapes
-send console line
+send stdout line
 
 let n 0
 match shapes.0
@@ -43,7 +43,7 @@ let eq Bool == shapes.0 3
 let ne Bool != shapes.1 "three"
 line := ""
 line append n append " " append text append " " append wide append " " append eq append " " append ne
-send console line
+send stdout line
 
 # echo sends back what it gets: an Object, checked where it is received.
 let echo Address run 0 [ e | loop [ receive m sender; send sender m ] ]
@@ -54,7 +54,7 @@ let w Wide
 call echo 2.5 w                         # a Float fits Wide
 line := ""
 line append s append " " append w append " " append shapes.length
-send console line
+send stdout line
 
 let me Address
 call echo me s                          # an Address: not one of Shape's classes

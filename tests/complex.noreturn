@@ -1,7 +1,7 @@
 # complex.noreturn: std/complex, and a Mandelbrot point that escapes and one
 # that doesn't.
 
-import "console" console
+import "stdio" stdout
 import "complex" Complex
 
 let z Complex
@@ -29,7 +29,7 @@ scaled scale 0.5
 let line String
 line append sum append " " append difference append " " append product append " " append quotient
 line append " " append squared append " " append same append " " append conjugate append " " append negated append " " append scaled
-send console line
+send stdout line
 
 let n 0.0
 n norm w
@@ -43,7 +43,7 @@ up set 0.0 1.0
 a argument up
 let line String
 line append n append " " append m append " " append a append " " append three
-send console line
+send stdout line
 
 # Iterations of z := z² + c until |z| > 2, at most 100.
 Int define escape [ k c Complex |
@@ -71,4 +71,4 @@ let o 0
 o escape outside
 let line String
 line append "inside " append i append ", outside " append o
-send console line
+send stdout line

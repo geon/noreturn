@@ -1,7 +1,7 @@
 # records.noreturn: records holding arrays and records. Copies share arrays
 # until changed; a record passed to its own method; a Range field.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 let Bag Record
@@ -31,7 +31,7 @@ let line String
 line append p.left.size append " " append p.left.items.length append " " append p.left.items.0
 line append " " append q.left.items.0 append " " append p.right.size append " " append g.size
 line append " " append g.items.length append " " append total
-send console line
+send stdout line
 
 # A field can start at a number or a Bool other than its class's prototype;
 # a copy of the class keeps it. Range is such a record, made in the prelude.
@@ -45,4 +45,4 @@ d.count + 1
 let r Range until 3
 let line String
 line append d append " " append r
-send console line
+send stdout line

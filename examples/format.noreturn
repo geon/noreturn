@@ -1,6 +1,6 @@
 # format.noreturn: a class says how append writes its values.
 
-import "console" console
+import "stdio" stdout
 
 let Point Record
     field x Int
@@ -31,10 +31,10 @@ l.end := p
 
 let line String
 line append "p " append p append ", r " append r
-send console line
+send stdout line
 let line String
 line append "ps " append ps append ", l " append l
-send console line
+send stdout line
 
 # Built-in classes get theirs from the prelude, and a program can replace them.
 # appendDecimal writes the digits without asking Int's format again.
@@ -52,4 +52,4 @@ Int format [ text n |
 
 let line String
 line append "-7 is " append -7 append ", p is " append p append ", true is " append true
-send console line
+send stdout line

@@ -2,9 +2,9 @@
 #
 # Every statement is: receiver message arguments...
 # Only the receiver changes. Arguments are immutable copies.
-# console is the address of an actor that prints every message it gets.
+# stdout is the address of an actor that prints every message it gets.
 
-import "console" console
+import "stdio" stdout
 import "quicksort"
 
 let IntArray Array of Int
@@ -36,19 +36,19 @@ let line String
 line
   append "before:   "
   append original
-send console line
+send stdout line
 
 let line String
 line
   append "after:    "
   append numbers
-send console line
+send stdout line
 
 let line String
 line
   append "below 10: "
   append small
-send console line
+send stdout line
 
 
 # ---- 2000 pseudo-random numbers ----
@@ -85,7 +85,7 @@ line
   append random.length
   append " numbers: "
   append sorted
-send console line
+send stdout line
 
 let line String
 line
@@ -93,4 +93,4 @@ line
   append lowest
   append ", max "
   append highest
-send console line
+send stdout line

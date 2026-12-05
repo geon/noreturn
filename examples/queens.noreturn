@@ -4,7 +4,7 @@
 # backtracking. Each run solves it 10 times. A board is a record of which
 # rows and diagonals are still free.
 
-import "console" console
+import "stdio" stdout
 
 let Bools Array of Bool
 let Ints Array of Int
@@ -69,4 +69,4 @@ for run runs [
 
 let line String
 line append "Queens: " append iterations append " runs, all solved: " append allCorrect
-send console line
+send stdout line

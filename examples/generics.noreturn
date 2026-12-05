@@ -1,7 +1,7 @@
 # generics.noreturn: classes with parameters, bound by copies with `of`.
 
 # Two values of classes left open, named by copies.
-import "console" console
+import "stdio" stdout
 
 let Pair Record
     param First
@@ -25,7 +25,7 @@ let p Point
 p set 4 5
 let line String
 line append "entry " append e append ", point " append p
-send console line
+send stdout line
 
 # Parameters can be bound a few at a time, by copies of copies.
 let Named Pair of String            # Second is still open: Named is abstract
@@ -34,7 +34,7 @@ let s Score
 s set "ada" 42
 let line String
 line append "score " append s
-send console line
+send stdout line
 
 # Array's parameter is Item: a method on Array can take an element.
 Array define pushTwice [ items a Item b Item |
@@ -59,4 +59,4 @@ entries pushTwice e e
 
 let line String
 line append numbers append " " append words append " " append entries
-send console line
+send stdout line

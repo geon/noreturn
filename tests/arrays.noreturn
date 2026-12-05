@@ -2,7 +2,7 @@
 # changes it; an array passed to its own method; for over an array the body
 # grows; Int % and an out-of-bounds read, which ends the program.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 Ints define bump [ items other Ints | items push 9 ]
@@ -24,7 +24,7 @@ for x neg [ total + x ]
 for y a [ a push 0; total + y ]
 let line String
 line append "a0=" append a.0 append " b0=" append b.0 append " len=" append a.length append " k=" append k append " total=" append total
-send console line
+send stdout line
 let empty Ints
 let i 3
 let v empty.i

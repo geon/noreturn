@@ -8,7 +8,7 @@
 #     found find source [ answer element | ... ]    the first element answering true
 # A source is an array or a Range.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 let Strings Array of String
@@ -21,7 +21,7 @@ let ten Range until 10                      # 0 to 9
 let squares Ints collect ten [ s i | s := i * i ]
 let line String
 line append "squares " append squares
-send console line
+send stdout line
 
 # Messages chain on the receiver, so a pipeline reads left to right.
 let limit 50
@@ -31,7 +31,7 @@ let small Ints
     map [ n | n + 1000 ]
 let line String
 line append "small squares, plus 1000 " append small
-send console line
+send stdout line
 
 # fold: the receiver takes in each element. A sum, a maximum, a String.
 let sum 0
@@ -40,13 +40,13 @@ let largest 0
 largest fold squares [ m s | let larger Bool > s m; if larger [ m := s ] ]
 let line String
 line append "sum " append sum append ", largest " append largest
-send console line
+send stdout line
 
 # collect can change the class: Ints in, Strings out.
 let labels Strings collect squares [ t s | t append "#" append s ]
 let line String
 line append "labels " append labels
-send console line
+send stdout line
 
 let joined String
 joined fold labels [ out label |
@@ -54,7 +54,7 @@ joined fold labels [ out label |
     if notFirst [ out append ", " ]
     out append label
 ]
-send console joined
+send stdout joined
 
 # Records: build them, change them in place, read a field out of each.
 let diagonal Points collect ten [ p i |
@@ -67,7 +67,7 @@ diagonal
 let ys Ints collect diagonal [ y p | y := p.y ]
 let line String
 line append "diagonal " append diagonal append ", ys " append ys
-send console line
+send stdout line
 
 # find: the first element the condition answers true for. The receiver
 # keeps its value if there is none, so it can start as "not found".
@@ -77,7 +77,7 @@ let missing -1
 missing find squares [ answer s | answer > s 1000 ]
 let line String
 line append "first square over 40: " append firstBig append ", over 1000: " append missing
-send console line
+send stdout line
 
 # Ranges start anywhere and step by anything; an empty one steps through nothing.
 let odds Range from 1 until 10 by 2
@@ -86,7 +86,7 @@ let oddList Ints collect odds [ n i | n := i ]
 let downList Ints collect countdown [ n i | n := i ]
 let line String
 line append "odds " append oddList append ", countdown " append downList
-send console line
+send stdout line
 let teens Range from 13 until 20
 let count 0
 count fold teens [ c i | c + 1 ]
@@ -94,12 +94,12 @@ let nothing Range from 5 until 5
 let none Ints collect nothing [ n i | n := i ]
 let line String
 line append "teens " append count append ", empty range gives " append none
-send console line
+send stdout line
 
 # each runs on a copy: for sending, not for changing.
 let three Range from 1 until 4
 three each [ i |
     let line String
     line append "count " append i
-    send console line
+    send stdout line
 ]

@@ -4,7 +4,7 @@
 # that there are 669. Like the original harness, each run allocates and
 # fills a fresh array of flags.
 
-import "console" console
+import "stdio" stdout
 
 let BoolArray Array of Bool
 
@@ -45,4 +45,4 @@ line
   append iterations
   append " runs, all found 669 primes: "
   append allCorrect
-send console line
+send stdout line

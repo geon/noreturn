@@ -4,7 +4,7 @@
 # 8660 per run. The count and the elements live in one record, the receiver,
 # so the recursion changes them through paths: p.count, p.v.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 let Permuter Record
@@ -44,4 +44,4 @@ for run runs [
 
 let line String
 line append "Permute: " append iterations append " runs, all counted 8660: " append allCorrect
-send console line
+send stdout line

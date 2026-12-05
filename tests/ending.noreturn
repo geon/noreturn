@@ -7,7 +7,7 @@
 # ended, so the main program knows its slot is free. A thousand actors made
 # and ended one after another leave the slots as they were.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 let numbers Ints
@@ -29,7 +29,7 @@ let echo Address run numbers [ items |
         let done Bool is message String
         if done [ stop ]            # leaves the loop: the block returns and the actor ends
     ]
-    send console "the block goes on after its loop, then ends"
+    send stdout "the block goes on after its loop, then ends"
     receive bye                     # main's call: echo ends without answering it
 ]
 send echo 0
@@ -39,13 +39,13 @@ receive second
 call echo "bye" gone                # nil, once echo has ended
 let line String
 line append "replies: " append first append " " append second append ", numbers outside: " append numbers
-send console line
+send stdout line
 send echo "reaches nothing"
 
 let next Address run 0 [ s | receive message ]
 line := "a new actor reuses the slot: "
 line append next
-send console line
+send stdout line
 
 let rounds 0
 loop [
@@ -58,4 +58,4 @@ loop [
 let last Address run 0 [ s | receive message ]
 line := "after 1000 actors that ended: "
 line append last
-send console line
+send stdout line

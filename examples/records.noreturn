@@ -1,6 +1,6 @@
 # records.noreturn: classes with fields, made by copying Object.
 
-import "console" console
+import "stdio" stdout
 
 let Point Record
     field x Int
@@ -30,14 +30,14 @@ q translate 10 10
 
 let line String
 line append "p " append p append ", q " append q
-send console line
+send stdout line
 
 let r Point3
 r.z := 7
 r translate 1 1                     # Point3 understands what Point does
 let line String
 line append "r " append r
-send console line
+send stdout line
 
 # ---- paths change what is inside, in place ----
 
@@ -51,10 +51,10 @@ ps.i.y * 2
 
 let line String
 line append "ps    " append ps
-send console line
+send stdout line
 let line String
 line append "saved " append saved
-send console line
+send stdout line
 
 let l Line
 l.label append "diagonal"
@@ -62,7 +62,7 @@ l.end.x := 5
 l.end.y := 5
 let line String
 line append "l " append l append ", end.x " append l.end.x
-send console line
+send stdout line
 
 # ---- equality compares the fields ----
 
@@ -74,10 +74,10 @@ let equal Bool == a q
 if equal [ same := true ]
 let line String
 line append "a == q: " append same
-send console line
+send stdout line
 
 let equal Bool == ps.1 p
-if equal [ send console "ps.1 == p" ]
+if equal [ send stdout "ps.1 == p" ]
 
 # ---- records in boxes ----
 
@@ -93,7 +93,7 @@ match things.0                    # a box is opened with match
 let isPoint Bool is things.0 Point
 let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
-send console line
+send stdout line
 
 # an actor whose state is a record
 let Tally Record
@@ -107,7 +107,7 @@ let tally Adder run Tally [ t |
         t.sum + amount
         let line String
         line append "tally " append t
-        send console line
+        send stdout line
     ]
 ]
 send tally 5

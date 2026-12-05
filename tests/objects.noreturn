@@ -5,7 +5,7 @@
 # back. A copy of an array of boxes shares them until one changes. A method
 # takes an Object parameter. == on records, arrays, Strings and Objects.
 
-import "console" console
+import "stdio" stdout
 
 let Point Record field x Int field y Int
 let Point3 Point field z Int
@@ -44,13 +44,13 @@ let isInt Bool is things.0 Int
 
 let line String
 line append things
-send console line
+send stdout line
 line := ""
 line append copy
-send console line
+send stdout line
 line := ""
 line append isPoint append " " append isPoint3 append " " append isNil append " " append isInt
-send console line
+send stdout line
 
 let points 0
 for thing things [
@@ -59,7 +59,7 @@ for thing things [
 ]
 line := "points: "
 line append points
-send console line
+send stdout line
 
 let Line Record field from Point field until Point
 let a Line
@@ -95,5 +95,5 @@ eq == things.0 6
 line append " " append eq
 eq == things.3 nil
 line append " " append eq
-send console line
+send stdout line
 

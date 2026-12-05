@@ -2,7 +2,7 @@
 # arrays, with the values a block uses copied when it is made. Messages run
 # left to right: t + i * j adds i, then multiplies by j.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 let Strings Array of String
@@ -50,7 +50,7 @@ line append small.length append " " append small.0 append " " append sum append 
 line append " " append pts.length append " " append pts.1.x append " " append pts.1.y append " " append ys.2 append " " append origin.tags.length
 line append " " append count append " " append seen append " " append nested append " " append bumped append " " append bump
 line append " " append self.length append " " append q.tags.1 append " " append pts.0.tags.1
-send console line
+send stdout line
 
 # ---- blocks given to methods: a Block parameter, run with do ----
 
@@ -95,14 +95,14 @@ pts shifted by [ p |
     total + p.x
     let line String
     line append "shifted " append p.x append ", total " append total
-    send console line
+    send stdout line
 ]
 let three 3
-three times [ n | let line String; line append "times " append n; send console line ]
+three times [ n | let line String; line append "times " append n; send stdout line ]
 pts.0 do [ p | p.y := 99 ]
 let line String
 line append numbers append " " append total append " " append pts.0.y
-send console line
+send stdout line
 
 # ---- parameters typed by use, and class parameters in bodies ----
 
@@ -127,4 +127,4 @@ let ints Ints
 ints pushFresh
 let line String
 line append doubled append " " append names.length append " " append ints
-send console line
+send stdout line

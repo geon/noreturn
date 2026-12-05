@@ -7,7 +7,7 @@
 # conversation as straight-line code, waiting for that client's lines, and
 # ends with it.
 
-import "console" console
+import "stdio" stdout
 import "network" Listen Listener network Connection Attach
 
 let Connections Array of Connection
@@ -82,4 +82,4 @@ listen.port := 8080
 listen.listener := lobby
 send network listen
 
-send console "chat server on port 8080; connect with: nc localhost 8080"
+send stdout "chat server on port 8080; connect with: nc localhost 8080"

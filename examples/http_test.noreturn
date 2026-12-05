@@ -4,7 +4,7 @@
 #     /echo    POST: the request's body, back
 #     /agent   the User-Agent header
 
-import "console" console
+import "stdio" stdout
 import "http" Request Response
 import "network" Listen Listener network Connection
 
@@ -64,4 +64,4 @@ let listen Listen
 listen.port := 8082
 listen.listener := server
 send network listen
-send console "http test server on port 8082"
+send stdout "http test server on port 8082"

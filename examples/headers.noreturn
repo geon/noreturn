@@ -6,7 +6,7 @@
 # colon, lowercased and trimmed, and the Int after it. Prints the sum of the
 # Ints and the names' lengths.
 
-import "console" console
+import "stdio" stdout
 
 let Strings Array of String
 let text String
@@ -40,4 +40,4 @@ for r rounds [
 ]
 let out String
 out append total
-send console out
+send stdout out

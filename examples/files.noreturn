@@ -1,6 +1,6 @@
 # files.noreturn: reading and writing files with the files library.
 
-import "console" console
+import "stdio" stdout
 import "files" files ReadFile WriteFile
 
 let Strings Array of String
@@ -12,7 +12,7 @@ let written false
 written writeFile path note
 let line String
 line append "written: " append written
-send console line
+send stdout line
 
 let contents String
 contents readFile path
@@ -20,7 +20,7 @@ let parts Strings
 parts split contents "\n"
 let line String
 line append "read " append contents.length append " bytes: " append parts
-send console line
+send stdout line
 
 # Writing again replaces the file.
 written writeFile path "short"
@@ -28,7 +28,7 @@ let again String
 again readFile path
 let line String
 line append "after replacing: " append again
-send console line
+send stdout line
 
 # A file that can't be read leaves the receiver as it was.
 let missing String
@@ -36,13 +36,13 @@ missing append "(nothing)"
 missing readFile "/tmp/no/such/directory/file.txt"
 let line String
 line append "missing file: " append missing
-send console line
+send stdout line
 
 let failed true
 failed writeFile "/tmp/no/such/directory/file.txt" "x"
 let line String
 line append "write into a missing directory: " append failed
-send console line
+send stdout line
 
 # The files actor does the same in an actor of its own for each request: the
 # program goes on while a file is read or written, and gets the answer as a
@@ -58,11 +58,11 @@ send files read
 receive contents
 let line String
 line append "files actor: written " append written append ", read " append contents
-send console line
+send stdout line
 
 read.path := "/tmp/no/such/directory/file.txt"
 send files read
 receive answer
 let line String
 line append "files actor, missing file: " append answer
-send console line
+send stdout line

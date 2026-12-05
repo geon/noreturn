@@ -2,9 +2,9 @@
 # first message to it, so an actor can ask something in the middle of its own
 # loop without taking one of its requests for the answer. The address is
 # freed after the answer: a second reply reaches nothing. An actor that ends
-# before it answers answers nil; the console never answers.
+# before it answers answers nil; stdout never answers.
 
-import "console" console
+import "stdio" stdout
 
 let Shop Address of String
 
@@ -37,15 +37,15 @@ send shop "plum"
 receive first
 receive second
 receive third
-send console first
-send console second
-send console third
+send stdout first
+send stdout second
+send stdout third
 
 # From the main program too, with an answer of any class.
 call prices "apple" answer
 let line String
 line append "main asked: " append answer
-send console line
+send stdout line
 
 # An actor that ends without answering, or has ended, answers nil: no answer
 # can come anymore.
@@ -53,11 +53,11 @@ let quitter Address run 0 [ q | receive question ]
 call quitter "anyone there?" answer
 let line String
 line append "an actor that ended while asked: " append answer
-send console line
+send stdout line
 call quitter "still there?" answer
 let line String
 line append "an actor that had ended: " append answer
-send console line
+send stdout line
 
-# The console never answers, so a call to it stops the program.
-call console "hello?" answer
+# stdout never answers, so a call to it stops the program.
+call stdout "hello?" answer

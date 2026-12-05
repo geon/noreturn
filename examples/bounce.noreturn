@@ -4,7 +4,7 @@
 # which a ball bounced off a wall: 1331 per run. The balls are records in a
 # typed array, each changed in place through balls.k.
 
-import "console" console
+import "stdio" stdout
 
 let Ball Record
     field x Int
@@ -84,4 +84,4 @@ for run runs [
 
 let line String
 line append "Bounce: " append iterations append " runs, all bounced 1331 times: " append allCorrect
-send console line
+send stdout line

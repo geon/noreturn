@@ -6,7 +6,7 @@
 # exactly the same. Bodies are records of Floats in a typed array; advance
 # changes them in place through paths like bodies.i.vx.
 
-import "console" console
+import "stdio" stdout
 
 let Body Record
     field x Float
@@ -178,4 +178,4 @@ e push 0.0
 e energy bodies
 let line String
 line append "NBody: " append steps append " steps, energy " append e.0
-send console line
+send stdout line

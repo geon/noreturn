@@ -142,7 +142,7 @@ squares map [ n | n + 1 ]                      # change every element in place
 labels collect squares [ t n | t append n ]      # one new element per source element
 total fold squares [ sum n | sum + n ]         # the receiver takes in every element
 firstBig find squares [ answer n | answer > n 40 ]   # the first element answering true
-squares each [ n | send console n ]        # on a copy: for sending, not changing
+squares each [ n | send stdout n ]         # on a copy: for sending, not changing
 ```
 
 `find`'s block is a condition, like `filter`'s. The search stops at the first match; if there is none, the receiver keeps its value, so it can start as "not found", like `-1`.
@@ -273,7 +273,7 @@ let count 3
 count times [ k n Int |
     let line String
     line append k append " of " append n
-    send console line
+    send stdout line
 ]
 ```
 
@@ -371,14 +371,14 @@ Only actors have mailboxes; the main program counts as one. A method or a block 
 
 When an actor ends, or a connection closes, its address reaches nothing anymore: messages sent to it are dropped. Its mailbox is reused for a new address, which old copies never reach. A reused mailbox's address is written with its generation: `address 4.2`. See `examples/mailboxes.noreturn`.
 
-The `console` library's `console` is the address of an actor that prints every message it gets, as `append` writes it, on a line of its own. It prints as the message is sent, so what was sent before a run-time error comes out ahead of it:
+The `stdio` library's `stdout` and `stderr` are the addresses of actors that print every message they get, as `append` writes it, on a line of its own, to standard output and standard error. They print as the message is sent, so what was sent before a run-time error comes out ahead of it:
 
 ```
-import "console" console
+import "stdio" stdout
 
 let line String
 line append "total: " append total
-send console line
+send stdout line
 ```
 
 Files are read and written by the `files` library, whose methods are written in C (see C text, below). Relative paths start from the working directory:
@@ -444,7 +444,7 @@ import "./lib/tally" tally
 import "math"
 ```
 
-`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `console` (the terminal), `process` (`process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `complex` (the `Complex` record, with `add`, `sub`, `mul`, `div`, `square`, `norm`, `modulus` and more; written `1.0+2.0i`), `quicksort` (for arrays), `files` (`readFile` and `writeFile`, and the `files` actor), `image` (palettized images: `Image`, `Color`, `plot`, `pixelAt`), `bmp` (an `Image` as an 8-bit BMP file: `appendBMP`, `writeBMP`; see `examples/mandelbrot.noreturn`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
+`.noreturn` is implied. A path starting with `./` or `../` is relative to the importing file. Any other path names a library, looked for in each directory given with `-I`, then in each directory of the `NORETURN_PATH` environment variable (separated by `:`), then in the standard library, `std/`. The standard library has `stdio` (`stdout` and `stderr`), `process` (`process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`), `math` (`abs`, `neg`, `min` and `max` for Ints and Floats), `complex` (the `Complex` record, with `add`, `sub`, `mul`, `div`, `square`, `norm`, `modulus` and more; written `1.0+2.0i`), `quicksort` (for arrays), `files` (`readFile` and `writeFile`, and the `files` actor), `image` (palettized images: `Image`, `Color`, `plot`, `pixelAt`), `bmp` (an `Image` as an 8-bit BMP file: `appendBMP`, `writeBMP`; see `examples/mandelbrot.noreturn`), `network` (TCP connections) and `http` (HTTP/1.1 requests and responses; see `examples/http.noreturn`).
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

@@ -6,7 +6,7 @@
 # sender, a plain Address, so it is checked only as it is received: the test
 # ends with an Int sent back to an actor that takes only Strings.
 
-import "console" console
+import "stdio" stdout
 
 let Msg Object of Int String Nil
 let Counter Address of Msg
@@ -20,7 +20,7 @@ let counter Counter run 0 [ total |
             String [ s |
                 let line String
                 line append s append total
-                send console line
+                send stdout line
             ]
             Nil [ stop ]
     ]
@@ -48,5 +48,5 @@ let measure Address run 0 [ x |
 let asker Words run 0 [ x |
     send measure "four"
     receive answer
-    send console answer
+    send stdout answer
 ]

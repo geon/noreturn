@@ -23,7 +23,7 @@ See README.md and docs/spec.md for the language. In short:
     send printer "hello"                       queue a message (the sender goes along)
     receive reply                              wait for a message to this actor
     call prices item price                     send, and wait for the answer to this message only
-    import "console" console                   the address of the terminal
+    import "stdio" stdout                      the address of standard output
     parts split line " "                       Strings: split indexOf slice toLowerCase trim parse,
                                                methods in the prelude
     import "./lib/geometry" Point as Vec       ./ and ../: relative to this file

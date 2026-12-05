@@ -2,7 +2,7 @@
 # then changed, pop and put of such elements, an element of the receiver
 # pushed onto it.
 
-import "console" console
+import "stdio" stdout
 
 let Ints Array of Int
 let Grid Array of Ints
@@ -39,4 +39,4 @@ let line String
 line append g.length append " " append g.0.length append " " append g.1.length append " " append g.2.length
 line append " " append h.0.0 append " " append h.0.length append " " append g.0.0 append " " append row.length
 line append " " append bags.0.items.length append " " append bags.1.items.0 append " " append b.items.0 append " " append total
-send console line
+send stdout line

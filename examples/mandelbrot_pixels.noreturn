@@ -4,7 +4,7 @@
 # few µs of work, and the main program alone makes every actor and takes
 # every result, about 1 µs each, so past 8 workers it is what they wait for.
 
-import "console" console
+import "stdio" stdout
 import "complex" Complex
 import "image" Image
 import "bmp"
@@ -138,4 +138,4 @@ written writeBMP "examples/mandelbrot_pixels.bmp" picture
 let report String
 report append "written: " append written append ", " append width append " by " append height
 report append ", " append inside append " pixels inside the set"
-send console report
+send stdout report

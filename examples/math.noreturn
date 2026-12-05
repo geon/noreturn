@@ -1,6 +1,6 @@
 # math.noreturn: the math library's abs, neg, min and max.
 
-import "console" console
+import "stdio" stdout
 import "math"
 
 let a -7
@@ -11,7 +11,7 @@ let c 5
 c neg
 let line String
 line append "abs -7 " append a append ", abs 7 " append b append ", neg 5 " append c
-send console line
+send stdout line
 
 let lo 3
 lo min 9
@@ -21,7 +21,7 @@ let hi 3
 hi max 9
 let line String
 line append "min 3 9 " append lo append ", min 9 3 " append lo2 append ", max 3 9 " append hi
-send console line
+send stdout line
 
 # Clamp into 0..100: max with the low end, then min with the high end.
 let Ints Array of Int
@@ -30,7 +30,7 @@ readings push -20 push 42 push 250
 readings map [ r | r max 0 min 100 ]
 let line String
 line append "clamped " append readings
-send console line
+send stdout line
 
 let x -2.5
 x abs
@@ -43,7 +43,7 @@ large max 2.25
 let line String
 line append "abs -2.5 " append x append ", neg 2.5 " append y
 line append ", min 1.5 -0.5 " append small append ", max 1.5 2.25 " append large
-send console line
+send stdout line
 
 # NaN: comparisons with it are false, so min and max keep the receiver.
 let nan 0.0
@@ -54,4 +54,4 @@ let kept 1.0
 kept min nan
 let line String
 line append "abs nan " append nanAbs append ", 1.0 min nan " append kept
-send console line
+send stdout line

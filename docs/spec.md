@@ -184,8 +184,8 @@ second reply reaches nothing. The answer goes into its variable, checked
 against the variable's class as it arrives; a new variable is an Object,
 since an address says what it takes, not what it answers. If the address
 reaches nothing, or stops reaching anything before it answers (the actor
-ends), the answer is nil. A call to the console stops the program: it never
-answers.
+ends), the answer is nil. A call to stdout or stderr stops the program: they
+never answer.
 
 ## Object
 
@@ -234,8 +234,8 @@ messages loops around `receive`. Messages are Objects. The actor ends when
 the block returns: the messages still queued for it are dropped, and its
 address reaches nothing from then on. An actor that takes a message lets
 the others have a turn first. `sender` is where to reply: the sending
-actor, or a call's reply address. No address is built in: the console and the network are libraries
-(`import "console" console`).
+actor, or a call's reply address. No address is built in: stdout, stderr and the network are libraries
+(`import "stdio" stdout stderr`).
 
 `let Room Address of M` makes an address class that takes only M: `send`
 to one checks the message fits M, and run's block receives M (a new

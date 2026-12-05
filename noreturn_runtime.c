@@ -277,7 +277,7 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
 
 static void nr_append_Object(NrString **s, NrBox *b);  /* generated */
 
-typedef enum { NR_PLAIN, NR_ACTOR, NR_CONSOLE } NrKind;
+typedef enum { NR_PLAIN, NR_ACTOR, NR_STDOUT, NR_STDERR } NrKind;
 
 /* A frame of a task: generated structs begin with one. step runs the frame
  * from where it stopped, at, which is 0 at first, and says what next:
@@ -587,12 +587,12 @@ NR_FN void *nr_actor_shared(void) {
 
 /* Any value, as append writes it, on a line of its own: one write, so lines
  * from actors on different threads don't mix. */
-static void nr_console_print_Object(NrBox *b) {
+static void nr_print_Object(FILE *to, NrBox *b) {
     NrString *t = NULL;
     nr_append_Object(&t, b);
     nr_str_append(&t, "\n", 1);
-    fwrite(t->data, 1, (size_t)t->len, stdout);
-    fflush(stdout);
+    fwrite(t->data, 1, (size_t)t->len, to);
+    fflush(to);
     NrString_release(t);
 }
 
@@ -601,9 +601,9 @@ NR_FN void nr_send(int64_t to, NrBox *body) {
     if (to < 0) nr_fail("send: this address is nowhere; bind it with run first");
     NrMailbox *b = nr_lock_mailbox(to);
     if (!b) return;
-    if (b->kind == NR_CONSOLE) {
+    if (b->kind == NR_STDOUT || b->kind == NR_STDERR) {
         nr_spin_unlock(&b->lock);
-        nr_console_print_Object(body);
+        nr_print_Object(b->kind == NR_STDOUT ? stdout : stderr, body);
         return;
     }
     NrTask *w = nr_put(b, nr_msg(body, nr_actor_address()));
@@ -1057,7 +1057,7 @@ NR_FN int64_t nr_call_begin(int64_t to, NrBox *body) {
         nr_enqueue(me, NULL, -1);
         return me;
     }
-    if (b->kind == NR_CONSOLE) nr_fail("call: the console prints, and never answers");
+    if (b->kind == NR_STDOUT || b->kind == NR_STDERR) nr_fail("call: stdout and stderr print, and never answer");
     NrCaller *c = nr_alloc(sizeof *c);
     c->me = me;
     c->next = b->callers;
@@ -1150,7 +1150,10 @@ NR_FN void nr_str_append_address(NrString **s, int64_t a) {
     nr_str_append(s, buf, n);
 }
 
-/* std/console's address: a mailbox that prints what is sent to it, at once. */
-NR_FN int64_t nr_console(void) {
-    return nr_new_address(NR_CONSOLE);
+/* std/stdio's addresses: mailboxes that print what is sent to them, at once. */
+NR_FN int64_t nr_stdout(void) {
+    return nr_new_address(NR_STDOUT);
+}
+NR_FN int64_t nr_stderr(void) {
+    return nr_new_address(NR_STDERR);
 }

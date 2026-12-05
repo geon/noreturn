@@ -4,7 +4,7 @@
 # The original keeps each pile as a linked list of disks; here a pile is an
 # array used as a stack, inside an array of piles, inside the record.
 
-import "console" console
+import "stdio" stdout
 
 let Pile Array of Int
 let Piles Array of Pile
@@ -56,4 +56,4 @@ for run runs [
 
 let line String
 line append "Towers: " append iterations append " runs, all made 8191 valid moves: " append allCorrect
-send console line
+send stdout line

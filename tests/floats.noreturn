@@ -1,7 +1,7 @@
 # floats.noreturn: Float arithmetic, inf and nan, rounding, conversions,
 # and how append writes them (100.0 as 1e+02, as the old runtime does).
 
-import "console" console
+import "stdio" stdout
 
 let line String
 let a 2.0
@@ -33,4 +33,4 @@ let less Bool < b a
 line append a append " " append b append " " append c append " " append d append " " append inf append " " append ninf
 line append " " append nan append " " append big append " " append r append " " append t append " " append s
 line append " " append f append " " append k append " " append less append " " append 1e-7 append " " append 100.0
-send console line
+send stdout line

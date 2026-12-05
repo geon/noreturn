@@ -1,0 +1,19 @@
+# hex.noreturn: hexadecimal Int literals, and Srgb's fromHex, then a code too
+# large to be a color, which stops the program.
+
+import "stdio" stdout
+import "srgb" Srgb
+
+let line String
+line append 0xFF append " " append 0xa5 append " " append -0x10 append " " append 0x7FFFFFFFFFFFFFFF
+line append " " append -0x8000000000000000
+send stdout line
+
+let orange Srgb fromHex 0xFFA500
+let black Srgb fromHex 0x000000
+let white Srgb fromHex 0xFFFFFF
+let colors String
+colors append orange append " " append black append " " append white
+send stdout colors
+
+let tooBig Srgb fromHex 0x1000000

@@ -193,14 +193,23 @@ def lex(src, file=None):
                 kind, val = "ctext", "\n".join(parts)
                 i, n = end + 1, len(line)
             elif c.isdigit() or (c == "-" and i + 1 < n and line[i + 1].isdigit()):
-                m = re.match(r"-?\d+(\.\d+)?([eE][-+]?\d+)?", line[i:])
-                text = m.group()
-                if m.group(1) or m.group(2):
-                    kind, val = "float", float(text)
-                    if val in (float("inf"), float("-inf")):
-                        raise CompileError(ln, f"{text} is too large for a Float")
+                hexa = re.match(r"-?0[xX]([0-9a-fA-F]+)?(\w*)", line[i:])
+                if hexa:  # 0xFF, -0x10
+                    text = hexa.group()
+                    if not hexa.group(1) or hexa.group(2):
+                        raise CompileError(ln, f"{text} is not a hexadecimal number: 0x, then the digits 0-9 and a-f")
+                    kind, val = "int", int(text, 16)
                 else:
-                    kind, val = "int", int(text)
+                    m = re.match(r"-?\d+(\.\d+)?([eE][-+]?\d+)?", line[i:])
+                    text = m.group()
+                    if m.group(1) or m.group(2):
+                        kind, val = "float", float(text)
+                        if val in (float("inf"), float("-inf")):
+                            raise CompileError(ln, f"{text} is too large for a Float")
+                    else:
+                        kind, val = "int", int(text)
+                if kind == "int" and not -2 ** 63 <= val < 2 ** 63:
+                    raise CompileError(ln, f"{text} does not fit an Int, -2^63 to 2^63 - 1")
                 i += len(text)
             elif c in "+-*/%!":  # after numbers: -1 is a number, - 1 is a message
                 kind, val = "op", c

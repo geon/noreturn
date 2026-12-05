@@ -63,6 +63,11 @@ OPERATOR_NAMES = {"+": "plus", "-": "minus", "*": "times", "/": "over", "%": "mo
                   "<=": "atMost", ">=": "atLeast", "==": "equals", "!=": "differs"}
 
 
+def int_literal(n):
+    """An Int as C: the smallest has no literal of its own in C."""
+    return "INT64_MIN" if n == -2 ** 63 else f"{n}LL"
+
+
 def not_yet(line, what):
     return CompileError(line, f"not supported yet: {what}")
 
@@ -176,7 +181,7 @@ class Emitter:
         if d is None:
             return self.prototype(self.classes.field(cls, name)[1], line)
         if d.kind == "int":
-            return f"{d.val}LL"
+            return int_literal(d.val)
         return repr(d.val) if d.kind == "float" else ("1" if d.val == "true" else "0")
 
     def fields(self, cls):
@@ -707,7 +712,7 @@ class Frame:
         """(C expression, class) for an argument. Heap values are borrowed."""
         line = a.line
         if a.kind == "int":
-            return f"{a.val}LL", "Int"
+            return int_literal(a.val), "Int"
         if a.kind == "float":
             return repr(a.val), "Float"
         if a.kind == "str":

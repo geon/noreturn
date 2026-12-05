@@ -5,6 +5,7 @@
 #     import "srgb" Srgb
 #     let orange Srgb
 #     orange set 255 165 0           red 255, green 165, blue 0
+#     orange fromHex 0xFFA500        the same, written as on the web: 0xRRGGBB
 
 let Srgb Record
 	field r Int
@@ -15,4 +16,18 @@ Srgb define set [ color red Int green Int blue Int |
 	color.r := red
 	color.g := green
 	color.b := blue
+]
+
+# `color fromHex code`: the color code 0xRRGGBB writes, red in the top byte.
+# Ends the program if code is outside 0x000000 to 0xFFFFFF.
+Srgb define fromHex [ color code Int |
+	` if ($code < 0 || $code > 0xFFFFFF) nr_fail("fromHex: 0x%llX is not a color, 0x000000 to 0xFFFFFF", (long long)$code); `
+	# Blue is the low byte: take it, shift it out, and so on up.
+	color.b := code
+	color.b bitAnd 0xFF
+	code shiftRight 8
+	color.g := code
+	color.g bitAnd 0xFF
+	code shiftRight 8
+	color.r := code                  # all that is left: the check keeps it under 0x100
 ]

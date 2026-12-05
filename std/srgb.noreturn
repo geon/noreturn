@@ -1,0 +1,13 @@
+# srgb.noreturn: colors as sRGB, the encoding screens and image files use: red,
+# green and blue, each 0 to 255. The steps aren't even in light, so averaging
+# or blending two colors this way isn't physically right.
+#
+#     import "srgb" Srgb
+#     let orange Srgb
+#     orange.r := 255
+#     orange.g := 165                  blue stays 0
+
+let Srgb Record
+	field r Int
+	field g Int
+	field b Int

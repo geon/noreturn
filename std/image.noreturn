@@ -1,7 +1,7 @@
 # image.noreturn: palettized images. Each pixel is an index into the image's
 # palette, a Byte, so a palette has at most 256 colors.
 #
-#     import "image" Image Color
+#     import "image" Image
 #     let picture Image
 #     picture size 320 200           320 by 200 pixels, every one index 0
 #     picture addColor 0 0 0         palette entry 0: black (red, green, blue, 0 to 255)
@@ -12,18 +12,16 @@
 #
 # Row 0 is the top row. Plotting outside the image ends the program.
 
-let Color Record
-	field r Int
-	field g Int
-	field b Int
-let Colors Array of Color
+import "srgb" Srgb
+
+let Srgbs Array of Srgb
 let Pixels Array of Byte
 
 let Image Record
 	field width Int
 	field height Int
 	field pixels Pixels      # row after row, from the top
-	field palette Colors
+	field palette Srgbs
 
 # `picture size width height`: width by height pixels, all index 0. The
 # palette stays.
@@ -40,7 +38,7 @@ Image define size [ picture width Int height Int |
 ]
 
 Image define addColor [ picture red Int green Int blue Int |
-	let color Color
+	let color Srgb
 	color.r := red
 	color.g := green
 	color.b := blue

@@ -107,10 +107,10 @@ picture size width height
 # round a cycle of stops, deep blue, blue, near white, orange, near black and
 # back to deep blue, blended in Oklab so that equal steps look equal.
 let Oklabs Array of Oklab
-Oklabs define pushHex [ stops code Int |
-	let color Srgb fromHex code
-	let inOklab Oklab fromSrgb color
-	stops push inOklab
+Oklabs define pushHex [ stops hex Int |
+	let srgb Srgb fromHex hex
+	let oklab Oklab fromSrgb srgb
+	stops push oklab
 ]
 let stops Oklabs
 stops

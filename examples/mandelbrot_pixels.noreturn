@@ -1,9 +1,8 @@
 # mandelbrot_pixels.noreturn: examples/mandelbrot.noreturn with an actor
 # for each pixel instead of each row: 480,000 actors. The same image, written
 # to examples/mandelbrot_pixels.bmp. It is slower than the rows: a pixel is a
-# few µs of work, and an actor costs about 0.4 µs to start and end, and takes
-# the scheduler's one lock about 10 times, which many workers wait on (see
-# "The one scheduler lock" in docs/static-types-plan.md).
+# few µs of work, and the main program alone makes every actor and takes
+# every result, about 1 µs each, so past 8 workers it is what they wait for.
 
 import "console" console
 import "complex" Complex

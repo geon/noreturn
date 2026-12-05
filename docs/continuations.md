@@ -205,5 +205,6 @@ worker):
 | 10 | 2.8 s | 1.8 s, 9.6 s of it system time | | |
 
 On one worker it is now 0.4 µs an actor over the 1.9 s without actors. On
-10 the one scheduler lock is what is left (static-types-plan.md). The
+10 the one scheduler lock was what was left; with it split
+(static-types-plan.md, "The one scheduler lock") 10 workers take 0.38 s. The
 benchmarks, an actor per row, mailboxes, tasks and pipelines are as before.

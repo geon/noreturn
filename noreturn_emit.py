@@ -684,8 +684,8 @@ class Frame:
         k = self.resume(line)
         after = self.resume(line)
         self.labels.append(len(self.lines))
-        self.emit(f"case {k}: {{ int r = nr_take({me}, &{got}, &{frm});", depth)
-        self.emit(f"if (r != 1) {{ F->h.at = r ? {after} : {k}; return NR_WAIT; }} }}", depth + 1)
+        # nr_take sets where to go on before it lets the task go.
+        self.emit(f"case {k}: if (nr_take({me}, &{got}, &{frm}, &F->h, {k}, {after}) != 1) return NR_WAIT;", depth)
         self.labels.append(len(self.lines))
         self.emit(f"case {after}:;", depth)
 

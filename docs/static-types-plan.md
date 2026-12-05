@@ -191,7 +191,7 @@ Each stage ends with every example and test passing and the benchmarks run.
     a call's setup with its send;
   - message structs from a free list instead of malloc.
   Not profiled: profile first, to see which of these is worth most.
-- **The one scheduler lock** (possible, not started). Measured with the deep
+- **The one scheduler lock** (done, 2026-12-05). Measured with the deep
   Mandelbrot view (examples/mandelbrot.noreturn, 800 by 600, ~1,100
   iterations a pixel): no actors 1.9 s; an actor per row 0.22 s on 10
   workers (8.6x, near zero system time); an actor per pixel, 480,000 actors,
@@ -213,16 +213,44 @@ Each stage ends with every example and test passing and the benchmarks run.
     0.6 s), on 10 1.76 s to 1.49 s (8.9 s to 5.9 s); 1 and 2 as before.
     50 spins helped less; 1000 was better on 10 (1.0-1.3 s) but worse and
     noisier on 4 and 6; 5000 worse throughout.
-  - Take the lock fewer times per actor (~10 now, maybe 4-5): make and
-    queue an actor in one step, send and wake in one, a worker's
-    bookkeeping after a task in one, and open calls marked in the mailbox
-    instead of `nr_calls`.
-  - Split the lock: a mailbox table in chunks that never move, a lock per
-    mailbox, a run queue per worker with idle workers stealing, and sleeping
-    and waking without lost wakeups. The hard parts are the waiter protocol
-    under the mailbox's lock alone, and telling when nothing can happen
-    anymore (the end, and deadlock) without one lock over all the counts.
-    About a week of careful work, with races to hunt with TSan.
+  - Take the lock fewer times per actor, and split the lock: done together
+    (2026-12-05), and `nr_lock` is gone. What it kept is now:
+    - mailboxes in chunks of 4096 that never move (`nr_chunks`), each a
+      cache line with a spinlock of its own over its messages, its waiter
+      and its open calls (`callers`, replacing `nr_calls`; a reply mailbox
+      keeps the address it called in `calling`). A send appends and takes
+      the waiter under that one lock;
+    - free slots: a stack threaded through the mailboxes, changed with
+      compare-and-swap and tagged against ABA, still last-freed-first, so
+      the addresses tests print are as before;
+    - a run queue per worker (`nr_myq`), which only its worker adds to;
+      non-workers add to `nr_global`. A worker takes from its own, every
+      61st time from the global one first, then the global one, then half
+      of another worker's. For its first 5 µs a worker looking for work
+      leaves another's only task alone: otherwise a call to a new actor
+      (examples/mailboxes) moved between two processors every time;
+    - `nr_sched`, a mutex, only for workers falling asleep, being woken,
+      spares and blocking calls. Waking is Go's: a push wakes a sleeping
+      worker only if none is looking for work (`nr_spinning`), and the
+      woken one looks, and wakes the next if it finds some;
+    - the end: the last worker to fall asleep, finding nothing queued and
+      nothing watched (read before the queues, as the poller queues before
+      it unwatches), says the program is over;
+    - a task that waits makes itself the mailbox's waiter, or queues itself
+      to yield, inside `nr_take`, under the mailbox's lock, having set where
+      to go on; nothing touches it after, so the worker has no bookkeeping.
+    Spinlocks spin 1000 times before `sched_yield`: 100 was ~0.1 µs on the
+    M1, and the yields were half the time; 1000 took 10 workers on 4x the
+    Mandelbrot from 2.05 s to 1.6 s.
+    Mandelbrot per pixel (480,000 actors), against the single lock with
+    spinning: 1 worker 2.0 s (same), 2 1.14 to 1.08 s, 4 0.72 to 0.62 s, 6
+    0.75 to 0.44 s, 8 0.37 s, 10 1.49 to 0.38 s (system time 5.9 s to
+    0.13 s). More workers no longer make it slower. What is left is the
+    main program: it makes every actor and takes every result, and a
+    profile (on 4x the pixels) has it busy all the time. examples/mailboxes,
+    the per-row Mandelbrot and the benchmarks are as before. TSan is clean
+    on the actor examples and tests at 1, 2, 4 and 10 workers, and each ran
+    100 times at 1 to 16 workers with the expected output.
 
 ## Where things stand (2026-12-03)
 

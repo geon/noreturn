@@ -340,6 +340,8 @@ let now fibs.yielded                  # 1; fibs.done is true once the block has 
 
 A method can yield too, to the generator its caller runs in, so a recursive walk is a recursive method: `disks hanoi 1 3 2`, called in a generator's block, yields every move (`tests/yielding.noreturn`). Calling a method that yields outside a generator is a compile error.
 
+A yield of a class the generator's class doesn't name passes out, through whoever steps it, to the nearest generator whose class names it: a `Generator of Int` can `yield "log line"` to the `Generator of String` stepping it, or ask `let reply 0` then `yield "how many?" reply` of one answered with Ints. The yield says what the answer is (`tests/passing.noreturn`).
+
 A generator can be answered: `Generator of Int Int` is stepped with an Int, which `yield total amount` puts in amount. A generator is a value, so a copy goes on from where it was, on its own: `let saved lexer`, try something, and `lexer := saved` to go back. See `tests/generators.noreturn`.
 
 ## Actors

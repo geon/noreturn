@@ -654,12 +654,21 @@ NR_FN int nr_enter(NrFrame *caller, NrFrame *callee) {
  * it on the stepper's thread until a yield, or until the block ends. It is a
  * counted value, like an array: a copy shares it until one of them is
  * stepped, which copies it first. Generated structs begin with an NrGen and
- * go on with what was yielded and the answer to it. */
+ * go on with what was yielded and the answer to it.
+ *
+ * A yield of a class the generator's class doesn't name passes out: pass
+ * is its class's number, pass_message points at the message, and
+ * pass_answer at where its answer goes (or is NULL), both inside the
+ * generator's own frames. Whoever stepped it yields the message in turn,
+ * then writes the answer it gets and steps it again. */
 typedef struct NrGen {
     long rc;
     NrFrame *top;  /* the innermost frame; NULL once the block has ended */
     size_t size;   /* of the generated struct */
     void (*slots)(struct NrGen *g, int retain);  /* retains or releases what was yielded and answered */
+    int pass;      /* 0 unless it stopped at a yield that passes out */
+    void *pass_message;
+    void *pass_answer;
 } NrGen;
 
 static _Thread_local NrGen *nr_gen_current;  /* the generator being stepped here, if any */
@@ -707,6 +716,8 @@ static NrGen *nr_gen_copy(NrGen *g) {
         f->ops->copy(f, &c);
     }
     n->top = nr_reloc(&c, g->top);
+    n->pass_message = nr_reloc(&c, g->pass_message);
+    n->pass_answer = nr_reloc(&c, g->pass_answer);
     free(c.at);
     return n;
 }
@@ -727,6 +738,7 @@ NR_FN void nr_gen_step(NrGen *g) {
     NrFrame **outer_top = nr_top_at;
     nr_gen_current = g;
     nr_top_at = &g->top;
+    g->pass = 0;
     for (;;) {
         NrFrame *f = g->top;
         int next = f->step(f);

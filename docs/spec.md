@@ -293,6 +293,16 @@ other. `Generator of Y` yields values of class Y and is stepped with nothing;
 - A copy goes on from where it was, independently: `let saved gen`, then
   stepping either leaves the other as it was. Copies share it until one is
   stepped, which copies it first.
+- A yield of a class the generator's class doesn't name passes out: whoever
+  steps the generator (`run`, `step` or `for`) yields it in turn, to the
+  generator running that code, and steps it again with the answer that comes
+  back. It goes out to the nearest generator whose class names its class,
+  whose driver answers it. The yield says what the answer is: in
+  `yield message answer`, answer must already have a class (`let reply 0`),
+  and the class that names it must be answered with that class. A yield
+  without an answer may pass to one answered with anything. Stepping one
+  that can pass something no generator around names is a compile error, as
+  is one generator class passing the same class with two answer classes.
 - A generator class's prototype has ended. Plain `Generator` is abstract.
 - `receive` and `call` aren't allowed in a generator's block yet, and stop the
   program in a method one runs. A `send` is from the actor stepping it.

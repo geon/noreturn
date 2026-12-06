@@ -85,8 +85,8 @@ counted slots of each frame, but C compilers keep variables where they like.
 
 # Generators
 
-Planned 2026-12-05. Stage 1 is built (see "Stage 1 as built" at the end of
-this part); stages 2-4 are not. One feature in place of full continuations,
+Planned 2026-12-05. Stages 1-3 are built (see the "as built" sections at
+the end of this part); stage 4 is not. One feature in place of full continuations,
 and the ground actors are rebuilt on.
 
 ## Why
@@ -298,6 +298,42 @@ given to `turn` as primitives (take from a mailbox, send, park, make ready).
   generator classes); clean under AddressSanitizer and `leaks`. The
   benchmarks and the actor examples measured the same before and after
   stage 1.
+
+## Stage 3 as built (2026-12-06)
+
+- **The yield types the answer.** A yield of a class its generator's class
+  doesn't name passes out, and `yield message answer` needs answer to have
+  a class already: the code yielding is the code that uses the answer, so
+  it says what it must be. `Checker.passes` holds, per generator class,
+  each class it passes and its answer class, gathered from its yields and
+  from what the generators it steps pass on. One generator class can't pass
+  the same class with two answer classes: request class to answer class is
+  fixed per generator class, which is what lets the stepper know it.
+- **Each step site handles or passes on** (`check_step`, emitted by
+  `Frame.pass_on` after `run`, `step` and `for`'s steps). If the class of
+  the generator running the stepper names the request, the stepper yields it
+  as its own and writes its driver's answer back down; the answer class must
+  fit. Else it passes it on, and the stepper's own generator class passes it
+  too. A step site that passes anything is a yield of the code it is in, so
+  the stage 2 rules follow: outside any generator it is a compile error.
+- **Run time:** NrGen has `pass` (the request class's number, 0 for a plain
+  yield), `pass_message` and `pass_answer`, pointers into the generator's own
+  frames, moved with them when it is copied. The yield keeps the message in
+  its frame until it goes on; a stepper passing on keeps a slot for the
+  answer in its own frame, and moves it down when it goes on. `nr_gen_step`
+  clears `pass`. So a copy taken while a request is out works like any
+  other: tests/passing's `sum 30 | sum 310` and `length 3 length 5`.
+- **Order:** a step is checked with what its generator class passes so far.
+  A generator checked later that passes more is an error at the earlier step
+  ("make that generator before stepping one"), not a second pass.
+- Not yet: a box (an Object or closed Object) passing, since its class isn't
+  known; `receive` and `call` as passing requests, which is stage 4; a step
+  through an array's element (`gens.0 step`) holding the element's pointer
+  across the pass, the same gap as stage 2's `match`.
+- Tested in tests/passing.noreturn: handled at the first level, passed on
+  through a generator that doesn't name it, answered two levels down through
+  a method that steps, Int and String answers, copies taken mid-pass. Clean
+  under AddressSanitizer and `leaks`.
 
 # Stackless actors
 

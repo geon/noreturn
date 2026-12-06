@@ -117,6 +117,7 @@ class Emitter:
         self.functions = []  # (prototype, lines)
         self.types = []      # C lines declaring the program's classes, in the order they were created
         self.made = set()    # the classes declared so far
+        self.pass_tags = {}  # a class a yield passes out with -> its number in NrGen's pass
         self.globals = []    # C declarations of exported values and methods' captures
         # (id of the method's block, class, use_keys of what it is given) -> C function
         self.method_names = {}
@@ -151,6 +152,10 @@ class Emitter:
     def dyn(self, cls):
         """Whether values of cls are boxes: Object, or a closed Object."""
         return self.classes.dynamic(cls)
+
+    def pass_tag(self, cls):
+        """The number NrGen's pass has while a yield of cls passes out."""
+        return self.pass_tags.setdefault(cls, len(self.pass_tags) + 1)
 
     def plain(self, cls):
         """The class as C sees it. An address is a number whatever messages it
@@ -1309,6 +1314,7 @@ class Frame:
         gv, e = self.temp(), self.temp()
         self.emit(f"{{ {g} *{gv} = nr_alloc(sizeof *{gv});", depth)
         self.emit(f"{gv}->g.rc = 1; {gv}->g.size = sizeof *{gv}; {gv}->g.slots = {g}_slots;", depth + 1)
+        self.emit(f"{gv}->g.pass = 0; {gv}->g.pass_message = {gv}->g.pass_answer = NULL;", depth + 1)
         self.emit(f"{gv}->yielded = {self.em.prototype(yields, line)}; "
                   f"{gv}->answer = {self.em.prototype(answers, line)};", depth + 1)
         self.emit(f"{env} *{e} = nr_frame(sizeof *{e}, {run}); {e}->h.ops = &{run}_ops;", depth + 1)
@@ -1319,6 +1325,7 @@ class Frame:
         self.emit(f"nr_gen_step(&{gv}->g);", depth + 1)
         x = p[1:] if p.startswith("&") else f"(*{p})"
         self.emit(f"{g}_release({x}); {x} = {gv}; }}", depth)
+        self.pass_on(x, t, line, depth)
 
     def gen_step(self, p, t, args, depth, release):
         """generator step answer: the answer to what it yielded, and on to its
@@ -1335,6 +1342,72 @@ class Frame:
             heap = self.em.managed(answers)
             self.emit(f"{heap}_assign(&{x}->answer, {v});" if heap else f"{x}->answer = {v};", depth)
         self.emit(f"nr_gen_step(&{x}->g);", depth)
+        self.pass_on(x, t, None, depth)
+
+    def pass_on(self, x, t, line, depth):
+        """The generator x, of class t, was just stepped: while it stopped at
+        a yield that passes out, yield its message here in turn, to the
+        generator running this code, and step it again with the answer. If
+        that generator's class names the message's class, its driver gets
+        the message; else it passes on, out through whoever steps it, and
+        the answer comes back the same way. x is read again after each stop:
+        what goes on may be a copy."""
+        passing = self.em.checker.passes.get(t)
+        if not passing:
+            return
+        gen = self.scope.generator
+        here = f"(({self.em.ctype(gen, line)})nr_gen_current)"
+        yields, answers = (self.em.plain(c) for c in self.classes.generator_of(gen))
+        g = f"nr_G_{t}"
+        start = len(self.lines)
+        self.emit(f"while ({x}->g.pass) {{", depth)
+        for request, (answer, _) in sorted(passing.items()):
+            rt = self.em.ctype(request, line)
+            self.emit(f"if ({x}->g.pass == {self.em.pass_tag(request)}) {{", depth + 1)
+            message = f"(*({rt} *){x}->g.pass_message)"
+            at = self.em.ctype(answer, line) if answer != "Nil" else None
+            where = f"(*({at} *){x}->g.pass_answer)"
+            heap = self.em.managed(answer) if at else None
+            k = self.resume(line)
+            if self.em.checker.fits(yields, request):
+                release = []
+                v = self.convert(message, request, yields, f"yield: {self.em.display(gen)} yields "
+                                 f"{self.em.display(yields)}, got %s", depth + 2, release)
+                fn = self.em.managed(yields)
+                self.emit(f"{fn}_assign(&{here}->yielded, {v});" if fn else f"{here}->yielded = {v};", depth + 2)
+                for r in release:
+                    self.emit(r, depth + 2)
+                self.emit(f"F->h.at = {k}; return NR_YIELD;", depth + 2)
+                self.label(k, depth + 2)
+                self.emit(f"{g}_unique(&{x});", depth + 2)
+                if at:
+                    release = []
+                    v = self.convert(f"{here}->answer", answers, answer, f"step: the answer to a "
+                                     f"{self.em.display(request)} is {self.em.display(answer)}, got %s",
+                                     depth + 2, release)
+                    self.emit(f"{heap}_assign(&{where}, {v});" if heap else f"{where} = {v};", depth + 2)
+                    for r in release:
+                        self.emit(r, depth + 2)
+            else:
+                # Its answer comes back here, from the generator stepping this one.
+                held = self.decl(at, self.em.prototype(answer, line), depth + 2) if at else None
+                if heap:
+                    self.own(held, heap)
+                self.emit(f"nr_gen_current->pass = {self.em.pass_tag(request)}; "
+                          f"nr_gen_current->pass_message = {x}->g.pass_message; "
+                          f"nr_gen_current->pass_answer = {'&' + held if held else 'NULL'};", depth + 2)
+                self.emit(f"F->h.at = {k}; return NR_YIELD;", depth + 2)
+                self.label(k, depth + 2)
+                self.emit(f"{g}_unique(&{x});", depth + 2)
+                if heap:  # moved down, so held is empty again
+                    self.emit(f"{{ {at} old = {where}; {where} = {held}; {held} = "
+                              f"{self.em.prototype(answer, line)}; {heap}_release(old); }}", depth + 2)
+                elif held:
+                    self.emit(f"{where} = {held};", depth + 2)
+            self.emit("}", depth + 1)
+        self.emit(f"nr_gen_step(&{x}->g);", depth + 1)
+        self.emit("}", depth)
+        self.loop_lines(start)
 
     def gen_yield(self, m, depth):
         """yield message answer: message into the generator being stepped, as
@@ -1345,6 +1418,9 @@ class Frame:
         g = f"(({self.em.ctype(gen, m.line)})nr_gen_current)"
         yields, answers = (self.em.plain(c) for c in self.classes.generator_of(gen))
         c, t = self.expr(m.args[0])
+        if not self.em.checker.stores(self.classes.generator_of(gen)[0], t, m.args[0]):
+            self.gen_passing_yield(m, c, t, depth)
+            return
         release = []
         self.emit("{", depth)
         v = self.convert(c, t, yields, f"yield: {self.em.display(gen)} yields {self.em.display(yields)}, got %s",
@@ -1361,6 +1437,27 @@ class Frame:
             target, vt = self.var(m.args[1].val, m.line)
             heap = self.em.managed(vt)
             self.emit(f"{heap}_assign(&{target}, {g}->answer);" if heap else f"{target} = {g}->answer;", depth)
+
+    def gen_passing_yield(self, m, c, t, depth):
+        """yield message answer, of a class the generator's class doesn't
+        name: the frame keeps a copy of the message, and the generator says
+        where it and the answer are, for its stepper to pass out."""
+        t = self.em.plain(t)
+        message = self.decl(self.em.ctype(t, m.line), c, depth)
+        heap = self.em.managed(t)
+        if heap:
+            self.emit(f"{heap}_retain({message});", depth)
+            self.own(message, heap)
+        answer = "NULL"
+        if len(m.args) > 1:
+            answer = "&" + self.var(m.args[1].val, m.line)[0]
+        self.emit(f"nr_gen_current->pass = {self.em.pass_tag(t)}; nr_gen_current->pass_message = &{message}; "
+                  f"nr_gen_current->pass_answer = {answer};", depth)
+        k = self.resume(m.line)
+        self.emit(f"F->h.at = {k}; return NR_YIELD;", depth)
+        self.label(k, depth)
+        # Kept until here, so it is in the frame while the generator is stopped.
+        self.emit(f"{heap}_release({message});" if heap else f"(void){message};", depth)
 
     def gen_append(self, p, arg, m, depth):
         c, t = arg
@@ -1635,6 +1732,7 @@ class Frame:
             self.gen_stmts(body.val[1], depth + 2)
             self.emit(f"{g}_unique(&{src});", depth + 2)
             self.emit(f"nr_gen_step(&{src}->g);", depth + 2)
+            self.pass_on(src, t, m.line, depth + 2)
             self.emit("}", depth + 1)
             self.loop_lines(start)
             self.emit(f"{g}_release({src}); }}", depth + 1)

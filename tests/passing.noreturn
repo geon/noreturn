@@ -1,0 +1,108 @@
+# passing.noreturn: yields of a class the generator's class doesn't name
+# pass out, through whoever steps it, to the nearest generator whose class
+# names it. The yield says what the answer is; the answer comes back the same
+# way. A copy taken while one is out goes on on its own.
+
+import "stdio" stdout
+
+let Numbers Generator of Int
+let Lines Generator of String
+
+# Strings from a Numbers pass out to the Lines stepping it, when it is made
+# (run goes to the first yield) and when for steps it.
+let lines Lines run 0 [ total |
+	let numbers Numbers run 1 [ number |
+		yield "counting from 1"
+		yield number
+		number + 1
+		yield "and on"
+		yield number
+	]
+	frame for numbers [ pass number | pass.total + number ]
+	let line String
+	line append "total " append total
+	yield line
+]
+frame for lines [ top line | send stdout line ]
+
+# Through one that doesn't name String either: Middle passes it on.
+let Middle Generator of Int
+let outer Lines run Nil [ _ |
+	let middle Middle run 0 [ _ |
+		let inner Numbers run 0 [ number |
+			yield "deep"
+			yield 5
+			yield "deeper"
+			yield 6
+		]
+		frame for inner [ pass number | yield number ]
+	]
+	frame for middle [ pass number |
+		let line String
+		line append "middle " append number
+		yield line
+	]
+]
+frame for outer [ top line | send stdout line ]
+
+# Answered, two levels down, through a method that steps: the yield says
+# the answer is an Int, and Questions is answered with Ints. A request's
+# answer is one class for each generator class, so these are new ones.
+let Questions Generator of String Int
+let Relay Generator of Int
+let Asker Generator of Int
+Int define sumOf [ sum numbers Asker |
+	frame for numbers [ method number | method.sum + number ]
+]
+let questions Questions run Nil [ _ |
+	let middle Relay run 0 [ sum |
+		let asker Asker run 0 [ number |
+			let reply 0
+			yield "first?" reply
+			yield reply
+			yield "second?" reply
+			yield reply
+		]
+		sum sumOf asker
+		yield sum
+	]
+	let line String
+	line append "sum " append middle.yielded
+	yield line
+]
+let line String
+line append questions.yielded
+questions step 10
+line append " " append questions.yielded
+let saved questions
+questions step 20
+line append " | " append questions.yielded
+saved step 300
+line append " | " append saved.yielded
+send stdout line
+
+# A String answer, passed through Middle and back.
+let Names Generator of String String
+let NameRelay Generator of Int
+let NameAsker Generator of Int
+let names Names run Nil [ _ |
+	let middle NameRelay run 0 [ size |
+		let asker NameAsker run 0 [ number |
+			let name String
+			yield "name?" name
+			yield name.length
+		]
+		frame for asker [ pass number | pass.size := number ]
+		yield size
+	]
+	let line String
+	line append "length " append middle.yielded
+	yield line
+]
+line := ""
+line append names.yielded
+let other names
+names step "Ada"
+other step "Grace"
+line append " " append names.yielded append " " append other.yielded
+send stdout line

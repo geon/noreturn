@@ -416,6 +416,14 @@ class Checker:
         # generator class it yields to: (name, class, given, generator) in
         # checked_methods.
         self.method_yields = {}
+        # generator class -> {request class: (answer class, line)}: what a
+        # generator of that class can yield that its class doesn't name. It
+        # passes out through whoever steps it, to the nearest generator whose
+        # class names it; the yield says the answer's class.
+        self.passes = {}
+        # (generator class, the request classes it passed then, line): each
+        # step checked, to see that no generator checked later passes more.
+        self.pass_sites = []
         self.journal = None  # while it is a list: the method instances made, to take back
         self.checked_blocks = set()
         # (id of a block Arg, id of the scope it is written in) -> every scope it was
@@ -561,6 +569,13 @@ class Checker:
                     self.method_instances[block_id].remove(instance)
             finally:
                 self.journal = journal
+        for gen, passed, line in self.pass_sites:
+            late = set(self.passes.get(gen, {})) - passed
+            if late:
+                request = sorted(late)[0]
+                raise CompileError(line, f"a {gen} stepped here can also yield {request} (line "
+                                         f"{int(self.passes[gen][request][1])}), which is checked after this "
+                                         "step; make that generator before stepping one")
         # A format no append reached is still checked, on the class it is given to.
         for cls, block in self.classes.formats:
             if cls not in self.format_scopes:
@@ -942,6 +957,9 @@ class Checker:
             if old is None or old == OBJECT:
                 scope.vars[name] = elem
             self.check_body(a[2], scope, loop=True)
+            source = self.type_of(a[1], scope)
+            if self.classes.is_generator(source):
+                self.check_step(source, scope, m.line, "for")
         elif m.name == "stop":
             if not self.loops:
                 raise CompileError(m.line, "stop: only inside the body of a loop or a for")
@@ -977,6 +995,55 @@ class Checker:
                 if scope.lookup(name) is None:
                     raise CompileError(m.line, f"C text: ${name} is no variable here")
 
+    def check_passing(self, m, scope, message):
+        """yield message answer, where the generator's class doesn't name
+        message's class: it passes out to whoever names it, and answer must
+        already say what it is answered with."""
+        gen = scope.generator
+        yields = self.classes.generator_of(gen)[0]
+        if not isinstance(message, str) or self.classes.dynamic(message) or message in self.classes.frames:
+            self.expect_store(yields, message, m.args[0], m.line, f"yield: {gen} yields {yields}, so")
+        answer = "Nil"
+        if len(m.args) > 1:
+            name = m.args[1].val
+            answer = scope.vars.get(name)
+            if answer is None:
+                raise CompileError(m.line, f"yield: {gen} yields {yields}, not {message}, so this passes out "
+                                           f"to a generator that yields {message}; give {name} its class "
+                                           f"first (let {name} ...): it is what the answer must be")
+        self.add_pass(gen, message, answer, m.line)
+
+    def add_pass(self, gen, request, answer, line):
+        """A generator of class gen can yield request, answered with answer."""
+        known = self.passes.setdefault(gen, {})
+        if request in known and known[request][0] != answer:
+            raise CompileError(line, f"yield: a {gen} yields {request} answered with {name_of(known[request][0])} "
+                                     f"at line {int(known[request][1])}, and with {name_of(answer)} here")
+        known.setdefault(request, (answer, line))
+
+    def check_step(self, gen, scope, line, what):
+        """A generator of class gen is stepped here: what it yields that its
+        class doesn't name is yielded here in turn, to the generator running
+        this code. Its class answers it if it names it, else it passes on."""
+        passing = self.passes.get(gen, {})
+        self.pass_sites.append((gen, set(passing), line))
+        if not passing:
+            return
+        outer = scope.generator
+        for request, (answer, at) in passing.items():
+            if outer is None:
+                raise OutsideGenerator(line, f"{what}: a {gen} can yield {request} (line {int(at)}), which "
+                                             f"{gen} doesn't name; it is stepped only in a generator whose "
+                                             f"class names {request}")
+            yields, answers = self.classes.generator_of(outer)
+            if self.fits(yields, request):
+                if answer != "Nil" and not self.fits(answer, answers):
+                    raise CompileError(line, f"{what}: a {gen} can yield {request} (line {int(at)}), answered "
+                                             f"with {name_of(answer)}; {outer} is answered with {answers}")
+            else:
+                self.add_pass(outer, request, answer, at)
+        self.mark_yields(scope)
+
     def check_yield(self, m, scope):
         """yield message, or yield message answer: message goes to whoever steps
         the generator, as what it yields; the answer comes back as its answer
@@ -996,7 +1063,9 @@ class Checker:
         self.mark_yields(scope)
         yields, answers = self.classes.generator_of(scope.generator)
         message = self.type_of(m.args[0], scope)
-        self.expect_store(yields, message, m.args[0], m.line, f"yield: {scope.generator} yields {yields}, so")
+        if not self.stores(yields, message, m.args[0]):
+            self.check_passing(m, scope, message)
+            return
         if len(m.args) > 1:
             if answers == "Nil":
                 raise CompileError(m.line, f"yield: {scope.generator} is answered with nothing; "
@@ -1178,6 +1247,7 @@ class Checker:
                 raise CompileError(line, "run: a frame goes only where a receiver goes; "
                                          "a generator would outlive it")
             self.check_function(args[1], [args[0]] + args[2:], line, "run", OBJECT, t)
+            self.check_step(t, scope, line, "run")
         elif name == "run":
             self.expect_address(t, line, "run receiver")
             # The block is the actor's: what it receives is what the address takes.
@@ -1186,6 +1256,7 @@ class Checker:
             answers = self.classes.generator_of(t)[1]
             if args:
                 self.expect_store(answers, args[0], m.args[0], line, f"step: {t} is answered with {answers}, so")
+            self.check_step(t, scope, line, "step")
         elif name in ("push", "pop", "put", "swap"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")

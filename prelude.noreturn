@@ -380,7 +380,7 @@ Float define parse [ number text String |
 
 # What a program waits for: kind 1, the next message to the actor's mailbox;
 # kind 2, the answer to message sent to `to`: the first message to the call's
-# own reply address.
+# own reply address; kind 3, message sent to `to`, answered at once.
 let Wait Record
 	field kind Int
 	field to Address
@@ -413,22 +413,28 @@ Actor define turn [ actor |
 	loop [
 		if actor.program.done [ `nr_turn_ended();`; stop ]
 		let wait actor.program.yielded
-		let calling actor.calling
-		let isCall Bool == wait.kind 2
-		if isCall [ `if ($calling < 0) $calling = nr_call_begin($wait.f_to, $wait.f_message);` ]
-		actor.calling := calling
-		let from calling
-		unless isCall [ `$from = nr_actor_address();` ]
-		let got 0
-		`
-			nr_Object_release($received.f_message);
-			$received.f_message = NULL;
-			$got = nr_take_now($from, &$received.f_message, &$received.f_sender, (int)$fair);
-		`
-		let took Bool == got 1
-		unless took [ stop ]
-		fair := 1
-		if isCall [ `nr_call_end($calling);`; actor.calling := nowhere ]
-		actor.program step received
+		let sending Bool == wait.kind 3
+		ifElse sending [
+			`nr_send($wait.f_to, $wait.f_message);`
+			actor.program step received
+		] [
+			let calling actor.calling
+			let isCall Bool == wait.kind 2
+			if isCall [ `if ($calling < 0) $calling = nr_call_begin($wait.f_to, $wait.f_message);` ]
+			actor.calling := calling
+			let from calling
+			unless isCall [ `$from = nr_actor_address();` ]
+			let got 0
+			`
+				nr_Object_release($received.f_message);
+				$received.f_message = NULL;
+				$got = nr_take_now($from, &$received.f_message, &$received.f_sender, (int)$fair);
+			`
+			let took Bool == got 1
+			unless took [ stop ]
+			fair := 1
+			if isCall [ `nr_call_end($calling);`; actor.calling := nowhere ]
+			actor.program step received
+		]
 	]
 ]

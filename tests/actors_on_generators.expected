@@ -1,3 +1,6 @@
 0 2 4 6 
 sum 14
 POST /say 2 headers, body hello
+count 2
+count 1
+<count 3><count 2><count 1>

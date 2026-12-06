@@ -975,8 +975,7 @@ class Checker:
         elif m.name == "yield":
             self.check_yield(m, scope)
         elif m.name in ("send", "call"):
-            if m.name == "call":
-                self.check_wait(scope, m.line, "call")
+            self.check_wait(scope, m.line, m.name)
             to = self.type_of(a[0], scope)
             self.expect_address(to, m.line, m.name)
             want, given = self.classes.accepts(to), self.type_of(a[1], scope)
@@ -1012,12 +1011,12 @@ class Checker:
         return self.stores(yields, cls, arg)
 
     def check_wait(self, scope, line, what):
-        """receive or call: a yield of a Wait, answered with what was
-        Received. It goes to the actor running this, unless a generator on
-        the way names Wait."""
+        """receive, call or send: a yield of a Wait, answered with what was
+        Received (nothing, for a send). It goes to the actor running this,
+        unless a generator on the way names Wait."""
         gen = scope.generator
         if gen is None:
-            raise OutsideGenerator(line, f"{what} waits, so it runs only in an actor")
+            raise OutsideGenerator(line, f"{what} goes through the actor running it, so it runs only in an actor")
         self.mark_yields(scope)
         yields, answers = self.classes.generator_of(gen)
         if self.takes(yields, WAIT):

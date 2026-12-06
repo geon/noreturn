@@ -86,7 +86,7 @@ counted slots of each frame, but C compilers keep variables where they like.
 # Generators
 
 Planned 2026-12-05. Stages 1-4 are built (see the "as built" sections at
-the end of this part), except that `send` is still not a request. One feature in place of full continuations,
+the end of this part). One feature in place of full continuations,
 and the ground actors are rebuilt on.
 
 ## Why
@@ -344,11 +344,18 @@ given to `turn` as primitives (take from a mailbox, send, park, make ready).
   per wait. Both have `field message Object nil`, new: an Object field that
   starts as nil, so the records have prototypes. `:=` on an Object still
   holding nil now takes any class, as `let` did.
-- **`send` is not a request yet.** It goes straight to the mailbox. As a
-  yield, every method that sends would become a waiting frame on the heap,
-  and every stdout line would cross every generator on the way out. That is
-  the step that makes a method change only its receiver, so it is the next
-  question, to be measured.
+- **`send` is a request too** (Wait kind 3, answered at once), so code in a
+  generator changes nothing outside it: its sends go to whoever steps it,
+  and a driver naming Wait sees them (tests/actors_on_generators keeps the
+  lines a method sends to stdout instead of printing them). In an actor's
+  own Program, whose driver is always turn and sends at once, the emitter
+  sends directly instead: the same, without the yield. That is needed: as a
+  yield everywhere, a method that sends became a waiting frame on the heap,
+  so a hot method that rarely sends ran 30 times slower (b_rare, 10 million
+  calls: 0.03 -> 0.95 s), a send cost 55% more (b_send, a million: 0.11 ->
+  0.17 s) and a call 20%. Sent directly in Programs, all measured as before.
+  A method's versions are per generator class, so its Program version stays
+  plain C, and only its versions for generators wait.
 - **Every actor's block, and the main program, is a `Program`**
   (`Generator of Wait Received`); the checker gives the top level and actor
   blocks that generator class, so methods that wait are versioned by it, as

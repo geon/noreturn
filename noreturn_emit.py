@@ -1613,10 +1613,19 @@ class Frame:
                 raise CompileError(m.line, f"{m.name}: expected an Address, got {self.em.display(tt)}")
             c, t = self.expr(a[1])
             body = self.convert(c, t, "Object", None, depth, release)
-            if m.name == "send":
+            if m.name == "send" and self.scope.generator == "Program":
+                # The actor's own turn would send it at once and step on:
+                # done here, so code that sends needn't be a waiting frame.
                 self.emit(f"nr_send({to}, {body});", depth)
                 for r in release:
                     self.emit(r, depth)
+            elif m.name == "send":  # whoever steps the generator sees it, then the actor's turn sends it
+                self.emit("{", depth)
+                received = self.gen_wait(3, to, body, m.line, depth + 1)
+                self.emit(f"nr_R_Received_release({received});", depth + 1)  # nothing is answered
+                for r in release:
+                    self.emit(r, depth + 1)
+                self.emit("}", depth)
             else:  # the actor's turn sends it, from a reply address of its own
                 self.emit("{", depth)
                 received = self.gen_wait(2, to, body, m.line, depth + 1)
@@ -1645,8 +1654,8 @@ class Frame:
             raise not_yet(m.line, m.name)
 
     def gen_wait(self, kind, to, body, line, depth):
-        """receive (kind 1) or call (kind 2, of to with body, borrowed): a
-        yield of a Wait, to the actor's turn or a generator on the way that
+        """receive (kind 1), call (kind 2, of to with body, borrowed) or send
+        (kind 3, the same): a yield of a Wait, to the actor's turn or a generator on the way that
         names Wait. Returns a temporary holding what was Received, whose
         message the caller takes."""
         gen = self.scope.generator

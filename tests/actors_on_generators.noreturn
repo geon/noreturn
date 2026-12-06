@@ -86,3 +86,27 @@ frame while [ more top | more == top.fake.done false ] [ top |
 		]
 	top.fake step answer
 ]
+
+# A send in a generator is a yield too: it passes out to the actor, which
+# sends it, unless a generator class on the way names Wait. Then its driver
+# sees it: here the lines a method sends to stdout are kept, not printed.
+Int define countDown [ number |
+	frame while [ more method | more > method.number 0 ] [ method |
+		let line String
+		line append "count " append method.number
+		send stdout line
+		method.number - 1
+	]
+]
+let loud Numbers run 2 [ number | number countDown; yield number ]
+loud step
+let Quiet Generator of Wait Received
+let quiet Quiet run 3 [ number | number countDown ]
+let kept String
+frame while [ more top | more == top.quiet.done false ] [ top |
+	let wait top.quiet.yielded
+	top.kept append "<" append wait.message append ">"
+	let answer Received
+	top.quiet step answer
+]
+send stdout kept

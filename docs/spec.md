@@ -312,8 +312,10 @@ other. `Generator of Y` yields values of class Y and is stepped with nothing;
   it, to the actor, unless a generator class on the way names `Wait` (an
   Object doesn't: only `Wait`, or a closed Object listing it); its driver
   then answers them itself, as a test double: tests/actors_on_generators
-  runs std/http's `readFrom` on lines from an array. A `send` goes straight
-  to the mailbox, from the actor stepping it.
+  runs std/http's `readFrom` on lines from an array. `send` is a yield of a
+  Wait as well, answered at once: in a generator it goes to whoever steps
+  it, and a driver naming Wait gets it instead of the mailbox. In an
+  actor's own code it is sent at once.
 
 ## Actors
 

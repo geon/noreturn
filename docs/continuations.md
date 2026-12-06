@@ -202,8 +202,16 @@ given to `turn` as primitives (take from a mailbox, send, park, make ready).
    only in the block's own body and its control flow. The frame structs and
    step functions of stackless actors are the implementation. Tests:
    fibonacci, a tokenizer, lookahead and backtracking by copying.
-2. **Delegation.** Calls to methods that yield, with receivers and record
-   arguments moved; the frame-receiver error.
+2. **Delegation.** Methods that yield. Revised after stage 1, which copies
+   by moving pointers between frames: the run time already delegates (a
+   method that yields is one more waiting frame in the generator's chain),
+   so what is left is the checker and one pointer. A method is checked once
+   per generator class it yields to, taken from its caller; a call to one
+   that yields, where no generator runs it, is a compile error. A call that
+   can yield with a path receiver through an array copies the element out
+   and back, since a pointer into the array's buffer can't be moved to a
+   copy; every other call keeps its pointer. The moves for everything else,
+   and the frame-receiver error, aren't needed.
 3. **Pass-through.** `step` on a generator whose block can yield classes
    its class doesn't name.
 4. **Actors on generators.** The request classes, `turn` in noreturn, the
@@ -266,6 +274,30 @@ given to `turn` as primitives (take from a mailbox, send, park, make ready).
 - Answers and yielded values are typed struct members, not boxes. A step
   still allocates the frames it enters: a `while` or `for` block's frame,
   each time round, when the yield is inside it.
+
+## Stage 2 as built (2026-12-06)
+
+- **Methods yield.** `check_method` takes the caller's generator class.
+  The first check of a version says whether it yields (a yield in it or
+  in a block written in it, or a call to a method that yields:
+  `Checker.method_yields`, marked up the scopes by `mark_yields`). One that
+  yields is checked again per generator class it yields to, and the
+  emitter keys its versions by that class too (`Emitter.method_key`,
+  `yields_to`); one that doesn't stays one version. A call to one that
+  yields where no generator runs is `OutsideGenerator`, a compile error,
+  except in methods nothing calls, which are dropped instead of checked.
+- **Array elements are copied out and back** (`Frame.send_copied`): in a
+  generator, a call that waits on a path receiver through an array runs
+  on a copy held in the frame, and the copy goes back to the element as
+  it is then. Without it, tests/yielding's copies come out 22 and 2 where
+  21 and 1 are right: the copy changed the buffer it shared.
+- Still a pointer into a buffer across a yield: `items.0 match value` with
+  a case that yields. Not handled yet.
+- Tested in tests/yielding.noreturn (a method yielding words, Hanoi by
+  recursion, a copy taken deep in it, the array case, one method for two
+  generator classes); clean under AddressSanitizer and `leaks`. The
+  benchmarks and the actor examples measured the same before and after
+  stage 1.
 
 # Stackless actors
 

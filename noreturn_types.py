@@ -29,6 +29,10 @@ def c_names(text):
     return C_NAME_RE.findall(text)
 
 
+class OutsideGenerator(CompileError):
+    """A method that yields, called where no generator runs it."""
+
+
 class Scope:
     """The variables of one frame. A method's or block's parent is the top
     level of its file, whose values it reads; a block also knows the scope it
@@ -43,6 +47,9 @@ class Scope:
         self.frame_class = None    # the class of `frame` here, once something uses it
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
         self.generator = None   # the generator class a yield here goes to: a run block's, and its blocks'
+        self.yields = False     # something here yields: a yield, or a call to a method that yields
+        self.method_name = None  # a method's scope: its name, and where the call that checked it is
+        self.called_at = None
         # A module's top-level values that methods and formats read, or other
         # modules import: the back end makes them globals.
         self.shared = set()
@@ -404,6 +411,12 @@ class Checker:
                         if msg.name in ("define", "format"):
                             self.block_module[id(msg.args[-1])] = k
         self.checked_methods = set()  # (method name, receiver class, given): bodies already checked
+        # (method name, receiver class, given) -> whether that version yields,
+        # once its first check has said. One that yields is checked again per
+        # generator class it yields to: (name, class, given, generator) in
+        # checked_methods.
+        self.method_yields = {}
+        self.journal = None  # while it is a list: the method instances made, to take back
         self.checked_blocks = set()
         # (id of a block Arg, id of the scope it is written in) -> every scope it was
         # checked in. A block inside a method is checked once per class the method is.
@@ -539,7 +552,15 @@ class Checker:
             if self.classes.unbound(cls) or {None, "Block"} & set(block.param_classes[1:]):
                 continue
             declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
-            self.check_method(name, cls, declared, block.line)
+            journal, self.journal = self.journal, []
+            try:
+                self.check_method(name, cls, declared, block.line)
+            except OutsideGenerator:
+                # It yields, and no generator calls it: nothing runs it.
+                for block_id, instance in self.journal:
+                    self.method_instances[block_id].remove(instance)
+            finally:
+                self.journal = journal
         # A format no append reached is still checked, on the class it is given to.
         for cls, block in self.classes.formats:
             if cls not in self.format_scopes:
@@ -813,7 +834,10 @@ class Checker:
         self.check_stmts(stmts, scope)
         self.loops = loops
 
-    def check_method(self, name, cls, arg_types, line, arg_nodes=()):
+    def check_method(self, name, cls, arg_types, line, arg_nodes=(), generator=None):
+        """Check a call of a method, made where generator (a class, or None)
+        runs. Returns whether that version of the method yields: None while
+        that isn't known yet, inside its own first check."""
         block = self.classes.find_method(cls, name)
         if block is None:
             raise CompileError(line, f"{cls} does not understand '{name}'")
@@ -843,14 +867,28 @@ class Checker:
             if want in (None, "Block"):
                 given.append(got)
         given = tuple(given)
-        key = (name, cls, tuple(map(use_key, given)))
+        # A version that yields is checked once per generator class it yields
+        # to; the first check, with its caller's, says whether it does.
+        base = (name, cls, tuple(map(use_key, given)))
+        yields = self.method_yields.get(base)
+        if yields is False:
+            return False
+        if yields and generator is None:
+            raise OutsideGenerator(line, f"{name} yields, so it runs only in a generator's block, "
+                                         "or in a method one runs")
+        key = base + (generator,) if yields else base
         if key in self.checked_methods:
-            return
+            return yields
         self.checked_methods.add(key)
         scope = Scope(self.home(block), cls=cls)
+        scope.generator = generator
+        scope.method_name, scope.called_at = name, line
         scope.receiver_name = params[0]
         scope.vars.update(zip(params, types))
-        self.method_instances.setdefault(id(block), []).append((cls, given, scope))
+        instance = (cls, given, scope)
+        self.method_instances.setdefault(id(block), []).append(instance)
+        if self.journal is not None:
+            self.journal.append((id(block), instance))
         loops, self.loops = self.loops, 0
         try:
             self.check_stmts(stmts, scope)
@@ -859,8 +897,20 @@ class Checker:
             # call is where to look, and the method's line says why.
             if e.file == getattr(line, "file", None):
                 raise
-            raise CompileError(line, f"{name}: {e.msg} (at {e.file or 'the main file'}, line {int(e.line)})")
+            raise type(e)(line, f"{name}: {e.msg} (at {e.file or 'the main file'}, line {int(e.line)})")
         self.loops = loops
+        if key == base:
+            self.method_yields[base] = scope.yields
+            if scope.yields:
+                self.checked_methods.add(base + (generator,))
+        return scope.yields
+
+    def mark_yields(self, scope):
+        """Something in scope yields: so does each scope it is written in, up to
+        its method or file."""
+        while scope is not None:
+            scope.yields = True
+            scope = scope.creator
 
     # -- messages
 
@@ -930,12 +980,20 @@ class Checker:
     def check_yield(self, m, scope):
         """yield message, or yield message answer: message goes to whoever steps
         the generator, as what it yields; the answer comes back as its answer
-        class. Only in a generator's run block and the blocks written in it,
-        for now: not in a method."""
+        class. In a generator's run block, the blocks written in it, and the
+        methods they call, which yield to their caller's generator."""
         if not scope.generator:
-            raise CompileError(m.line, "yield: only in a generator's block and the blocks written in it, "
-                                       "not yet in a method; as in: let numbers Numbers run 0 [ number | ... "
-                                       "yield number ]")
+            method = scope
+            while method.creator is not None:
+                method = method.creator
+            if method.method_name:
+                raise OutsideGenerator(m.line, f"yield: {method.method_name} yields, so it runs only in a "
+                                               f"generator's block, or in a method one runs; it is called "
+                                               f"outside one at line {int(method.called_at)}")
+            raise CompileError(m.line, "yield: only in a generator's block, the blocks written in it and "
+                                       "the methods they call; as in: let numbers Numbers run 0 [ number | "
+                                       "... yield number ]")
+        self.mark_yields(scope)
         yields, answers = self.classes.generator_of(scope.generator)
         message = self.type_of(m.args[0], scope)
         self.expect_store(yields, message, m.args[0], m.line, f"yield: {scope.generator} yields {yields}, so")
@@ -1060,7 +1118,8 @@ class Checker:
         if t in self.classes.frames and any(isinstance(g, str) and g in self.classes.frames for g in args):
             raise CompileError(line, f"{name}: a message to a frame can't be given a frame too")
         if name in OPERATORS and isinstance(t, str) and self.classes.find_method(t, name):
-            self.check_method(name, t, args, line, m.args)  # the class's own operator
+            if self.check_method(name, t, args, line, m.args, scope.generator):  # the class's own operator
+                self.mark_yields(scope)
             return
         # A block goes to a method's Block parameter, or to a message that runs it.
         runs = {"do": 0, "run": 1}
@@ -1157,7 +1216,8 @@ class Checker:
         else:
             if not isinstance(t, str):
                 raise CompileError(line, f"{name_of(t)} does not understand '{name}'")
-            self.check_method(name, t, args, line, m.args)
+            if self.check_method(name, t, args, line, m.args, scope.generator):
+                self.mark_yields(scope)
 
 
 def check(modules, closed=None):

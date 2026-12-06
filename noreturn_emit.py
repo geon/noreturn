@@ -307,13 +307,22 @@ class Emitter:
                         # A version for an abstract class is never called: no value has its class.
                         if self.classes.has_prototype(cls) or cls in self.classes.frames:
                             fn = f"nr_m_{cls}_{OPERATOR_NAMES.get(m.args[0].val, m.args[0].val)}"
-                            if given:
+                            generator = self.yields_to(scope)
+                            if given or generator:
                                 fn = self.new_name(fn + "_")
-                            self.method_names[self.method_key(m.args[1], cls, given)] = fn
+                            self.method_names[self.method_key(m.args[1], cls, given, generator)] = fn
 
     @staticmethod
-    def method_key(block, cls, given):
-        return (id(block), cls, tuple(map(use_key, given)))
+    def method_key(block, cls, given, generator=None):
+        """What tells a method's versions apart: its receiver class, what its
+        parameters typed by use are given, and the generator class it yields
+        to, if it yields."""
+        return (id(block), cls, tuple(map(use_key, given)), generator)
+
+    @staticmethod
+    def yields_to(scope):
+        """The generator class a method's version yields to, or None if it doesn't yield."""
+        return scope.generator if scope.yields else None
 
     # -- the program
 
@@ -584,10 +593,10 @@ class Emitter:
         block = m.args[1]
         params, stmts = block.val
         for cls, given, scope in self.checker.method_instances.get(id(block), []):
-            name = self.method_names.get(self.method_key(block, cls, given))
+            key = self.method_key(block, cls, given, self.yields_to(scope))
+            name = self.method_names.get(key)
             if name:
-                Frame(self, name, scope, params[0], params[1:], stmts, cls=cls,
-                      key=self.method_key(block, cls, given)).generate()
+                Frame(self, name, scope, params[0], params[1:], stmts, cls=cls, key=key).generate()
 
 
 class Frame:
@@ -909,6 +918,9 @@ class Frame:
                     p, t = self.path_ref(root, segs, s.line)
                     self.gen_match_message(p, m, depth)
                     continue
+                if self.scope.generator and self.waits_through_array(root, segs, m, s.line):
+                    self.send_copied(root, segs, m, s.line, depth)
+                    continue
                 # The arguments are read before the place is made unique.
                 args = self.args(m, depth)
                 p, t = self.path_ref(root, segs, s.line)
@@ -917,6 +929,40 @@ class Frame:
                 self.places.add(pe.strip("@"))
                 self.send(pe, t, m, args, depth + 1)
                 self.emit("}", depth)
+
+    def waits_through_array(self, root, segs, m, line):
+        """Whether m, sent to the place segs name, calls a method that waits,
+        through an array's element: a pointer to the element, held across a
+        yield, would point into a buffer a copy of the generator shares."""
+        _, t = self.var(root, line)
+        through = False
+        for g in segs:
+            through = through or self.classes.is_array(t)
+            _, t = self.path_read_from("x", t, [g], line)
+        if not through or (m.name in BUILTINS and m.name not in OPERATORS):
+            return False
+        found = self.callee(t, m)
+        return found is not None and found[2] in self.em.waiting
+
+    def send_copied(self, root, segs, m, line, depth):
+        """m sent to a copy of the element segs name, which goes back once the
+        method is done, to the element as it is then: a frame, which a copy of
+        the generator copies, holds it meanwhile."""
+        args = self.args(m, depth)
+        c, t = self.path_read(root, segs, line)
+        self.emit("{", depth)
+        held = self.decl(self.em.ctype(t, line), c, depth + 1)
+        heap = self.em.managed(t)
+        if heap:
+            self.emit(f"{heap}_retain({held});", depth + 1)
+            self.own(held, heap)
+        self.send(f"&{held}", t, m, args, depth + 1)
+        p, _ = self.path_ref(root, segs, line)
+        if heap:
+            self.emit(f"{heap}_assign({p}, {held}); {heap}_release({held});", depth + 1)
+        else:
+            self.emit(f"*{p} = {held};", depth + 1)
+        self.emit("}", depth)
 
     def copy_to(self, target, t, c, depth):
         fn = self.em.managed(t)
@@ -1362,17 +1408,30 @@ class Frame:
         else:
             self.emit(call + ";", depth)
 
-    def gen_call(self, p, t, m, args, depth):
-        """A method of the receiver's class: its version for that class, and for
-        what its parameters typed by use are given, called directly."""
+    def callee(self, t, m):
+        """The method m calls on a value of class t: (its block, its declared
+        parameter classes, the key of the version called), or None for a
+        built-in message."""
         block = self.classes.find_method(t, m.name)
         if block is None:
-            raise CompileError(m.line, f"{self.em.display(t)} does not understand '{m.name}'")
+            return None
         declared = [c if c in (None, "Block") else self.classes.resolve(t, c) or "Object"
                     for c in block.param_classes[1:]]
         given = tuple(self.em.checker.type_of(a, self.scope) for a, want in zip(m.args, declared)
                       if want in (None, "Block"))
-        fn = self.em.method_names.get(self.em.method_key(block, t, given))
+        yields = self.em.checker.method_yields.get((m.name, t, tuple(map(use_key, given))))
+        key = self.em.method_key(block, t, given, self.scope.generator if yields else None)
+        return block, declared, key
+
+    def gen_call(self, p, t, m, args, depth):
+        """A method of the receiver's class: its version for that class, and for
+        what its parameters typed by use are given, and the generator it yields
+        to, called directly."""
+        found = self.callee(t, m)
+        if found is None:
+            raise CompileError(m.line, f"{self.em.display(t)} does not understand '{m.name}'")
+        block, declared, key = found
+        fn = self.em.method_names.get(key)
         if fn is None:
             raise CompileError(m.line, f"{self.em.display(t)} {m.name}: no version was checked")
         a, release = [], []
@@ -1387,7 +1446,7 @@ class Frame:
                 raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
             c = self.convert(c, at, want, f"{m.name}: {param} is {self.em.display(want)}, got %s", depth, release)
             a.append(f"&{c}" if self.classes.is_record(want) else c)
-        self.invoke(fn, [p] + a, self.em.method_key(block, t, given) in self.em.waiting, m.line, depth)
+        self.invoke(fn, [p] + a, key in self.em.waiting, m.line, depth)
         for r in release:
             self.emit(r, depth)
 

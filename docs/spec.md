@@ -280,7 +280,10 @@ other. `Generator of Y` yields values of class Y and is stepped with nothing;
   A block sees nothing around it, so they are what it needs.
 - `yield message` hands message to whoever steps the generator, and waits;
   `yield message answer` binds the answer it is stepped with. A yield goes
-  in a generator's block and the blocks written in it, not in a method.
+  in a generator's block, the blocks written in it, and the methods they
+  call: a method that yields yields to its caller's generator, and is
+  compiled once per generator class it yields to. Calling one where no
+  generator runs it is a compile error.
 - `gen step`, or `gen step answer`, runs it to its next yield or to the end
   of its block. `gen.yielded` is what it last yielded (its class's prototype
   before any), and `gen.done` is true once the block has ended. Stepping one

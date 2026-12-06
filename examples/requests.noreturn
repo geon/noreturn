@@ -1,0 +1,115 @@
+# requests.noreturn: std/http's request reader as a generator. Where
+# readFrom calls a connection for each line and for the body, the parser here
+# yields what it needs, an Int as a connection takes it (0 the next line, n
+# the next n bytes), and is answered with the String, or nil once the input
+# has ended. It yields each Request it reads, and goes on to the next, as on
+# a connection kept alive. The driver here answers from a String.
+
+import "stdio" stdout
+import "http" Request Header Answer
+
+let Want Object of Int Request
+let Parser Generator of Want Answer
+
+# What the parser got when it asked: the text, or ended if the input has.
+let Input Record
+	field text String
+	field ended Bool
+
+# `input ask size`: the next line (size 0) or the next size bytes, from
+# whoever steps the generator.
+Input define ask [ input size Int |
+	yield size reply
+	frame match reply
+		String [ method text | method.input.text := text ]
+		Nil [ method | method.input.ended := true ]
+]
+
+# `request readHeaders`: header lines, up to an empty one.
+Request define readHeaders [ request |
+	let reading true
+	frame while [ more method | more := method.reading ] [ method |
+		let line Input
+		line ask 0
+		let blank Bool == line.text.length 0
+		method.reading == blank false
+		frame if method.reading [ pass | pass.method.request.headers pushLine pass.line.text ]
+		frame if line.ended [ pass | pass.method.request.complete := false ]
+	]
+]
+
+# `request readAsking`: the request line, the headers, then the body.
+Request define readAsking [ request |
+	let first Input
+	first ask 0
+	request readRequestLine first.text
+	frame if request.complete [ method | method.request readHeaders ]
+	let size 0
+	let found Header
+	found find request.headers [ answer header | answer == header.name "content-length" ]
+	size parse found.value
+	let hasBody Bool > size 0
+	hasBody && request.complete
+	frame if hasBody [ method |
+		let body Input
+		body ask method.size
+		method.request.body := body.text
+		frame if body.ended [ pass | pass.method.request.complete := false ]
+	]
+]
+
+# Requests, one after another, until one isn't complete.
+let requests Parser run true [ reading |
+	frame while [ more pass | more := pass.reading ] [ pass |
+		let request Request
+		request readAsking
+		pass.reading := request.complete
+		frame if pass.reading [ method | yield method.request ]
+	]
+]
+
+# The driver: what the client sent, answered a line or some bytes at a time.
+let input String
+input append "GET /messages?after=2 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+input append "POST /say HTTP/1.1\r\nContent-Length: 5\r\nContent-Type: text/plain\r\n\r\nhello"
+input append "GET / HTTP/1.1\r\n"
+let position 0
+frame while [ more top | more == top.requests.done false ] [ top |
+	let want top.requests.yielded
+	frame match want
+		Int [ case size |
+			let answer Answer
+			let from case.top.position
+			let lineEnd -1
+			lineEnd indexOfFrom case.top.input "\r\n" from
+			let until lineEnd
+			let skip 2
+			let sized Bool > size 0
+			frame if sized [ method |
+				method.until := method.from + method.size
+				method.skip := 0
+			]
+			let ended Bool < until 0
+			let short Bool > until case.top.input.length
+			ended || short
+			frame unless ended [ method |
+				let text String
+				text slice method.case.top.input method.from method.until
+				method.answer := text
+				method.case.top.position := method.until + method.skip
+			]
+			case.top.requests step answer
+		]
+		Request [ case request |
+			let type String
+			type headerFrom request "content-type"
+			let line String
+			line append request.method append " " append request.path append " " append request.headers.length append " headers"
+			line append ", type " append type append ", body " append request.body
+			send stdout line
+			case.top.requests step nil
+		]
+]
+let line String
+line append "ended at " append position append " of " append input.length
+send stdout line

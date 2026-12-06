@@ -283,11 +283,11 @@ class RecordingChecker(Checker):
             for scope in self.block_scopes.get(key, [])[before:]:
                 self.bind_params(scope, fn[1])
 
-    def check_method(self, name, cls, arg_types, line, arg_nodes=()):
+    def check_method(self, name, cls, arg_types, line, arg_nodes=(), generator=None):
         block = self.classes.find_method(cls, name)
         before = len(self.method_instances.get(id(block), ()))
         try:
-            super().check_method(name, cls, arg_types, line, arg_nodes)
+            return super().check_method(name, cls, arg_types, line, arg_nodes, generator)
         finally:
             if block is not None:
                 for _, _, scope in self.method_instances.get(id(block), [])[before:]:

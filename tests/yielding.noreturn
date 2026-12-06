@@ -1,0 +1,96 @@
+# yielding.noreturn: methods that yield, to the generator their caller runs
+# in: a word splitter, recursion (the moves of the towers of Hanoi), copies
+# taken part way through, and a method that yields on an array's element.
+
+import "stdio" stdout
+
+let Strings Array of String
+let Numbers Generator of Int
+let Words Generator of String
+
+# `text yieldWords`: each word of text, split at spaces.
+String define yieldWords [ text |
+	let parts Strings
+	parts split text " "
+	frame for parts [ pass part | yield part ]
+]
+
+let words Words run "one two three" [ text | text yieldWords ]
+let line String
+frame for words [ top word | top.line append "<" append word append ">" ]
+send stdout line
+
+# `disks hanoi from to via`: the moves that take disks from peg from to peg
+# to, each yielded as from * 10 + to.
+Int define hanoi [ disks from Int to Int via Int |
+	let some Bool > disks 0
+	frame if some [ method |
+		let fewer method.disks - 1
+		fewer hanoi method.from method.via method.to
+		let move method.from * 10 + method.to
+		yield move
+		fewer hanoi method.via method.to method.from
+	]
+]
+
+let moves Numbers run 3 [ disks | disks hanoi 1 3 2 ]
+line := ""
+frame for moves [ top move | top.line append move append " " ]
+send stdout line
+
+# A copy taken three moves in, deep in the recursion, goes on on its own.
+moves step
+moves step
+moves step
+let rest moves
+moves step
+line := ""
+line append moves.yielded append " | "
+frame for rest [ top move | top.line append move append " " ]
+send stdout line
+
+# A method that yields on an element of an array: the element is copied
+# out and back, so a copy of the generator taken at the yield doesn't share
+# the array's buffer with the original.
+let Counter Record
+	field count Int
+	field name String
+let Counters Array of Counter
+Counter define tick [ counter |
+	yield counter.count
+	counter.count + 1
+	counter.name append "+"
+]
+let ticks Numbers run Counters [ counters |
+	counters push Counter
+	counters push Counter
+	counters.0 tick
+	counters.1 tick
+	counters.0 tick
+	let total counters.0.count * 10 + counters.1.count
+	yield total
+	frame for counters [ pass counter | yield counter.name.length ]
+]
+ticks step
+let other ticks
+frame for ticks [ top value | top.line := ""; top.line append "ticks " append value; send stdout top.line ]
+frame for other [ top value | top.line := ""; top.line append "other " append value; send stdout top.line ]
+
+# One method, two generator classes: each gets its own version.
+Int define countTo [ number limit Int |
+	frame while [ more method | more < method.number method.limit ] [ method |
+		yield method.number
+		method.number + 1
+	]
+]
+let Totals Generator of Int Int
+let counting Numbers run 0 [ number | number countTo 3 ]
+let answered Totals run 0 [ number | number countTo 2 ]
+line := ""
+frame for counting [ top number | top.line append number append " " ]
+line append answered.yielded
+answered step 7
+line append " " append answered.yielded
+answered step 7
+line append " " append answered.done
+send stdout line

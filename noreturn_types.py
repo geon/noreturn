@@ -33,6 +33,11 @@ class OutsideGenerator(CompileError):
     """A method that yields, called where no generator runs it."""
 
 
+# The prelude's classes for actors: an actor's block runs as a Program, which
+# yields a Wait for receive and call and is answered with what was Received.
+PROGRAM, WAIT, RECEIVED = "Program", "Wait", "Received"
+
+
 class Scope:
     """The variables of one frame. A method's or block's parent is the top
     level of its file, whose values it reads; a block also knows the scope it
@@ -153,6 +158,8 @@ class Classes:
                     if len(m.args) > 2:
                         d = m.args[2]
                         given = {"int": "Int", "float": "Float"}.get(d.kind, "Bool")
+                        if d.val == "nil" and fcls == OBJECT:
+                            given = OBJECT  # `field message Object nil`: an Object that starts as nil
                         if given != fcls:
                             raise CompileError(m.line, f"field {name}: {fcls}, so it can't start as {d.val}")
                         self.defaults[(cls, name)] = d
@@ -341,7 +348,8 @@ class Classes:
             return cls in self.elem
         if self.is_record(cls):
             return (cls != "Record" and not self.unbound(cls)
-                    and all(self.has_prototype(self.resolve(cls, c)) for _, c in self.fields[cls]))
+                    and all(self.has_prototype(self.resolve(cls, c)) or self.default(cls, n) is not None
+                            for n, c in self.fields[cls]))
         if cls in self.closed:  # its prototype is nil, if it may hold nil
             return "Nil" in self.closed[cls]
         if self.is_generator(cls):  # an ended generator, once it says what it yields
@@ -358,7 +366,7 @@ class Classes:
             return f"; bind its parameters with of: let Mine {cls} of {' '.join(self.unbound(cls))}"
         if self.is_record(cls):
             for n, c in self.fields[cls]:
-                if not self.has_prototype(self.resolve(cls, c)):
+                if not self.has_prototype(self.resolve(cls, c)) and self.default(cls, n) is None:
                     return f"; its field {n} holds {c}, which has none"
         return ""
 
@@ -401,6 +409,7 @@ class Checker:
         self.scopes = []
         for _ in modules:
             self.scopes.append(Scope())
+            self.scopes[-1].generator = PROGRAM  # the main program is an actor
         self.main = self.scopes[-1]
         # A method or format block sees the top level of the module that defines it.
         self.block_module = {}
@@ -966,8 +975,8 @@ class Checker:
         elif m.name == "yield":
             self.check_yield(m, scope)
         elif m.name in ("send", "call"):
-            if m.name == "call" and scope.generator:
-                raise CompileError(m.line, "call inside a generator: not supported yet")
+            if m.name == "call":
+                self.check_wait(scope, m.line, "call")
             to = self.type_of(a[0], scope)
             self.expect_address(to, m.line, m.name)
             want, given = self.classes.accepts(to), self.type_of(a[1], scope)
@@ -977,8 +986,7 @@ class Checker:
             if m.name == "call" and a[2].val not in scope.vars:
                 scope.vars[a[2].val] = OBJECT  # an address says what it takes, not what it answers
         elif m.name == "receive":
-            if scope.generator:
-                raise CompileError(m.line, "receive inside a generator: not supported yet")
+            self.check_wait(scope, m.line, "receive")
             name = a[0].val
             if name not in scope.vars:
                 scope.vars[name] = scope.accepts  # what the actor takes: checked as it comes
@@ -994,6 +1002,30 @@ class Checker:
             for name in c_names(a[0].val):
                 if scope.lookup(name) is None:
                     raise CompileError(m.line, f"C text: ${name} is no variable here")
+
+    def takes(self, yields, cls, arg=None):
+        """Whether a generator yielding yields takes a yield of cls, rather
+        than letting it pass out. A Wait only where it is named, not by an
+        Object: it goes to the actor unless a generator says it handles it."""
+        if cls == WAIT:
+            return yields == WAIT or WAIT in self.classes.closed.get(yields, ())
+        return self.stores(yields, cls, arg)
+
+    def check_wait(self, scope, line, what):
+        """receive or call: a yield of a Wait, answered with what was
+        Received. It goes to the actor running this, unless a generator on
+        the way names Wait."""
+        gen = scope.generator
+        if gen is None:
+            raise OutsideGenerator(line, f"{what} waits, so it runs only in an actor")
+        self.mark_yields(scope)
+        yields, answers = self.classes.generator_of(gen)
+        if self.takes(yields, WAIT):
+            if answers != RECEIVED:
+                raise CompileError(line, f"{what}: {gen} yields {WAIT}, so it is answered with {RECEIVED}, "
+                                         f"not {answers}")
+        else:
+            self.add_pass(gen, WAIT, RECEIVED, line)
 
     def check_passing(self, m, scope, message):
         """yield message answer, where the generator's class doesn't name
@@ -1031,12 +1063,12 @@ class Checker:
             return
         outer = scope.generator
         for request, (answer, at) in passing.items():
-            if outer is None:
+            if outer is None or (outer == PROGRAM and request != WAIT):
                 raise OutsideGenerator(line, f"{what}: a {gen} can yield {request} (line {int(at)}), which "
                                              f"{gen} doesn't name; it is stepped only in a generator whose "
                                              f"class names {request}")
             yields, answers = self.classes.generator_of(outer)
-            if self.fits(yields, request):
+            if self.takes(yields, request):
                 if answer != "Nil" and not self.fits(answer, answers):
                     raise CompileError(line, f"{what}: a {gen} can yield {request} (line {int(at)}), answered "
                                              f"with {name_of(answer)}; {outer} is answered with {answers}")
@@ -1048,8 +1080,9 @@ class Checker:
         """yield message, or yield message answer: message goes to whoever steps
         the generator, as what it yields; the answer comes back as its answer
         class. In a generator's run block, the blocks written in it, and the
-        methods they call, which yield to their caller's generator."""
-        if not scope.generator:
+        methods they call, which yield to their caller's generator. An
+        actor's own Program takes only what receive and call yield."""
+        if scope.generator in (None, PROGRAM):
             method = scope
             while method.creator is not None:
                 method = method.creator
@@ -1063,7 +1096,7 @@ class Checker:
         self.mark_yields(scope)
         yields, answers = self.classes.generator_of(scope.generator)
         message = self.type_of(m.args[0], scope)
-        if not self.stores(yields, message, m.args[0]):
+        if not self.takes(yields, message, m.args[0]):
             self.check_passing(m, scope, message)
             return
         if len(m.args) > 1:
@@ -1251,7 +1284,7 @@ class Checker:
         elif name == "run":
             self.expect_address(t, line, "run receiver")
             # The block is the actor's: what it receives is what the address takes.
-            self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t), None)
+            self.check_function(args[1], [args[0]], line, "run", self.classes.accepts(t), PROGRAM)
         elif name == "step" and self.classes.is_generator(t) and not self.classes.find_method(t, name):
             answers = self.classes.generator_of(t)[1]
             if args:

@@ -1,0 +1,88 @@
+# actors_on_generators.noreturn: receive and call are yields of the prelude's Wait, which
+# goes to the actor running the code, the turn of its Program, unless a
+# generator on the way names Wait and answers it itself.
+
+import "stdio" stdout
+import "http" Request
+import "network" Connection
+
+let Numbers Generator of Int
+let Strings Array of String
+
+let Doubler Address of Int
+let doubler Doubler run Nil [ _ |
+	frame loop [ pass |
+		receive number sender
+		number * 2
+		send sender number
+	]
+]
+
+# A generator that calls an actor: the call passes out, through the for
+# stepping it, to the main program's turn.
+let doubles Numbers run 0 [ number limit Int |
+	frame while [ more pass | more < pass.number pass.limit ] [ pass |
+		let twice 0
+		call doubler pass.number twice
+		yield twice
+		pass.number + 1
+	]
+] 4
+let line String
+frame for doubles [ top number | top.line append number append " " ]
+send stdout line
+
+# An actor that steps one: the same, from its own turn.
+let Summer Address of Int
+let summer Summer run Nil [ _ |
+	receive start asker
+	let sum 0
+	let numbers Numbers run 1 [ number |
+		frame loop [ pass |
+			let twice 0
+			call doubler pass.number twice
+			yield twice
+			pass.number + 1
+		]
+	]
+	numbers step
+	numbers step
+	sum + numbers.yielded
+	numbers step
+	sum + numbers.yielded
+	send asker sum
+]
+let total 0
+call summer 0 total
+line := ""
+line append "sum " append total
+send stdout line
+
+# One whose class names Wait answers the calls itself: std/http's readFrom,
+# unchanged, reads a request from lines in an array, no network involved.
+let Feed Object of Wait Request
+let Fake Generator of Feed Received
+let nowhere Connection
+let fake Fake run Request [ request connection Connection |
+	request readFrom connection
+	yield request
+] nowhere
+let input Strings
+input push "POST /say HTTP/1.1" push "Host: example" push "Content-Length: 5" push "" push "hello"
+let next 0
+frame while [ more top | more == top.fake.done false ] [ top |
+	let answer Received
+	frame match top.fake.yielded
+		Wait [ case wait |
+			let index case.top.next
+			case.answer.message := case.top.input.index
+			case.top.next + 1
+		]
+		Request [ case request |
+			case.top.line := ""
+			case.top.line append request.method append " " append request.path append " "
+			case.top.line append request.headers.length append " headers, body " append request.body
+			send stdout case.top.line
+		]
+	top.fake step answer
+]

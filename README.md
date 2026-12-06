@@ -72,7 +72,7 @@ let Line Record
 	field end Point
 ```
 
-A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A field can start at another number or Bool, written after its class: `field step Int 1`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
+A new record holds each field's prototype: `let p Point` is `{x: 0, y: 0}`. A field can start at another number or Bool, written after its class: `field step Int 1`, and an Object field can start as nil: `field message Object nil`. A record is a value like any other: `let q p` is a copy, and `==` compares the fields. A record class can't hold one of its own: its prototype would never end. See `examples/records.noreturn`.
 
 A class can leave classes open with `param`, and copies bind them with `of`, in order. Fields and method parameters of the class and its copies can use a parameter's name as a class:
 
@@ -341,6 +341,8 @@ let now fibs.yielded                  # 1; fibs.done is true once the block has 
 A method can yield too, to the generator its caller runs in, so a recursive walk is a recursive method: `disks hanoi 1 3 2`, called in a generator's block, yields every move (`tests/yielding.noreturn`). Calling a method that yields outside a generator is a compile error.
 
 A yield of a class the generator's class doesn't name passes out, through whoever steps it, to the nearest generator whose class names it: a `Generator of Int` can `yield "log line"` to the `Generator of String` stepping it, or ask `let reply 0` then `yield "how many?" reply` of one answered with Ints. The yield says what the answer is (`tests/passing.noreturn`).
+
+Actors run on generators: an actor's block is a generator, `receive` and `call` yield what it waits for, and the prelude's `Actor turn`, written in noreturn, answers from the mailboxes. So a generator can call an actor (the call passes out to the actor stepping it), and a generator whose class names the prelude's `Wait` answers receives and calls itself: `std/http`'s `readFrom`, unchanged, can read a request from an array (`tests/actors_on_generators.noreturn`).
 
 A generator can be answered: `Generator of Int Int` is stepped with an Int, which `yield total amount` puts in amount. A generator is a value, so a copy goes on from where it was, on its own: `let saved lexer`, try something, and `lexer := saved` to go back. See `tests/generators.noreturn`.
 

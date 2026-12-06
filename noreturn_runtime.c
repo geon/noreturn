@@ -224,9 +224,10 @@ NR_FN NrBox *nr_box_new(int cls, size_t size) {
     b->cls = cls;
     return b;
 }
-/* p := v: a value keeps its class, so v must be of the class p holds. */
+/* p := v: a value keeps its class, so v must be of the class p holds; a
+ * place still nil (a field that starts as nil) takes any. */
 NR_FN void nr_Object_set(NrBox **p, NrBox *v) {
-    if (nr_class_of(*p) != nr_class_of(v))
+    if (*p && nr_class_of(*p) != nr_class_of(v))
         nr_fail(":=: this is %s, cannot hold %s", nr_class_name(nr_class_of(*p)), nr_class_name(nr_class_of(v)));
     nr_Object_assign(p, v);
 }
@@ -245,15 +246,17 @@ NR_FN void nr_Object_let(NrBox **p, NrBox *v, const char *name) {
  * use the mailbox of the actor running them. Messages are Objects.
  *
  * Every actor is a task, and so is the main program. A task has no stack of
- * its own: it is a chain of frames on the heap, each a generated struct
- * holding a waiting method's or block's variables, and a step function that
- * runs it from where it last stopped (NrFrame). Code that can't wait is plain
- * C, run on the worker's stack by the step that calls it. Worker threads, one
- * per processor, take ready tasks from their run queues and step their
- * innermost frame until the task waits or ends, so actors run side by side.
- * A task that receives on an empty mailbox returns to its worker, and is
- * queued again when a message arrives. The process's own thread only waits
- * for the end.
+ * its own: its block runs as a generator (see generators below), a chain of
+ * frames on the heap, each a generated struct holding a waiting method's or
+ * block's variables, and a step function that runs it from where it last
+ * stopped (NrFrame). Code that can't wait is plain C, run on the worker's
+ * stack by the step that calls it. receive and call yield what they wait
+ * for, and the prelude's Actor turn, run by the worker, answers from the
+ * mailboxes until one is empty. Worker threads, one per processor, take
+ * ready tasks from their run queues and give each a turn, so actors run
+ * side by side. A task whose program waits on an empty mailbox returns to
+ * its worker, and is queued again when a message arrives. The process's own
+ * thread only waits for the end.
  *
  * Nothing is kept under one lock, so that workers doing unrelated things
  * don't wait for each other:
@@ -282,16 +285,14 @@ typedef enum { NR_PLAIN, NR_ACTOR, NR_STDOUT, NR_STDERR } NrKind;
 /* A frame of a task: generated structs begin with one. step runs the frame
  * from where it stopped, at, which is 0 at first, and says what next:
  * NR_DONE, it has ended and released what it holds; NR_CALL, it has called a
- * frame that waits (nr_enter), which runs now and goes back to it when done;
- * NR_WAIT, the task is no longer the worker's: nr_take has made it a
- * mailbox's waiter, or queued it again. */
+ * frame that waits (nr_enter), which runs now and goes back to it when done. */
 typedef struct NrFrame NrFrame;
 typedef int (*NrStep)(NrFrame *f);
 typedef struct NrFrameOps NrFrameOps;
 struct NrFrame { NrStep step; NrFrame *caller; const NrFrameOps *ops; int at; };
 /* NR_YIELD: a generator's frame has stopped at a yield; its step goes back
  * to whoever stepped the generator. */
-enum { NR_DONE, NR_CALL, NR_WAIT, NR_YIELD };
+enum { NR_DONE, NR_CALL, NR_YIELD };
 
 /* Copying a generator copies its frames: each old frame's place and size,
  * and where its copy is, so that pointers into old frames (a receiver, a
@@ -305,8 +306,10 @@ typedef struct { int n; NrCopyAt *at; } NrCopy;
  * it stopped. NULL in frames that are never part of a generator. */
 struct NrFrameOps { size_t size; void (*copy)(NrFrame *f, NrCopy *c); void (*drop)(NrFrame *f); };
 
+/* An actor's task: the prelude's Actor record, its program and what it
+ * waits on, which the generated nr_actor_turn runs (Actor turn). */
 typedef struct NrTask {
-    NrFrame *top;  /* the innermost frame: it runs next */
+    void *actor;
     int64_t addr;
     void *shared;  /* the actor's copy of the top-level values methods read */
     struct NrTask *next;  /* run queue */
@@ -636,8 +639,11 @@ NR_FN void *nr_frame(size_t size, NrStep step) {
     return f;
 }
 
-/* Where the innermost frame of the chain running here is kept: the task's,
- * or the generator's being stepped. */
+/* The ops of a frame that holds nothing: the main program's first. */
+static void nr_frame_holds_nothing(NrFrame *f) { (void)f; }
+static void nr_frame_copy_nothing(NrFrame *f, NrCopy *c) { (void)f; (void)c; }
+
+/* Where the innermost frame of the generator being stepped here is kept. */
 static _Thread_local NrFrame **nr_top_at;
 
 /* From a step function: callee, a new frame, runs now, and caller goes on
@@ -860,24 +866,25 @@ static int nr_park(void) {
     return 0;
 }
 
-/* Runs t until it waits or ends. A task that waits made itself a mailbox's
- * waiter or queued itself in nr_take, so another worker may already be
- * running it: it isn't touched after its step says NR_WAIT. */
+static void nr_actor_turn(void *actor);  /* generated: the prelude's Actor turn */
+static void nr_actor_free(void *actor);  /* generated */
+static _Thread_local int nr_turn_end;    /* set by nr_turn_ended */
+
+/* From turn: the actor's program has ended. */
+NR_FN void nr_turn_ended(void) { nr_turn_end = 1; }
+
+/* Gives t a turn: until its program waits on an empty mailbox, or others
+ * are ready, or it ends. One that waits made itself a mailbox's waiter or
+ * queued itself again (nr_take_now, nr_turn_over), so another worker may
+ * already be running it: it isn't touched after its turn unless it ended. */
 static void nr_run_task(NrTask *t) {
     nr_current = t;
-    nr_top_at = &t->top;
-    for (;;) {
-        NrFrame *f = t->top;
-        int next = f->step(f);
-        if (next == NR_CALL) continue;
-        if (next == NR_WAIT) break;
-        t->top = f->caller;
-        free(f);
-        if (!t->top) {
-            nr_kill(t->addr);
-            free(t);
-            break;
-        }
+    nr_turn_end = 0;
+    nr_actor_turn(t->actor);
+    if (nr_turn_end) {
+        nr_kill(t->addr);
+        nr_actor_free(t->actor);
+        free(t);
     }
     nr_current = NULL;
 }
@@ -1016,14 +1023,14 @@ NR_FN void nr_blocking_end(void) {
 }
 
 /* address run value [ v | ... ]: the receiver becomes the address of a new
- * actor, which runs root, on a worker. root holds the copy of value and the
- * values the block uses, runs the block once and releases them; shared is
- * the actor's copy of the top-level values its methods read. The block's
- * receive reads this address's mailbox. */
-NR_FN void nr_run(int64_t *self, NrFrame *root, void *shared) {
+ * actor, run on a worker: actor is its Actor record, whose program runs the
+ * block on a copy of value; shared is the actor's copy of the top-level
+ * values its methods read. The block's receive reads this address's
+ * mailbox. */
+NR_FN void nr_run(int64_t *self, void *actor, void *shared) {
     pthread_once(&nr_workers_once, nr_start_workers);
     NrTask *t = nr_alloc(sizeof *t);
-    t->top = root;
+    t->actor = actor;
     t->shared = shared;
     t->addr = *self = nr_new_address(NR_ACTOR);
     nr_ready(t);
@@ -1134,25 +1141,26 @@ NR_FN void nr_watch_events(int fd, int64_t addr, short events) {
 NR_FN void nr_watch(int fd, int64_t addr) { nr_watch_events(fd, addr, POLLIN); }
 NR_FN void nr_unwatch(int fd) { nr_watch_events(fd, -1, 0); }
 
-/* From a step function, f's: take mailbox me's next message, the running
- * actor's or a call's. 1: got is the message, owned, and sender its sender.
- * 2: the same, but others are ready, so the task lets them have a turn
- * first: it is queued again, to go on at after, and the step returns
- * NR_WAIT; one that is never short of messages can't starve the others. 0:
- * the mailbox is empty, and the task is its waiter, to go on at retry, and
- * the step returns NR_WAIT. Either way f is set before the task is let go,
- * since another worker may run it at once. */
-NR_FN int nr_take(int64_t me, NrBox **got, int64_t *sender, NrFrame *f, int retry, int after) {
-    if (nr_gen_current) nr_fail("receive and call inside a generator: not supported yet");
+/* From turn: take mailbox me's next message, the running actor's or a
+ * call's. 1: got is the message, owned, and sender its sender. 0: the
+ * mailbox is empty, and the task is its waiter. 2: there is one, but others
+ * are ready and fair is set, so the task is queued again behind them,
+ * leaving it, and one never short of messages can't starve the others. On
+ * 0 and 2 turn returns at once, since another worker may run the task. */
+NR_FN int nr_take_now(int64_t me, NrBox **got, int64_t *sender, int fair) {
     NrTask *t = nr_self();
     NrMailbox *b = nr_slot(me);
     nr_spin_lock(&b->lock);
     NrMsg *m = b->head;
     if (!m) {
-        f->at = retry;
         b->waiter = t;
         nr_spin_unlock(&b->lock);
         return 0;
+    }
+    if (fair && (NR_LOAD(nr_myq->n) || NR_LOAD(nr_global.n))) {
+        nr_spin_unlock(&b->lock);
+        nr_ready(t);
+        return 2;
     }
     b->head = m->next;
     if (!b->head) b->tail = NULL;
@@ -1160,11 +1168,6 @@ NR_FN int nr_take(int64_t me, NrBox **got, int64_t *sender, NrFrame *f, int retr
     *got = m->body;
     *sender = m->sender;
     free(m);
-    if (NR_LOAD(nr_myq->n) || NR_LOAD(nr_global.n)) {
-        f->at = after;
-        nr_ready(t);
-        return 2;
-    }
     return 1;
 }
 
@@ -1249,9 +1252,9 @@ static int nr_main_ended;  /* set by the generated program as it ends */
 
 /* Run the program, a task, and wait until nothing can happen anymore. If
  * that comes while the program still waits for a message, none can come. */
-static void nr_run_main(NrStep program) {
+static void nr_run_main(void *actor) {
     int64_t addr;
-    nr_run(&addr, nr_frame(sizeof(NrFrame), program), NULL);
+    nr_run(&addr, actor, NULL);
     pthread_mutex_lock(&nr_sched);
     while (!nr_quiet) pthread_cond_wait(&nr_quiet_cond, &nr_sched);
     if (!nr_main_ended) nr_fail("receive: deadlock, no message can ever arrive");

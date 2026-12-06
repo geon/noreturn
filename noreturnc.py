@@ -515,9 +515,9 @@ class Parser:
                     self.local_name(name)
                     args = [Arg("symbol", name.val, name.line, name.col),
                             self.class_arg(self.parse_arg(base, "field"), t.line, param=True)]
-                    # A number or a Bool after the class: the prototype's value.
+                    # A number, a Bool or nil after the class: the prototype's value.
                     d = self.peek()
-                    if self.continues(d, base) and (d.kind in ("int", "float") or d.val in ("true", "false")):
+                    if self.continues(d, base) and (d.kind in ("int", "float") or d.val in LITERALS):
                         args.append(self.parse_arg(base, "field"))
                     msgs.append(Msg("field", args, t.line, t.col))
                     continue

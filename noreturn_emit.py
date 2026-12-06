@@ -202,6 +202,8 @@ class Emitter:
         d = self.classes.default(cls, name)
         if d is None:
             return self.prototype(self.classes.field(cls, name)[1], line)
+        if d.val == "nil":
+            return "NULL"
         if d.kind == "int":
             return int_literal(d.val)
         return repr(d.val) if d.kind == "float" else ("1" if d.val == "true" else "0")
@@ -370,14 +372,44 @@ class Emitter:
         out.append("")
         out.extend(proto + ";" for proto, _ in self.functions)
         out.append("")
+        out.extend(self.actor_functions())
+        out.append("")
         for _, lines in self.functions:
             out.extend(lines)
             out.append("")
-        # The program is a task, like an actor; the process's thread waits for the end.
+        # The program is an actor, its Program's first frame this step; the
+        # process's thread waits for the end.
         out.extend(["static int nr_program(NrFrame *f) {", "    switch (f->at) {", "    case 0:;"] + program
                    + ["    }", "    nr_main_ended = 1;", "    return NR_DONE;", "}"])
-        out.append("int main(int argc, char **argv) { nr_start(argc, argv); nr_run_main(nr_program); return 0; }")
+        out.extend(["static const NrFrameOps nr_program_ops = "
+                    "{ sizeof(NrFrame), nr_frame_copy_nothing, nr_frame_holds_nothing };",
+                    "int main(int argc, char **argv) {",
+                    "    nr_start(argc, argv);",
+                    "    NrFrame *f = nr_frame(sizeof(NrFrame), nr_program);",
+                    "    f->ops = &nr_program_ops;",
+                    "    nr_run_main(nr_actor_new(f));",
+                    "    return 0;",
+                    "}"])
         return "\n".join(out) + "\n"
+
+    def actor_functions(self):
+        """What the runtime asks of the prelude's Actor: a new one, whose
+        Program has top as its first frame; its turn; and freeing it."""
+        g, a = "nr_G_Program", "nr_R_Actor"
+        block = self.classes.find_method("Actor", "turn")
+        turn = self.method_names[self.method_key(block, "Actor", ())]
+        return [f"static void *nr_actor_new(NrFrame *top) {{",
+                f"    {g} *g = nr_alloc(sizeof *g);",
+                f"    g->g.rc = 1; g->g.size = sizeof *g; g->g.slots = {g}_slots; g->g.top = top;",
+                "    g->g.pass = 0; g->g.pass_message = g->g.pass_answer = NULL;",
+                f"    g->yielded = {self.prototype('Wait', 0)}; g->answer = {self.prototype('Received', 0)};",
+                f"    {a} *actor = nr_alloc(sizeof *actor);",
+                f"    *actor = {self.prototype('Actor', 0)};",
+                "    actor->f_program = g;",
+                "    return actor;",
+                "}",
+                f"static void nr_actor_turn(void *actor) {{ {turn}(({a} *)actor); }}",
+                f"static void nr_actor_free(void *actor) {{ {a}_release(*({a} *)actor); free(actor); }}"]
 
     # -- made when needed: formats only boxes need, and blocks
 
@@ -780,16 +812,6 @@ class Frame:
         self.labels.append(len(self.lines))
         self.cases.append((len(self.lines), k))
         self.emit(f"case {k}:;", depth)
-
-    def take(self, me, got, frm, line, depth):
-        """The next message to mailbox me into got and frm, waiting for it."""
-        k = self.resume(line)
-        after = self.resume(line)
-        self.labels.append(len(self.lines))
-        # nr_take sets where to go on before it lets the task go.
-        self.emit(f"case {k}: if (nr_take({me}, &{got}, &{frm}, &F->h, {k}, {after}) != 1) return NR_WAIT;", depth)
-        self.labels.append(len(self.lines))
-        self.emit(f"case {after}:;", depth)
 
     def emit(self, line, depth=None):
         if depth is None:
@@ -1244,9 +1266,10 @@ class Frame:
             self.emit(r, depth)
 
     def gen_run(self, p, args, line, depth):
-        """address run value [ v | ... ]: the actor's first frame, holding a
-        copy of value and of the values the block uses, whose step runs the
-        block on them (entering its frame, if the block waits) and releases them."""
+        """address run value [ v | ... ]: a new actor, whose Program's first
+        frame holds a copy of value and of the values the block uses, and
+        the actor's copy of the top-level values its methods read; its step
+        runs the block on them and releases them. Its turn starts it."""
         (state, st), ((fn, _, _, copies, t), _) = args
         waits = self.em.block_frame(t, line).waits
         env, run = self.em.new_name("nr_env"), self.em.new_name("nr_run")
@@ -1258,25 +1281,28 @@ class Frame:
         given = ["&e->state"] + [f"&e->{member[c]}" if self.classes.is_record(t) else f"e->{member[c]}"
                                  for c, t in copies]
         call = f"{fn}({', '.join(given)})"
+        managed = [(self.em.managed(t), member[c]) for c, t in held if self.em.managed(t)]
         proto = f"static int {run}(NrFrame *f)"
         lines = [proto + " {", f"    {env} *e = ({env} *)f;"]
         if waits:
             lines += ["    if (f->at == 0) { f->at = 1; return nr_enter(f, " + call + "); }"]
         else:
             lines += [f"    {call};"]
-        for c, t in held:
-            fn_ = self.em.managed(t)
-            if fn_:
-                lines.append(f"    {fn_}_release(e->{member[c]});")
-        self.em.functions.append((proto, lines + ["    nr_shared_free(e->shared);", "    return NR_DONE;", "}"]))
+        lines += [f"    {fn_}_release(e->{m});" for fn_, m in managed]
+        lines += ["    nr_shared_free(e->shared);", "    return NR_DONE;", "}"]
+        # Dropped only if the program ends while it runs: what it holds goes too.
+        lines += [f"static void {run}_drop(NrFrame *f) {{", f"    {env} *e = ({env} *)f; (void)e;"]
+        lines += [f"    {fn_}_release(e->{m});" for fn_, m in managed] + ["}"]
+        lines.append(f"static const NrFrameOps {run}_ops = {{ sizeof({env}), nr_frame_copy_nothing, {run}_drop }};")
+        self.em.functions.append((proto, lines))
         e = self.temp()
-        self.emit(f"{{ {env} *{e} = nr_frame(sizeof *{e}, {run});", depth)
+        self.emit(f"{{ {env} *{e} = nr_frame(sizeof *{e}, {run}); {e}->h.ops = &{run}_ops;", depth)
         for c, t in held:
             fn_ = self.em.managed(t)
             self.emit(f"{e}->{member[c]} = {c};" + (f" {fn_}_retain({c});" if fn_ else ""), depth + 1)
         # The actor's own copy of the top-level values its methods read, as its starter sees them.
         self.emit(f"{e}->shared = nr_shared_copy();", depth + 1)
-        self.emit(f"nr_run({p}, &{e}->h, {e}->shared); }}", depth)
+        self.emit(f"nr_run({p}, nr_actor_new(&{e}->h), {e}->shared); }}", depth)
 
     def gen_generator_run(self, p, t, args, line, depth):
         """generator run value [ v a b | ... ] a b: a new generator, whose first
@@ -1369,7 +1395,7 @@ class Frame:
             where = f"(*({at} *){x}->g.pass_answer)"
             heap = self.em.managed(answer) if at else None
             k = self.resume(line)
-            if self.em.checker.fits(yields, request):
+            if self.em.checker.takes(self.classes.generator_of(gen)[0], request):
                 release = []
                 v = self.convert(message, request, yields, f"yield: {self.em.display(gen)} yields "
                                  f"{self.em.display(yields)}, got %s", depth + 2, release)
@@ -1418,7 +1444,7 @@ class Frame:
         g = f"(({self.em.ctype(gen, m.line)})nr_gen_current)"
         yields, answers = (self.em.plain(c) for c in self.classes.generator_of(gen))
         c, t = self.expr(m.args[0])
-        if not self.em.checker.stores(self.classes.generator_of(gen)[0], t, m.args[0]):
+        if not self.em.checker.takes(self.classes.generator_of(gen)[0], t, m.args[0]):
             self.gen_passing_yield(m, c, t, depth)
             return
         release = []
@@ -1591,22 +1617,22 @@ class Frame:
                 self.emit(f"nr_send({to}, {body});", depth)
                 for r in release:
                     self.emit(r, depth)
-            else:  # a reply address of its own: only the answer comes to it
+            else:  # the actor's turn sends it, from a reply address of its own
                 self.emit("{", depth)
-                me = self.decl("int64_t", f"nr_call_begin({to}, {body})", depth + 1)
+                received = self.gen_wait(2, to, body, m.line, depth + 1)
                 for r in release:
                     self.emit(r, depth + 1)
-                got, frm = self.decl("NrBox *", "NULL", depth + 1), self.decl("int64_t", "-1", depth + 1)
-                self.take(me, got, frm, m.line, depth + 1)
-                self.emit(f"nr_call_end({me});", depth + 1)
+                got = self.decl("NrBox *", f"{received}.f_message", depth + 1)
+                self.emit(f"{received}.f_message = NULL;", depth + 1)
                 self.gen_take(a[2].val, got, "call", m.line, depth + 1)
                 self.emit("}", depth)
         elif m.name == "receive":
             self.emit("{", depth)
-            got, frm = self.decl("NrBox *", "NULL", depth + 1), self.decl("int64_t", "-1", depth + 1)
-            self.take("nr_actor_address()", got, frm, m.line, depth + 1)
+            received = self.gen_wait(1, "-1", "NULL", m.line, depth + 1)
             if len(a) > 1:
-                self.emit(f"{self.var(a[1].val, m.line)[0]} = {frm};", depth + 1)
+                self.emit(f"{self.var(a[1].val, m.line)[0]} = {received}.f_sender;", depth + 1)
+            got = self.decl("NrBox *", f"{received}.f_message", depth + 1)
+            self.emit(f"{received}.f_message = NULL;", depth + 1)
             self.gen_take(a[0].val, got, "receive", m.line, depth + 1)
             self.emit("}", depth)
         elif m.name == "match":
@@ -1617,6 +1643,39 @@ class Frame:
             self.gen_c(m, depth)
         else:
             raise not_yet(m.line, m.name)
+
+    def gen_wait(self, kind, to, body, line, depth):
+        """receive (kind 1) or call (kind 2, of to with body, borrowed): a
+        yield of a Wait, to the actor's turn or a generator on the way that
+        names Wait. Returns a temporary holding what was Received, whose
+        message the caller takes."""
+        gen = self.scope.generator
+        wait = self.decl("nr_R_Wait", self.em.prototype("Wait", line), depth)
+        self.emit(f"{wait}.f_kind = {kind}; {wait}.f_to = {to}; {wait}.f_message = {body}; "
+                  f"nr_Object_retain({body});", depth)
+        received = self.decl("nr_R_Received", self.em.prototype("Received", line), depth)
+        yields = self.classes.generator_of(gen)[0]
+        k = self.resume(line)
+        if self.em.checker.takes(yields, "Wait"):
+            here = f"(({self.em.ctype(gen, line)})nr_gen_current)"
+            release = []
+            v = self.convert(wait, "Wait", self.em.plain(yields), None, depth, release)
+            self.emit(f"{self.em.managed(yields)}_assign(&{here}->yielded, {v});", depth)
+            for r in release:
+                self.emit(r, depth)
+            self.emit(f"nr_R_Wait_release({wait}); F->h.at = {k}; return NR_YIELD;", depth)
+            self.label(k, depth)
+            self.emit(f"nr_R_Received_assign(&{received}, {here}->answer);", depth)
+        else:
+            # It passes out: the frame keeps the Wait and a place for the answer meanwhile.
+            self.own(wait, "nr_R_Wait")
+            self.own(received, "nr_R_Received")
+            self.emit(f"nr_gen_current->pass = {self.em.pass_tag('Wait')}; "
+                      f"nr_gen_current->pass_message = &{wait}; nr_gen_current->pass_answer = &{received};", depth)
+            self.emit(f"F->h.at = {k}; return NR_YIELD;", depth)
+            self.label(k, depth)
+            self.emit(f"nr_R_Wait_release({wait});", depth)
+        return received
 
     def gen_take(self, name, got, how, line, depth):
         """A received box into variable name, checked against its class, and released."""

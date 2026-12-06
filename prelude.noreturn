@@ -372,3 +372,63 @@ Float define parse [ number text String |
 		}
 	`
 ]
+
+# ---- Actors: an actor's block runs as a generator, its Program. receive and
+# call, in it or in anything it runs, yield a Wait, and turn, the actor's
+# driver, answers it from the mailboxes. The main program is an actor too.
+# send goes straight to the mailbox.
+
+# What a program waits for: kind 1, the next message to the actor's mailbox;
+# kind 2, the answer to message sent to `to`: the first message to the call's
+# own reply address.
+let Wait Record
+	field kind Int
+	field to Address
+	field message Object nil
+let Received Record
+	field message Object nil
+	field sender Address
+let Program Generator of Wait Received
+
+# An actor's program, and the reply address of the call it waits on.
+let Actor Record
+	field program Program
+	field calling Address
+	field started Bool
+
+# The scheduler calls turn when the actor may go on: first, when a message
+# comes to the mailbox it waits on, and when it is given its turn again. It
+# answers what the program waits for until a mailbox is empty, or others are
+# ready while it has had one already, then returns. Once the task waits on a
+# mailbox or is queued again another worker may run it at once, so nothing
+# of the actor is touched after that.
+Actor define turn [ actor |
+	let received Received
+	unless actor.started [
+		actor.started := true
+		actor.program step received
+	]
+	let fair 0
+	let nowhere Address
+	loop [
+		if actor.program.done [ `nr_turn_ended();`; stop ]
+		let wait actor.program.yielded
+		let calling actor.calling
+		let isCall Bool == wait.kind 2
+		if isCall [ `if ($calling < 0) $calling = nr_call_begin($wait.f_to, $wait.f_message);` ]
+		actor.calling := calling
+		let from calling
+		unless isCall [ `$from = nr_actor_address();` ]
+		let got 0
+		`
+			nr_Object_release($received.f_message);
+			$received.f_message = NULL;
+			$got = nr_take_now($from, &$received.f_message, &$received.f_sender, (int)$fair);
+		`
+		let took Bool == got 1
+		unless took [ stop ]
+		fair := 1
+		if isCall [ `nr_call_end($calling);`; actor.calling := nowhere ]
+		actor.program step received
+	]
+]

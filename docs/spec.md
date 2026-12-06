@@ -67,6 +67,8 @@ only by copying one at the top level:
     let Point3 Point field z Int      a copy of Point, with one more field
     let Range Record                  (the prelude's) a field may start at a
         field step Int 1              number or a Bool other than 0 or false
+    let Received Record               (the prelude's) an Object field may
+        field message Object nil      start as nil, so the record has a prototype
 
 A copy keeps its parent's primitive, fields, prototype, methods and format, and
 may add methods, a format, fields (a Record) and bindings (`of`). A copy is a
@@ -247,7 +249,8 @@ opaque: it is used only as a whole.
   `:=`, `put` or `push`.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.
 - A box changes class only by being replaced; nothing changes a value inside
-  one, so copies share it.
+  one, so copies share it. `:=` keeps an Object's class, except where it
+  still holds nil: a field that starts as nil takes any class, as `let` does.
 
 ### Closed Objects
 
@@ -304,16 +307,24 @@ other. `Generator of Y` yields values of class Y and is stepped with nothing;
   that can pass something no generator around names is a compile error, as
   is one generator class passing the same class with two answer classes.
 - A generator class's prototype has ended. Plain `Generator` is abstract.
-- `receive` and `call` aren't allowed in a generator's block yet, and stop the
-  program in a method one runs. A `send` is from the actor stepping it.
+- `receive` and `call` are yields too, of the prelude's `Wait`, answered with
+  what was `Received`. In a generator they pass out, through whoever steps
+  it, to the actor, unless a generator class on the way names `Wait` (an
+  Object doesn't: only `Wait`, or a closed Object listing it); its driver
+  then answers them itself, as a test double: tests/actors_on_generators
+  runs std/http's `readFrom` on lines from an array. A `send` goes straight
+  to the mailbox, from the actor stepping it.
 
 ## Actors
 
 `address run value [ state | ... ]` makes address a new actor, which runs the
-block once, on a copy of value, on one of the pool's threads. An actor has no
-stack of its own: code that can wait (a `receive`, a `call`, or a method or
-block that reaches one) keeps its variables in frames on the heap, so a
-waiting actor costs a few hundred bytes. Only actors have mailboxes: the address is the actor's, every
+block once, on a copy of value, on one of the pool's threads. The block runs
+as a generator, the actor's program, and `receive` and `call` are yields
+of what it waits for, which the prelude's `Actor turn` answers from the
+mailboxes. The main program is an actor too. An actor has no stack of its
+own: code that can wait (a `receive`, a `call`, or a method or block that
+reaches one) keeps its variables in frames on the heap, so a waiting actor
+costs a few hundred bytes. Only actors have mailboxes: the address is the actor's, every
 `send` in the block, and in the methods it calls, carries it as the sender,
 and every `receive` there reads its mailbox. An actor that serves many
 messages loops around `receive`. Messages are Objects. The actor ends when

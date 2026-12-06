@@ -85,8 +85,8 @@ counted slots of each frame, but C compilers keep variables where they like.
 
 # Generators
 
-Planned 2026-12-05. Stages 1-3 are built (see the "as built" sections at
-the end of this part); stage 4 is not. One feature in place of full continuations,
+Planned 2026-12-05. Stages 1-4 are built (see the "as built" sections at
+the end of this part), except that `send` is still not a request. One feature in place of full continuations,
 and the ground actors are rebuilt on.
 
 ## Why
@@ -334,6 +334,48 @@ given to `turn` as primitives (take from a mailbox, send, park, make ready).
   through a generator that doesn't name it, answered two levels down through
   a method that steps, Int and String answers, copies taken mid-pass. Clean
   under AddressSanitizer and `leaks`.
+
+## Stage 4 as built (2026-12-06)
+
+- **One request class, not three.** `receive` and `call` yield the
+  prelude's `Wait` record (kind 1 receive, 2 call; `to`; `message`),
+  answered with a `Received` (`message`, `sender`): a record yielded and
+  answered by value, where a closed Object of Receive and Call would box one
+  per wait. Both have `field message Object nil`, new: an Object field that
+  starts as nil, so the records have prototypes. `:=` on an Object still
+  holding nil now takes any class, as `let` did.
+- **`send` is not a request yet.** It goes straight to the mailbox. As a
+  yield, every method that sends would become a waiting frame on the heap,
+  and every stdout line would cross every generator on the way out. That is
+  the step that makes a method change only its receiver, so it is the next
+  question, to be measured.
+- **Every actor's block, and the main program, is a `Program`**
+  (`Generator of Wait Received`); the checker gives the top level and actor
+  blocks that generator class, so methods that wait are versioned by it, as
+  any method that yields. Wait is taken only by a class that names it
+  (`Checker.takes`): `Generator of Object` lets it pass to the actor. A user
+  `yield` in actor code is still an error, as is a step of a generator that
+  passes something to the actor other than Wait.
+- **`Actor turn` is the driver, in the prelude**, with C text for the
+  scheduler primitives: `nr_call_begin` and `nr_call_end`, `nr_take_now`
+  (take, or become the mailbox's waiter, or give way to others once it has
+  had one message this turn), `nr_turn_ended`. A task is now its Actor
+  record; `nr_run_task` calls the generated `nr_actor_turn`, and frees the
+  actor once its program has ended. `nr_take` and NR_WAIT are gone; a
+  frame's step returns NR_YIELD at a receive like at any yield.
+- **Measured** against stage 3 (fastest of several runs): one thread, a
+  call round trip ~210 ns, as before; on 8 workers ~15% slower (b_call 0.35
+  -> 0.40 s for a million, b_spawn 0.12 -> 0.14 s for 200000 actors).
+  examples/mailboxes, tasks, pipelines, mandelbrot_pixels and the
+  single-threaded benchmarks measured the same. A first version gave way to
+  other tasks before every wait, even with nothing to take; that cost a
+  run-queue trip per message (mailboxes 70 -> 130 ms) until the check moved
+  into the take. Not moved to C: nothing says it must.
+- Tested in tests/actors_on_generators.noreturn: a generator calling an
+  actor, from the main program and from an actor's own turn, and one naming
+  Wait that runs std/http's `readFrom` on an array's lines. The suite, and
+  AddressSanitizer, ThreadSanitizer and `leaks` on the actor tests and
+  examples: clean.
 
 # Stackless actors
 

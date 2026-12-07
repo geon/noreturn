@@ -1,0 +1,106 @@
+# bigint.noreturn: std/bigint at its edges: signs, digit boundaries, the
+# Int range, shifts; then a division by 0, which stops the program.
+
+import "stdio" stdout
+import "bigint" BigInt
+
+let large BigInt
+large parse "-123456789012345678901234567890"
+let small BigInt fromInt 1000000007
+
+# Rounding toward 0, and the remainder taking the dividend's sign, as an Int's does.
+let quotient large
+quotient / small
+let remainder large
+remainder % small
+let rebuilt quotient
+rebuilt * small + remainder
+let line String
+line append quotient append " " append remainder append " " append rebuilt
+send stdout line
+
+# A divisor of more than one digit.
+let divisor BigInt
+divisor parse "98765432109876543210"
+let longQuotient large
+longQuotient / divisor
+let longRemainder large
+longRemainder % divisor
+let line String
+line append longQuotient append " " append longRemainder
+send stdout line
+
+# Carries and borrows across every digit: 2^93 - 1, plus 1, minus 1 again.
+let allOnes BigInt fromInt 1
+allOnes shiftLeft 93
+let one BigInt fromInt 1
+allOnes - one
+let carried allOnes
+carried + one
+let borrowed carried
+borrowed - one
+let same Bool == borrowed allOnes
+let line String
+line append allOnes append " " append carried append " " append same
+send stdout line
+
+# Signs: a sum that crosses 0, which is never negative.
+let negative BigInt fromInt -5
+let positive BigInt fromInt 5
+let zero negative
+zero + positive
+let negatedZero zero
+negatedZero neg
+let isZero Bool == negatedZero zero
+let order Int compare negative positive
+let line String
+line append zero append " " append isZero append " " append order
+send stdout line
+let lower large
+lower min small
+let higher large
+higher max small
+let distance large
+distance abs
+let line String
+line append lower append " " append higher append " " append distance
+send stdout line
+
+# The Int range, both ends, and back.
+let smallest 1
+smallest shiftLeft 63
+let fromSmallest BigInt fromInt smallest
+let backToInt Int fromBigInt fromSmallest
+let largest smallest
+largest - 1
+let fromLargest BigInt fromInt largest
+let backToLargest Int fromBigInt fromLargest
+let line String
+line append fromSmallest append " " append backToInt append " " append fromLargest append " " append backToLargest
+send stdout line
+
+let fromFloat BigInt fromFloat -6.02e23
+let line String
+line append fromFloat
+send stdout line
+
+# Shifts: a negative number rounds down, as an Int's does.
+let down BigInt fromInt -100
+down shiftRight 3
+let wide large
+wide shiftLeft 100 shiftRight 100
+let line String
+line append down append " " append wide
+send stdout line
+
+# Text that isn't a number leaves the receiver as it was.
+let unchanged BigInt fromInt 42
+unchanged parse "12x"
+unchanged parse "-"
+unchanged parse ""
+let line String
+line append unchanged
+send stdout line
+
+let nothing BigInt
+large / nothing

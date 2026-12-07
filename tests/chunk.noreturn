@@ -1,0 +1,30 @@
+# chunk.noreturn: std/chunk on Ints and on a String: a short last piece, an
+# exact fit, an empty source; then a width of 0, which stops the program.
+
+import "stdio" stdout
+import "chunk"
+
+let Ints Array of Int
+let IntPieces Array of Ints
+let numbers Ints
+numbers push 1 push 2 push 3 push 4 push 5
+let short IntPieces
+short chunk numbers 2
+let exact IntPieces
+exact chunk numbers 5
+let wide IntPieces
+wide chunk numbers 9
+let none IntPieces
+none chunk Ints 3
+let line String
+line append short append " " append exact append " " append wide append " " append none
+send stdout line
+
+let Strings Array of String
+let words Strings
+words chunk "abcdefg" 3
+let line String
+line append words
+send stdout line
+
+words chunk "abc" 0

@@ -1,0 +1,25 @@
+# chunk.noreturn: an array cut into pieces of one length.
+#
+#     import "chunk"
+#     let Rows Array of String
+#     let rows Rows
+#     rows chunk text 80        rows gets text's elements, 80 at a time
+#
+# A width below 1 stops the program.
+
+import "math"
+
+# `pieces chunk source width`: push source's elements onto pieces, width at a
+# time, in order. The last piece holds what is left, so it may be shorter; an
+# empty source gives no pieces.
+Array define chunk [ pieces source Item width Int |
+	` if ($width < 1) nr_fail("chunk: pieces of %lld elements; 1 or more", (long long)$width); `
+	let starts Range until source.length by width
+	frame for starts [ method start |
+		let end start + method.width min method.source.length
+		let piece Item
+		let indexes Range from start until end
+		frame for indexes [ pass index | pass.piece push pass.method.source.index ]
+		method.pieces push piece
+	]
+]

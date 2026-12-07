@@ -1,0 +1,500 @@
+# bigint.noreturn: integers of any size, with an Int's arithmetic.
+#
+#     import "bigint" BigInt
+#     let big BigInt fromInt 7      big becomes 7
+#     big parse text                big becomes the integer text spells: digits, after an optional -
+#     big fromFloat number          big becomes number without its fraction
+#     whole fromBigInt big          the Int whole becomes big; an error if it doesn't fit
+#     big + other                   big becomes big + other; - and * likewise
+#     big / other                   big becomes big / other, rounded toward 0, as an Int's is
+#     big % other                   big becomes the remainder of big / other, with big's sign
+#     order compare big other       the Int order becomes -1, 0 or 1 as big is below, at or above other
+#     big abs, big neg              big becomes its distance from 0, or -big
+#     big min other, big max other  big becomes the smaller, or the larger, of the two
+#     big shiftLeft count           big becomes big * 2^count
+#     big shiftRight count          big becomes big / 2^count, rounded down
+#
+# Written in decimal: -123456789012345678901234567890. `==` and `!=` compare
+# BigInts as they do any record; the comparisons that order numbers take only
+# Ints and Floats, so ordering two BigInts is `compare`. As with Ints,
+# dividing by 0 stops the program.
+
+import "math"
+
+# A magnitude: base 2^31 digits, the lowest first, without zeros at the top,
+# so 0 is empty and every number has one spelling. 2^31 leaves room in an Int
+# for a digit times a digit, plus a carry.
+let Limbs Array of Int
+let limbBits 31
+let limbBase 0x80000000
+let limbMask 0x7FFFFFFF
+
+let BigInt Record
+	field negative Bool
+	field limbs Limbs
+
+# ---- Magnitudes: Limbs, without a sign. ----
+
+# `limbs padTo width`: zeros on top, until limbs has width digits.
+Limbs define padTo [ limbs width Int |
+	frame while [ more method | more < method.limbs.length method.width ] [ method | method.limbs push 0 ]
+]
+
+# `limbs trim`: drop the zeros on top.
+Limbs define trim [ limbs |
+	frame while [ more method |
+		more > method.limbs.length 0
+		frame if more [ branch |
+			let last branch.method.limbs.length - 1
+			branch.more == branch.method.limbs.last 0
+		]
+	] [ method | method.limbs pop ]
+]
+
+# `order compareMagnitude first second`: -1, 0 or 1 as first is below, at or above second.
+Int define compareMagnitude [ order first Limbs second Limbs |
+	order := 0
+	let shorter Bool < first.length second.length
+	frame if shorter [ method | method.order := -1 ]
+	let longer Bool > first.length second.length
+	frame if longer [ method | method.order := 1 ]
+	# The same length: the highest digit that differs decides.
+	let last first.length - 1
+	let digits Range from last until -1 by -1
+	frame for digits [ method index |
+		let undecided Bool == method.order 0
+		frame if undecided [ branch |
+			let index branch.index
+			let below Bool < branch.method.first.index branch.method.second.index
+			frame if below [ pass | pass.branch.method.order := -1 ]
+			let above Bool > branch.method.first.index branch.method.second.index
+			frame if above [ pass | pass.branch.method.order := 1 ]
+		]
+	]
+]
+
+# `sum addMagnitude other`: sum becomes sum + other.
+Limbs define addMagnitude [ sum other Limbs |
+	sum padTo other.length
+	let carry 0
+	let digits Range until sum.length
+	frame for digits [ method index |
+		let digit method.sum.index + method.carry
+		let inOther Bool < index method.other.length
+		frame if inOther [ branch | let index branch.index; branch.digit + branch.method.other.index ]
+		method.carry := digit
+		method.carry shiftRight limbBits
+		digit bitAnd limbMask
+		method.sum.index := digit
+	]
+	let carried Bool > carry 0
+	frame if carried [ method | method.sum push method.carry ]
+]
+
+# `difference subtractMagnitude other`: difference becomes difference - other,
+# which is not below 0: other is at most difference.
+Limbs define subtractMagnitude [ difference other Limbs |
+	let borrow 0
+	let digits Range until difference.length
+	frame for digits [ method index |
+		let digit method.difference.index - method.borrow
+		let inOther Bool < index method.other.length
+		frame if inOther [ branch | let index branch.index; branch.digit - branch.method.other.index ]
+		let negative Bool < digit 0
+		method.borrow := 0
+		frame if negative [ branch | branch.digit + limbBase; branch.method.borrow := 1 ]
+		method.difference.index := digit
+	]
+	difference trim
+]
+
+# `product multiplyMagnitude other`: product becomes product * other. By a
+# number of one digit, in place; otherwise the schoolbook way.
+Limbs define multiplyMagnitude [ product other Limbs |
+	let otherSmall Bool == other.length 1
+	let productSmall Bool == product.length 1
+	frame ifElse otherSmall [ method |
+		method.product scaleAdd method.other.0 0
+	] [ method |
+		frame ifElse method.productSmall [ branch |
+			let digit branch.method.product.0
+			branch.method.product := branch.method.other
+			branch.method.product scaleAdd digit 0
+		] [ branch |
+			branch.method.product multiplySchoolbook branch.method.other
+		]
+	]
+]
+
+# `product multiplySchoolbook other`: product becomes product * other: each
+# digit of product times all of other, added in at its place.
+Limbs define multiplySchoolbook [ product other Limbs |
+	let factor product
+	let width factor.length + other.length
+	product := Limbs
+	product padTo width
+	let rows Range until factor.length
+	let columns Range until other.length
+	frame for rows [ method row |
+		let digit method.factor.row
+		let carry 0
+		frame for method.columns [ pass column |
+			let at pass.row + column
+			let term pass.method.other.column
+			term * pass.digit + pass.carry + pass.method.product.at
+			pass.carry := term
+			pass.carry shiftRight limbBits
+			term bitAnd limbMask
+			pass.method.product.at := term
+		]
+		# Rows above this one haven't reached this place yet.
+		let top row + method.other.length
+		method.product.top := carry
+	]
+	product trim
+]
+
+# `limbs scaleAdd factor addend`: limbs becomes limbs * factor + addend, for
+# factor and addend from 0 up to limbBase.
+Limbs define scaleAdd [ limbs factor Int addend Int |
+	let carry addend
+	let digits Range until limbs.length
+	frame for digits [ method index |
+		let digit method.limbs.index
+		digit * method.factor + method.carry
+		method.carry := digit
+		method.carry shiftRight limbBits
+		digit bitAnd limbMask
+		method.limbs.index := digit
+	]
+	let carried Bool > carry 0
+	frame if carried [ method | method.limbs push method.carry ]
+]
+
+# A quotient and its remainder, both magnitudes.
+let Division Record
+	field quotient Limbs
+	field remainder Limbs
+
+# `division divideBy divisor`: quotient becomes quotient / divisor, in
+# place, a digit at a time from the top, as on paper; remainder becomes what is
+# left. divisor is from 1 up to limbBase.
+Division define divideBy [ division divisor Int |
+	let rest 0
+	let last division.quotient.length - 1
+	let digits Range from last until -1 by -1
+	frame for digits [ method index |
+		let current method.rest
+		current shiftLeft limbBits bitOr method.division.quotient.index
+		let digit current / method.divisor
+		method.division.quotient.index := digit
+		method.rest := current
+		method.rest % method.divisor
+	]
+	division.quotient trim
+	division.remainder := Limbs
+	let left Bool > rest 0
+	frame if left [ method | method.division.remainder push method.rest ]
+]
+
+# `division divideLong dividend divisor`: by a divisor of any length, a bit
+# at a time, from the top: the remainder takes in the next bit of dividend,
+# and whenever it reaches divisor, divisor is taken away and that bit of the
+# quotient is 1.
+Division define divideLong [ division dividend Limbs divisor Limbs |
+	division.quotient := Limbs
+	division.quotient padTo dividend.length
+	division.remainder := Limbs
+	let last dividend.length - 1
+	let digits Range from last until -1 by -1
+	let top limbBits - 1
+	let bits Range from top until -1 by -1
+	frame for digits [ method index |
+		let digit method.dividend.index
+		let quotientDigit 0
+		frame for method.bits [ pass bit |
+			let incoming pass.digit
+			incoming shiftRight bit bitAnd 1
+			pass.method.division.remainder scaleAdd 2 incoming
+			let order Int compareMagnitude pass.method.division.remainder pass.method.divisor
+			let fits Bool >= order 0
+			frame if fits [ branch |
+				branch.pass.method.division.remainder subtractMagnitude branch.pass.method.divisor
+				let place 1
+				place shiftLeft branch.bit
+				branch.pass.quotientDigit bitOr place
+			]
+		]
+		method.division.quotient.index := quotientDigit
+	]
+	division.quotient trim
+]
+
+# `division divide dividend divisor`: by any divisor but 0.
+Division define divide [ division dividend Limbs divisor Limbs |
+	let small Bool == divisor.length 1
+	frame ifElse small [ method |
+		method.division.quotient := method.dividend
+		method.division divideBy method.divisor.0
+	] [ method |
+		method.division divideLong method.dividend method.divisor
+	]
+]
+
+# ---- Signed numbers. ----
+
+# `number normalize`: 0 is never negative, so that == sees one 0.
+BigInt define normalize [ number |
+	let zero Bool == number.limbs.length 0
+	frame if zero [ method | method.number.negative := false ]
+]
+
+# `number fromInt integer`: number becomes integer. The digits are taken from
+# the low end with % and /, which round toward 0, so a negative integer gives
+# negative digits; nothing is negated, which the smallest Int can't be.
+BigInt define fromInt [ number integer Int |
+	number := BigInt
+	number.negative < integer 0
+	frame while [ more method | more != method.integer 0 ] [ method |
+		let digit method.integer % limbBase
+		let negative Bool < digit 0
+		frame if negative [ branch | branch.digit * -1 ]
+		method.number.limbs push digit
+		method.integer / limbBase
+	]
+]
+
+# `whole fromBigInt number`: whole becomes number. An error if it doesn't fit an Int.
+# It is built from the top digit down, negatively: an Int has room for one
+# more below 0 than above.
+Int define fromBigInt [ whole number BigInt |
+	let fits Bool <= number.limbs.length 3
+	let value 0
+	let last number.limbs.length - 1
+	let digits Range from last until -1 by -1
+	frame for digits [ method index |
+		let room Bool >= method.value -0x100000000    # value * 2^31 still fits
+		method.fits && room
+		frame if method.fits [ branch |
+			branch.method.value shiftLeft limbBits
+			let index branch.index
+			branch.method.value - branch.method.number.limbs.index
+			let wrapped Bool > branch.method.value 0
+			frame if wrapped [ pass | pass.branch.method.fits := false ]
+		]
+	]
+	let smallest 1
+	smallest shiftLeft 63
+	let positive number.negative
+	positive !
+	let tooBig Bool == value smallest
+	tooBig && positive
+	frame if tooBig [ method | method.fits := false ]
+	frame if positive [ method | method.value * -1 ]
+	frame if fits [ method | method.whole := method.value ]
+	` if (!$fits) nr_fail("fromBigInt: the number doesn't fit an Int"); `
+]
+
+# `number fromFloat value`: number becomes value without its fraction. A
+# Float's digits in base 2^31 are exact, so they are taken off one by one.
+BigInt define fromFloat [ number value Float |
+	` if (!isfinite($value)) nr_fail("fromFloat: %g has no integer part", $value); `
+	number := BigInt
+	number.negative < value 0.0
+	` $value = trunc(fabs($value)); `
+	let base Float fromInt limbBase
+	frame while [ more method | more > method.value 0.0 ] [ method |
+		let rest method.value
+		rest / method.base floor
+		let high rest
+		high * method.base
+		let low method.value
+		low - high
+		let digit Int fromFloat low
+		method.number.limbs push digit
+		method.value := rest
+	]
+	number normalize
+]
+
+# `number parse text`: number becomes the integer text spells, the whole of
+# it: digits, after an optional -. Unchanged if text isn't one.
+BigInt define parse [ number text String |
+	let value BigInt
+	let index 0
+	let negative Bool > text.length 0
+	frame if negative [ method | method.negative == method.text.0 45 ]
+	frame if negative [ method | method.index := 1 ]
+	let ok Bool < index text.length
+	let digits Range from index until text.length
+	frame for digits [ method index |
+		let digit Int := method.text.index
+		digit - 48
+		let wrong Bool < digit 0
+		let high Bool > digit 9
+		wrong || high
+		frame if wrong [ branch | branch.method.ok := false ]
+		frame unless wrong [ branch | branch.method.value.limbs scaleAdd 10 branch.digit ]
+	]
+	value.negative := negative
+	value normalize
+	frame if ok [ method | method.number := method.value ]
+]
+
+# `order compare first second`: -1, 0 or 1 as first is below, at or above second.
+Int define compare [ order first BigInt second BigInt |
+	order compareMagnitude first.limbs second.limbs
+	let both Bool == first.negative second.negative
+	frame unless both [ method |
+		method.order := 1
+		frame if method.first.negative [ branch | branch.method.order := -1 ]
+	]
+	frame if both [ method |
+		frame if method.first.negative [ branch | branch.method.order * -1 ]
+	]
+]
+
+# Same signs add; different ones subtract the smaller magnitude from the
+# larger, which keeps its sign.
+BigInt define + [ number other BigInt |
+	let same Bool == number.negative other.negative
+	frame ifElse same [ method |
+		method.number.limbs addMagnitude method.other.limbs
+	] [ method |
+		let order Int compareMagnitude method.number.limbs method.other.limbs
+		let smaller Bool < order 0
+		frame ifElse smaller [ branch |
+			branch.method.other.limbs subtractMagnitude branch.method.number.limbs
+			branch.method.number := branch.method.other
+		] [ branch |
+			branch.method.number.limbs subtractMagnitude branch.method.other.limbs
+		]
+	]
+	number normalize
+]
+
+BigInt define - [ number other BigInt | other neg; number + other ]
+
+BigInt define * [ number other BigInt |
+	number.limbs multiplyMagnitude other.limbs
+	number.negative != number.negative other.negative
+	number normalize
+]
+
+# `number checkDivisor divisor operator`: stops the program if divisor is 0, as an Int division does.
+BigInt define checkDivisor [ number divisor BigInt operator String |
+	let zero Bool == divisor.limbs.length 0
+	` if ($zero) nr_fail("%.*s: division by zero", (int)NrString_len($operator), (const char *)$operator->data); `
+]
+
+BigInt define / [ number divisor BigInt |
+	number checkDivisor divisor "/"
+	let division Division
+	division divide number.limbs divisor.limbs
+	number.limbs := division.quotient
+	number.negative != number.negative divisor.negative
+	number normalize
+]
+
+BigInt define % [ number divisor BigInt |
+	number checkDivisor divisor "%"
+	let division Division
+	division divide number.limbs divisor.limbs
+	number.limbs := division.remainder
+	number normalize
+]
+
+BigInt define abs [ number | number.negative := false ]
+BigInt define neg [ number | number.negative !; number normalize ]
+BigInt define min [ number other BigInt |
+	let order Int compare other number
+	let smaller Bool < order 0
+	frame if smaller [ method | method.number := method.other ]
+]
+BigInt define max [ number other BigInt |
+	let order Int compare other number
+	let larger Bool > order 0
+	frame if larger [ method | method.number := method.other ]
+]
+
+# ---- Shifts: multiplying and dividing by powers of 2. ----
+
+# `number shiftLeft count`: whole digits of zeros at the bottom, then the
+# rest of count as a multiplication.
+BigInt define shiftLeft [ number count Int |
+	` if ($count < 0) nr_fail("shiftLeft: can't shift by %lld; 0 or more", (long long)$count); `
+	let zeros count / limbBits
+	let shifted number.limbs
+	number.limbs := Limbs
+	number.limbs padTo zeros
+	let nonzero Bool > shifted.length 0
+	frame if nonzero [ method | frame for method.shifted [ pass digit | pass.method.number.limbs push digit ] ]
+	let bits count % limbBits
+	let factor 1
+	factor shiftLeft bits
+	number.limbs scaleAdd factor 0
+	number.limbs trim
+]
+
+# `number shiftRight count`: a division by 2^count rounded down, so a
+# negative number goes away from 0: -((|number| - 1) / 2^count) - 1.
+BigInt define shiftRight [ number count Int |
+	` if ($count < 0) nr_fail("shiftRight: can't shift by %lld; 0 or more", (long long)$count); `
+	let one Limbs
+	one push 1
+	frame if number.negative [ method | method.number.limbs subtractMagnitude method.one ]
+	let dropped count / limbBits
+	let kept Limbs
+	let digits Range from dropped until number.limbs.length
+	frame for digits [ method index | method.kept push method.number.limbs.index ]
+	let bits count % limbBits
+	let divisor 1
+	divisor shiftLeft bits
+	let division Division
+	division.quotient := kept
+	division divideBy divisor
+	number.limbs := division.quotient
+	frame if number.negative [ method | method.number.limbs addMagnitude method.one ]
+	number normalize
+]
+
+# ---- Writing: decimal, from 9-digit pieces, each the remainder of a
+# division by 10^9. ----
+
+let Pieces Array of Int
+let pieceSize 1000000000
+# The places a piece below 10^9 is padded with zeros up to, highest first.
+let padding Pieces
+padding
+	push 100000000 push 10000000 push 1000000 push 100000
+	push 10000 push 1000 push 100 push 10
+
+BigInt format [ text number |
+	frame if number.negative [ format | format.text appendString "-" ]
+	let pieces Pieces
+	# The pieces come off the bottom: quotient is what is left of number.
+	let division Division
+	division.quotient := number.limbs
+	frame while [ more method | more > method.division.quotient.length 0 ] [ method |
+		method.division divideBy pieceSize
+		let piece 0
+		let some Bool > method.division.remainder.length 0
+		frame if some [ branch | branch.piece := branch.method.division.remainder.0 ]
+		method.pieces push piece
+	]
+	let zero Bool == pieces.length 0
+	frame if zero [ format | format.text appendString "0" ]
+	let last pieces.length - 1
+	let order Range from last until -1 by -1
+	frame for order [ format index |
+		let piece format.pieces.index
+		let below Bool < index format.last
+		frame if below [ branch |
+			frame for padding [ pass place |
+				let short Bool < pass.branch.piece place
+				frame if short [ pad | pad.pass.branch.format.text appendString "0" ]
+			]
+		]
+		format.text appendDecimal piece
+	]
+]

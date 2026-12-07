@@ -1,0 +1,26 @@
+# factorial.noreturn: n! as a postfix operator on BigInts, and all 2568
+# digits of 1000!.
+
+import "stdio" stdout
+import "chunk"
+import "bigint" BigInt
+
+# `number !`: number becomes its factorial, 1 * 2 * ... * number, for number
+# 0 or more. 0! is 1.
+BigInt define ! [ number |
+	let end Int fromBigInt number + 1
+	let factors Range from 2 until end
+	number fromInt 1
+	number fold factors [ product factor |
+		let next BigInt fromInt factor
+		product * next
+	]
+]
+
+let bigInt BigInt fromInt 1000 !
+let digits String append bigInt
+
+# In rows of 80 digits.
+let Rows Array of String
+let rows Rows chunk digits 80
+rows each [ row | send stdout row ]

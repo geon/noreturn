@@ -885,6 +885,8 @@ class Frame:
             return f"(*({c}).self)", vt
         if scope.parent is None and name in scope.shared:
             return f"nr_shared_main.{self.em.shared_member(scope, name)}", vt
+        if vt in self.classes.frames:  # a frame it was given to read: never copied, so a pointer
+            return f"(*({c}).pv_{name})", vt
         return f"({c}).v_{name}", vt
 
     def path_ref(self, root, segs, line):
@@ -896,6 +898,9 @@ class Frame:
         unique, and its class)."""
         for g in segs:
             if t in self.classes.frames:
+                scope = self.classes.frames[t]
+                if g != scope.receiver_name and self.em.plain(scope.vars[g]) in self.classes.frames:
+                    raise CompileError(line, f"{g} is a frame given to read: a path through it can't change it")
                 c, t = self.frame_member(f"(*{p})", t, g)
                 p = f"&{c}"
             elif self.classes.is_array(t):

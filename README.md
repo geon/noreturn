@@ -493,6 +493,7 @@ import "math"
 The standard library has:
 
 - `stdio`: `stdout` and `stderr`
+- `time`: the `clock` actor: `call clock 0 now` gets the wall clock's time in nanoseconds, to seed a random number generator; see `tests/time.noreturn`
 - `process`: `process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`
 - `math`: `abs`, `neg`, `min` and `max` for Ints and Floats; `sqrt`, `cbrt`, `floor`, `ceil`, `round`, `truncate`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log` and `pow` for Floats; and `pi`
 - `complex`: the `Complex` record, with `+`, `-`, `*`, `/`, `square`, `norm`, `modulus` and more; written `1.0+2.0i`

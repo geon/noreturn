@@ -1,0 +1,31 @@
+# time.noreturn: the time, from the system clock, as an address.
+#
+#     import "time" clock
+#     let now 0
+#     call clock 0 now                     nanoseconds since 1970-01-01 UTC
+#
+# The clock is state outside the program, which every actor may read and
+# which changes between readings, so it is an actor. Any Int asks it. Code
+# that asks it can be given a time of its own choosing: a generator whose
+# class names Wait answers the call itself (tests/time.noreturn).
+#
+# It is the wall clock: setting the computer's time moves it, so it can go
+# backwards. It fits an Int until the year 2262.
+
+declare `
+	#include <time.h>
+`
+
+let Clock Address of Int
+let clock Clock run Nil [ _ |
+	frame loop [ actor |
+		receive _ sender
+		let nanoseconds Int
+		`
+			struct timespec now;
+			clock_gettime(CLOCK_REALTIME, &now);
+			$nanoseconds = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+		`
+		send sender nanoseconds
+	]
+]

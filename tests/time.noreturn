@@ -1,0 +1,41 @@
+# time.noreturn: the clock actor, and code that asks it run on a time given
+# by the test instead.
+
+import "stdio" stdout
+import "time" clock
+
+# The real clock changes from run to run, so only its range is checked.
+let now 0
+call clock 0 now
+let after2020 Bool > now 1577836800000000000    # 2020-01-01
+let before2100 Bool < now 4102444800000000000   # 2100-01-01
+after2020 && before2100
+let line String
+line append "the clock reads a time between 2020 and 2100: " append after2020
+send stdout line
+
+# `seconds secondsSince start`: how many whole seconds the clock reads after start.
+Int define secondsSince [ seconds start Int |
+	let now 0
+	call clock 0 now
+	seconds := now - start / 1000000000
+]
+
+# The call is a yield of Wait, so a generator whose class names Wait answers
+# it: here with a time 90 seconds after the start.
+let Feed Object of Wait Int
+let Timed Generator of Feed Received
+let timed Timed run 0 [ seconds |
+	seconds secondsSince 1000000000000000000
+	yield seconds
+]
+let answer Received
+answer.message := 1000000090500000000
+timed step answer
+frame match timed.yielded
+	Int [ top seconds |
+		top.line := ""
+		top.line append "seconds since the start, at a time the test chose: " append seconds
+		send stdout top.line
+	]
+	Wait [ top wait | send stdout "the clock wasn't asked" ]

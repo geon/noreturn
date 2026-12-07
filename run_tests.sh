@@ -2,6 +2,7 @@
 # Compiles every examples/*.noreturn that has an .expected file, runs it, and
 # compares; then the tests in tests/, errors included; then Chat, HTTP and the
 # language server.
+# Reversi, which is interactive, is only compiled.
 # Everything is built into build/, at the source's path.
 set -e
 cd "$(dirname "$0")"

@@ -1,14 +1,64 @@
-# stdio.noreturn: standard output and standard error, as addresses.
+# stdio.noreturn: standard output, standard error and standard input, as
+# addresses.
 #
-#     import "stdio" stdout stderr
+#     import "stdio" stdout stderr stdin
 #     send stdout "hello"
 #     send stderr "something went wrong"
 #
-# Each prints every message it gets on a line of its own, as append writes
-# it. It prints as the message is sent, not on a later turn, so what was
-# sent before a run-time error is printed ahead of it.
+# Each of stdout and stderr prints every message it gets on a line of its
+# own, as append writes it. It prints as the message is sent, not on a later
+# turn, so what was sent before a run-time error is printed ahead of it.
+#
+#     let Line Object of String Nil
+#     let line Line
+#     call stdin 0 line                    the next line, without its line end; nil at the end of input
+#
+# stdin is asked the way a network Connection is, so code that reads lines
+# can take either. Reading waits for the input, and so does the actor that
+# calls; other actors go on. It is an actor, since it has to wait and
+# answer; stdout and stderr only print, so they are mailboxes the runtime
+# prints from as messages are sent.
 
 let stdout Address
 ` $stdout = nr_stdout(); `
 let stderr Address
 ` $stderr = nr_stderr(); `
+
+declare `
+	/* The next line of standard input into *line, without its line end; 0 at
+		the end of the input. A person types slowly, so the worker steps aside
+		meanwhile. */
+	static int nr_read_line(NrString **line) {
+		char *buffer = NULL;
+		size_t capacity = 0;
+		nr_blocking_begin();
+		ssize_t n = getline(&buffer, &capacity, stdin);
+		nr_blocking_end();
+		if (n < 0) {
+			free(buffer);
+			return 0;
+		}
+		if (n > 0 && buffer[n - 1] == '\n') n--;
+		if (n > 0 && buffer[n - 1] == '\r') n--;
+		NrString *got = NULL;
+		nr_str_append(&got, buffer, (long)n);
+		free(buffer);
+		NrString_assign(line, got);
+		NrString_release(got);
+		return 1;
+	}
+`
+
+# Any Int asks for the next line; the answer goes to the sender.
+let Input Address of Int
+let stdin Input run Nil [ _ |
+	frame loop [ actor |
+		receive request sender
+		let line String
+		let read Bool
+		` $read = nr_read_line(&$line); `
+		frame ifElse read
+			[ pass | send pass.sender pass.line ]
+			[ pass | send pass.sender nil ]
+	]
+]

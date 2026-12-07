@@ -1,0 +1,361 @@
+# reversi.noreturn: the game of reversi (Othello), and a computer player:
+# minimax over a heuristic, picking among the moves by softmax, as in
+# Othello-in-Typescript.
+#
+#     game start                         the opening position, black to move
+#     game play index                    the player moves at index, one of game.moves
+#     legal isMove game index            whether index is one of game.moves
+#     computer chooseMove game           computer.move becomes the computer's move
+#     index parseSquare "d3"             a square's index; unchanged if the text names none
+#     text appendSquare index            "d3"
+#     text appendSide player             "X" for black, "O" for white
+#
+# A square is an index from 0 to 63, row by row from a1 to h8. A cell holds
+# 1 for black, -1 for white and 0 if it is empty, so -player is the
+# opponent. Nothing here reads or writes: a front end, on the console or a
+# web server, asks for moves and shows the game.
+
+import "math"
+import "random" Random
+
+let Ints Array of Int
+let Floats Array of Float
+
+# The player to move, and where it may move. Once neither player can move,
+# the game is over, and moves is empty.
+let Game Record
+	field cells Ints
+	field player Int 1
+	field moves Ints
+
+let Direction Record field dx Int field dy Int
+let Directions Array of Direction
+
+Directions define addDirection [ directions dx Int dy Int |
+	let direction Direction
+	direction.dx := dx
+	direction.dy := dy
+	directions push direction
+]
+
+# The eight directions a row of pieces can run in.
+let directions Directions
+directions
+	addDirection -1 -1
+	addDirection 0 -1
+	addDirection 1 -1
+	addDirection -1 0
+	addDirection 1 0
+	addDirection -1 1
+	addDirection 0 1
+	addDirection 1 1
+
+# What a piece on each square is worth to its player: corners most, and the
+# squares next to them less than nothing, since they give the corner away.
+let weights Ints
+weights
+	push 8 push -4 push 6 push 4 push 4 push 6 push -4 push 8
+	push -4 push -4 push 0 push 0 push 0 push 0 push -4 push -4
+	push 6 push 0 push 2 push 2 push 2 push 2 push 0 push 6
+	push 4 push 0 push 2 push 1 push 1 push 2 push 0 push 4
+	push 4 push 0 push 2 push 1 push 1 push 2 push 0 push 4
+	push 6 push 0 push 2 push 2 push 2 push 2 push 0 push 6
+	push -4 push -4 push 0 push 0 push 0 push 0 push -4 push -4
+	push 8 push -4 push 6 push 4 push 4 push 6 push -4 push 8
+
+# `inside onBoard x y`: whether column x and row y are on the board.
+Bool define onBoard [ inside x Int y Int |
+	let right Bool < x 8
+	let below Bool >= y 0
+	let above Bool < y 8
+	inside >= x 0 && right && below && above
+]
+
+# `piece pieceAt cells x y`: the cell at column x and row y; 2, which is
+# neither player, off the board.
+Int define pieceAt [ piece cells Ints x Int y Int |
+	piece := 2
+	let inside Bool onBoard x y
+	frame if inside [ method |
+		let index method.y * 8 + method.x
+		method.piece := method.cells.index
+	]
+]
+
+# `flips flipsToward cells player index direction`: how many of the
+# opponent's pieces lie in a row from index toward direction, closed by one
+# of player's. 0 if the row isn't closed.
+Int define flipsToward [ flips cells Ints player Int index Int direction Direction |
+	let x index % 8 + direction.dx
+	let y index / 8 + direction.dy
+	let opponent player * -1
+	let run 0
+	let piece Int pieceAt cells x y
+	let walking Bool == piece opponent
+	frame while [ more method | more := method.walking ] [ method |
+		method.run + 1
+		method.x + method.direction.dx
+		method.y + method.direction.dy
+		method.piece pieceAt method.cells method.x method.y
+		method.walking == method.piece method.opponent
+	]
+	flips := 0
+	let closed Bool == piece player
+	frame if closed [ method | method.flips := method.run ]
+]
+
+# `legal isLegal cells player index`: whether player may move at index: it
+# is empty, and the move closes a row of the opponent's pieces.
+Bool define isLegal [ legal cells Ints player Int index Int |
+	legal := false
+	let empty Bool == cells.index 0
+	frame if empty [ method |
+		frame for directions [ pass direction |
+			let flips Int flipsToward pass.method.cells pass.method.player pass.method.index direction
+			let closes Bool > flips 0
+			frame if closes [ branch | branch.pass.method.legal := true ]
+		]
+	]
+]
+
+# `moves legalMoves cells player`: the squares where player may move, in order.
+Ints define legalMoves [ moves cells Ints player Int |
+	moves := Ints
+	let squares Range until 64
+	frame for squares [ method index |
+		let legal Bool isLegal method.cells method.player index
+		frame if legal [ pass | pass.method.moves push pass.index ]
+	]
+]
+
+# `game findMoves`: game.moves becomes the player's moves. A player who
+# can't move passes; if neither can, the game is over.
+Game define findMoves [ game |
+	game.moves legalMoves game.cells game.player
+	let stuck Bool == game.moves.length 0
+	frame if stuck [ method |
+		method.game.player * -1
+		method.game.moves legalMoves method.game.cells method.game.player
+	]
+]
+
+# `game start`: the opening position, black to move.
+Game define start [ game |
+	game.cells := Ints
+	let squares Range until 64
+	frame for squares [ method index | method.game.cells push 0 ]
+	game.cells.27 := -1    # d4
+	game.cells.28 := 1     # e4
+	game.cells.35 := 1     # d5
+	game.cells.36 := -1    # e5
+	game.player := 1
+	game findMoves
+]
+
+# `game play index`: the player moves at index, one of game.moves, and turns
+# over every row of the opponent's pieces it closes. Then it is the
+# opponent's turn, or the player's again if the opponent can't move.
+Game define play [ game index Int |
+	game.cells.index := game.player
+	frame for directions [ method direction |
+		let flips Int flipsToward method.game.cells method.game.player method.index direction
+		let step direction.dy * 8 + direction.dx
+		let square method.index
+		let turned Range until flips
+		frame for turned [ pass flip |
+			pass.square + pass.step
+			let at pass.square
+			pass.method.game.cells.at := pass.method.game.player
+		]
+	]
+	game.player * -1
+	game findMoves
+]
+
+# `legal isMove game index`: whether index is one of game.moves.
+Bool define isMove [ legal game Game index Int |
+	legal := false
+	frame for game.moves [ method move |
+		let same Bool == move method.index
+		frame if same [ pass | pass.method.legal := true ]
+	]
+]
+
+# `score balance game`: how many more pieces game.player has than the opponent.
+Int define balance [ score game Game |
+	score := 0
+	frame for game.cells [ method piece |
+		let mine piece * method.game.player
+		method.score + mine
+	]
+]
+
+# `score heuristic game`: how good game looks for game.player, from -1 to 1:
+# its pieces weighted by square, less the opponent's, and how many more
+# moves it has than the opponent. tanh keeps the score in range; dividing by
+# 20 spreads it about evenly over it.
+Float define heuristic [ score game Game |
+	let weighted 0
+	let squares Range until 64
+	frame for squares [ method index |
+		let worth weights.index * method.game.cells.index * method.game.player
+		method.weighted + worth
+	]
+	let opponent game.player * -1
+	let theirs Ints legalMoves game.cells opponent
+	weighted + game.moves.length - theirs.length
+	score fromInt weighted
+	score / 20.0 tanh
+]
+
+# `value moveValue game index depth`: how good the move at index is for
+# game.player, from -1 to 1, looking depth moves ahead. After the move, the
+# heuristic if depth is 1, or else the best of the next player's moves,
+# looking one move less ahead. A finished game is scored by its final
+# margin: tanh keeps it in range, but a big win counts more than a narrow one.
+Float define moveValue [ value game Game index Int depth Int |
+	let mover game.player
+	game play index
+	let over Bool == game.moves.length 0
+	frame ifElse over [ method |
+		let margin Int balance method.game
+		method.value fromInt margin
+		method.value / 12.0 tanh
+	] [ method |
+		let last Bool <= method.depth 1
+		frame ifElse last [ branch | branch.method.value heuristic branch.method.game ] [ branch |
+			let deeper branch.method.depth - 1
+			branch.method.value := -2.0
+			frame for branch.method.game.moves [ pass next |
+				let nextValue Float moveValue pass.branch.method.game next pass.deeper
+				pass.branch.method.value max nextValue
+			]
+		]
+	]
+	# The value is for whoever moves next: the opponent's gain is the mover's loss.
+	let switched Bool != game.player mover
+	frame if switched [ method | method.value * -1.0 ]
+]
+
+# `random nextBySoftmax temperature scores`: random.integer becomes the index
+# of one of scores, drawn with likelihood proportional to
+# exp(score / temperature). The scores are first rescaled so the lowest is 0
+# and the highest 1, so the temperature means the same whatever their size.
+Random define nextBySoftmax [ random temperature Float scores Floats |
+	let lowest scores.0
+	lowest fold scores [ low score | low min score ]
+	let highest scores.0
+	highest fold scores [ high score | high max score ]
+	let range highest - lowest
+	let flat Bool == range 0.0
+	frame if flat [ method | method.range := 1.0 ]    # equal scores are equally likely
+
+	# Measured from the highest, so exp can't overflow.
+	let weights Floats
+	frame for scores [ method score |
+		let weight score - method.highest / method.range / method.temperature exp
+		method.weights push weight
+	]
+	let total 0.0
+	total fold weights [ sum weight | sum + weight ]
+
+	# The first weight at which the running sum passes a draw from 0 to total.
+	random nextFloat
+	let remaining random.fraction * total
+	random.integer := weights.length - 1    # rounding can leave a tiny remainder
+	let picked false
+	let index 0
+	frame for weights [ method weight |
+		method.remaining - weight
+		let reached Bool < method.remaining 0.0
+		let unpicked Bool == method.picked false
+		reached && unpicked
+		frame if reached [ pass |
+			pass.method.random.integer := pass.method.index
+			pass.method.picked := true
+		]
+		method.index + 1
+	]
+]
+
+# How random the computer's moves are. The best move is the likeliest, and
+# moves with equal values are equally likely. A move halfway between the
+# worst and the best is e^5, about 150 times, less likely than the best.
+let moveTemperature 0.1
+
+# The computer player: how many moves it looks ahead, the numbers it draws
+# its moves with, and the move it chose last.
+let Computer Record
+	field depth Int 3
+	field random Random
+	field move Int
+
+# `computer chooseMove game`: computer.move becomes one of game.moves, drawn
+# by softmax over their moveValues. The game must not be over.
+Computer define chooseMove [ computer game Game |
+	let values Floats
+	frame for game.moves [ method index |
+		let value Float moveValue method.game index method.computer.depth
+		method.values push value
+	]
+	computer.random nextBySoftmax moveTemperature values
+	let chosen computer.random.integer
+	computer.move := game.moves.chosen
+]
+
+# `index parseSquare text`: the square text names, a column from a to h and
+# a row from 1 to 8, such as "d3". Unchanged if it names none.
+Int define parseSquare [ index text String |
+	text trim toLowerCase
+	let named Bool == text.length 2
+	frame if named [ method |
+		let x Int := method.text.0
+		x - 97
+		let y Int := method.text.1
+		y - 49
+		let inside Bool onBoard x y
+		frame if inside [ pass |
+			let square pass.y * 8 + pass.x
+			pass.method.index := square
+		]
+	]
+]
+
+# `text appendSquare index`: the square's name, such as "d3".
+String define appendSquare [ text index Int |
+	let column Byte fromInt index % 8 + 97
+	let row index / 8 + 1
+	text push column append row
+]
+
+# `text appendSide player`: "X" for black, "O" for white.
+String define appendSide [ text player Int |
+	let black Bool == player 1
+	frame ifElse black [ method | method.text append "X" ] [ method | method.text append "O" ]
+]
+
+# `mark squareMark game index`: how the square is drawn: X and O for the
+# players' pieces, * where the player may move, and . if it is empty.
+String define squareMark [ mark game Game index Int |
+	mark := "."
+	let legal Bool isMove game index
+	frame if legal [ method | method.mark := "*" ]
+	let piece game.cells.index
+	let taken Bool != piece 0
+	frame if taken [ method | method.mark := "" appendSide method.piece ]
+]
+
+Game format [ text game |
+	text append "  a b c d e f g h"
+	let rows Range until 8
+	frame for rows [ format y |
+		let number y + 1
+		format.text append "\n" append number
+		let columns Range until 8
+		frame for columns [ pass x |
+			let index pass.y * 8 + x
+			let mark String squareMark pass.format.game index
+			pass.format.text append " " append mark
+		]
+	]
+]

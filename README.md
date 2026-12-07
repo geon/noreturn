@@ -425,6 +425,8 @@ line append "total: " append total
 send stdout line
 ```
 
+`stdio`'s `stdin` reads standard input a line at a time. It is asked the way a network connection is: `call stdin 0 line` gets the next line, without its line end, or `nil` at the end of the input. See `examples/reversi.noreturn`.
+
 Files are read and written by the `files` library, whose methods are written in C (see C text, below). Relative paths start from the working directory:
 
 ```
@@ -492,11 +494,16 @@ import "math"
 
 The standard library has:
 
-- `stdio`: `stdout` and `stderr`
+- `stdio`: `stdout` and `stderr`, and `stdin`, for lines of standard input
 - `random`: `Random`, pseudorandom numbers by xoshiro256**, seeded by SplitMix64: `seed`, `nextInt`, `nextFloat`, `nextBits`; see `tests/random.noreturn`
 - `time`: the `clock` actor: `call clock 0 now` gets the wall clock's time in nanoseconds, to seed a random number generator; see `tests/time.noreturn`
 - `process`: `process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`
-- `math`: `abs`, `neg`, `min` and `max` for Ints and Floats; `sqrt`, `cbrt`, `floor`, `ceil`, `round`, `truncate`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log` and `pow` for Floats; and `pi`
+- `math`:
+  - `abs`, `neg`, `min` and `max`, for Ints and Floats
+  - roots, for Floats: `sqrt`, `cbrt`
+  - rounding, for Floats: `floor`, `ceil`, `round`, `truncate`
+  - trigonometry, for Floats, in radians: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, and `pi`
+  - exponentials and logarithms, for Floats: `exp`, `log`, `pow`, `tanh`
 - `complex`: the `Complex` record, with `+`, `-`, `*`, `/`, `square`, `norm`, `modulus` and more; written `1.0+2.0i`
 - `bigint`: `BigInt`, an integer of any size, with an Int's arithmetic: `+`, `-`, `*`, `/`, `%`, `abs`, `neg`, `min`, `max`, `shiftLeft`, `shiftRight`, `parse`, `fromInt`, `fromFloat`, and `compare` for ordering; see `examples/factorial.noreturn`
 - `quicksort`: for arrays

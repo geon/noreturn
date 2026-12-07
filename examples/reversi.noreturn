@@ -1,0 +1,126 @@
+# reversi.noreturn: reversi (Othello) on the console, against the computer.
+#
+#     build/examples/reversi              you play black (X), and move first
+#     build/examples/reversi white        you play white (O)
+#     build/examples/reversi computer     the computer plays both sides
+#
+# Type a square, such as d3, to move there: the board marks where you may
+# with *. The computer looks searchDepth moves ahead, with minimax over a
+# heuristic, and picks among its moves at random, the better ones likelier.
+# It is seeded from the clock, so every game differs. The game and the computer player are in lib/reversi.noreturn,
+# which does no input or output, so another front end, such as a web
+# server, can drive them the same way: a Game per session, play for the
+# player's moves and a Computer's chooseMove for the computer's.
+
+import "stdio" stdout stderr stdin
+import "process" process
+import "time" clock
+import "./lib/reversi" Game Computer
+
+let searchDepth 3
+
+let Line Object of String Nil
+
+let Console Record
+	field game Game
+	field computer Computer
+	field human Int 1          # the side you play: 1 black, -1 white, 0 neither
+	field playing Bool true    # false once the game is over or the input has ended
+
+# `console move index`: the player moves at index, and the console says so,
+# and that the opponent passes if it can't move.
+Console define move [ console index Int |
+	let mover console.game.player
+	console.game play index
+	let line String
+	line appendSide mover append " plays " appendSquare index
+	send stdout line
+	let again Bool == console.game.player mover
+	let going Bool > console.game.moves.length 0
+	again && going
+	frame if again [ method |
+		let opponent method.mover * -1
+		let line String
+		line appendSide opponent append " can't move, and passes"
+		send stdout line
+	]
+]
+
+# `console humanTurn`: shows you the board and reads your move. One that
+# isn't legal is asked again; the end of the input ends the game.
+Console define humanTurn [ console |
+	let prompt String
+	prompt append "\n" append console.game append "\nyour move, " appendSide console.game.player append ":"
+	send stdout prompt
+	let answer Line
+	call stdin 0 answer
+	frame match answer
+		String [ method text |
+			let index -1
+			index parseSquare text
+			let legal Bool isMove method.console.game index
+			frame ifElse legal
+				[ case | case.method.console move case.index ]
+				[ case | send stdout "that isn't a legal move: type a square marked *, such as d3" ]
+		]
+		Nil [ method | method.console.playing := false ]
+]
+
+# `console computerTurn`: the computer picks a move and plays it.
+Console define computerTurn [ console |
+	console.computer chooseMove console.game
+	console move console.computer.move
+]
+
+# `console turn`: the next move, yours or the computer's, if the game isn't over.
+Console define turn [ console |
+	let over Bool == console.game.moves.length 0
+	frame ifElse over [ method | method.console.playing := false ] [ method |
+		let yours Bool == method.console.game.player method.console.human
+		method.console ifElse yours [ console | console humanTurn ] [ console | console computerTurn ]
+	]
+]
+
+# `console showResult`: the final board and who won.
+Console define showResult [ console |
+	let black 0
+	black fold console.game.cells [ count piece | let mine Bool == piece 1; count if mine [ count | count + 1 ] ]
+	let white 0
+	white fold console.game.cells [ count piece | let mine Bool == piece -1; count if mine [ count | count + 1 ] ]
+	let line String
+	line append "\n" append console.game append "\nX " append black append ", O " append white append ": "
+	let blackWins Bool > black white
+	let whiteWins Bool < black white
+	line if blackWins [ line | line append "X wins" ]
+	line if whiteWins [ line | line append "O wins" ]
+	let draw Bool == black white
+	line if draw [ line | line append "a draw" ]
+	send stdout line
+]
+
+let console Console
+console.game start
+console.computer.depth := searchDepth
+let now 0
+call clock 0 now
+console.computer.random seed now
+
+let given Bool > process.arguments.length 0
+frame if given [ top |
+	let choice process.arguments.0
+	let known Bool == choice "black"
+	let white Bool == choice "white"
+	top if white [ top | top.console.human := -1 ]
+	let computer Bool == choice "computer"
+	top if computer [ top | top.console.human := 0 ]
+	known || white || computer
+	frame unless known [ branch |
+		send stderr "usage: reversi [black | white | computer]"
+		process exit 2
+	]
+]
+
+frame while [ more top | more := top.console.playing ] [ top | top.console turn ]
+
+let over Bool == console.game.moves.length 0
+frame if over [ top | top.console showResult ]

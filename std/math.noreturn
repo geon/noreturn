@@ -22,6 +22,7 @@
 #     number exp          number becomes e to the power of number
 #     number log          number becomes its natural logarithm; NaN below 0, -inf at 0
 #     number pow exponent number becomes number to the power of exponent
+#     number tanh         number becomes its hyperbolic tangent, from -1 to 1
 
 Int define abs [ number | let negative Bool < number 0; frame if negative [ method | method.number * -1 ] ]
 Int define neg [ number | number * -1 ]
@@ -53,5 +54,6 @@ Float define atan2 [ angle y Float x Float | `$angle = atan2($y, $x);` ]
 Float define exp [ number | `$number = exp($number);` ]
 Float define log [ number | `$number = log($number);` ]
 Float define pow [ number exponent Float | `$number = pow($number, $exponent);` ]
+Float define tanh [ number | `$number = tanh($number);` ]
 
 let pi 3.141592653589793

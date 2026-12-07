@@ -1,0 +1,82 @@
+# random.noreturn: xoshiro256** seeded by SplitMix64, against the reference
+# algorithm's first numbers; bounded draws and fractions in range and evenly
+# spread; copies drawing on their own; then a bound of 0, which stops the program.
+
+import "stdio" stdout
+import "random" Random
+
+# From the reference C code, seeded with 42.
+let random Random seed 42
+let line String
+line append "seed 42:"
+let draws Range until 3
+frame for draws [ top draw |
+	top.random nextBits
+	top.line append " " append top.random.integer
+]
+send stdout line
+
+# An unseeded Random draws as seed 0 does.
+let unseeded Random
+unseeded nextBits
+let zero Random seed 0
+zero nextBits
+let same Bool == unseeded.integer zero.integer
+line := ""
+line append "unseeded is seed 0: " append same
+send stdout line
+
+# 60000 rolls of a die: each face should come up about 10000 times, and none
+# far from it (the standard deviation is about 91).
+let Ints Array of Int
+let faces Ints
+let six Range until 6
+faces collect six [ face index | face := 0 ]
+let rolls Range until 60000
+frame for rolls [ top roll |
+	top.random nextInt 6
+	let face top.random.integer
+	top.faces.face + 1
+]
+let even true
+frame for faces [ top count |
+	let low Bool < count 9600
+	let high Bool > count 10400
+	low || high
+	frame if low [ pass | pass.top.even := false ]
+]
+line := ""
+line append "60000 rolls, each face near 10000: " append even
+send stdout line
+
+# Fractions stay in [0, 1), and average about a half.
+let inRange true
+let total 0.0
+let fractions Range until 100000
+frame for fractions [ top index |
+	top.random nextFloat
+	let fraction top.random.fraction
+	let below Bool < fraction 0.0
+	let above Bool >= fraction 1.0
+	below || above
+	frame if below [ pass | pass.top.inRange := false ]
+	top.total + fraction
+]
+let mean total / 100000.0
+let centered Bool > mean 0.495
+let under Bool < mean 0.505
+centered && under
+line := ""
+line append "fractions in [0, 1): " append inRange append ", mean near 0.5: " append centered
+send stdout line
+
+# A copy goes on from where the original was, on its own.
+let saved random
+random nextBits
+saved nextBits
+let replayed Bool == random.integer saved.integer
+line := ""
+line append "a copy draws the same: " append replayed
+send stdout line
+
+random nextInt 0

@@ -1,0 +1,101 @@
+# random.noreturn: pseudorandom numbers, by xoshiro256** (Blackman and Vigna,
+# 2018), seeded by SplitMix64. Not for secrets: its numbers can be predicted.
+#
+#     import "random" Random
+#     let random Random seed 42            the state that seed starts from
+#     random nextInt 6                     random.integer becomes 0 to 5, each as likely
+#     random nextFloat                     random.fraction becomes a Float from 0 up to, not including, 1
+#     random nextBits                      random.integer becomes 64 random bits, negative or not
+#
+# A Random is a value: a copy draws the same numbers as the original, on its
+# own. An unseeded one starts as seed 0 would. To draw differently each run,
+# seed it from the clock:
+#
+#     import "time" clock
+#     let now 0
+#     call clock 0 now
+#     random seed now
+
+declare `
+	static inline uint64_t nr_rotate_left(uint64_t bits, int count) {
+		return (bits << count) | (bits >> (64 - count));
+	}
+
+	/* The next number of xoshiro256**, stepping the state on. */
+	static inline uint64_t nr_xoshiro_next(int64_t *state0, int64_t *state1, int64_t *state2, int64_t *state3) {
+		uint64_t s0 = (uint64_t)*state0, s1 = (uint64_t)*state1, s2 = (uint64_t)*state2, s3 = (uint64_t)*state3;
+		uint64_t result = nr_rotate_left(s1 * 5, 7) * 9;
+		uint64_t shifted = s1 << 17;
+		s2 ^= s0;
+		s3 ^= s1;
+		s1 ^= s2;
+		s0 ^= s3;
+		s2 ^= shifted;
+		s3 = nr_rotate_left(s3, 45);
+		*state0 = (int64_t)s0; *state1 = (int64_t)s1; *state2 = (int64_t)s2; *state3 = (int64_t)s3;
+		return result;
+	}
+
+	/* The next number of SplitMix64, from *seed, stepping it on. */
+	static inline uint64_t nr_splitmix_next(uint64_t *seed) {
+		uint64_t mixed = (*seed += 0x9e3779b97f4a7c15u);
+		mixed = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9u;
+		mixed = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebu;
+		return mixed ^ (mixed >> 31);
+	}
+`
+
+# The state starts as SplitMix64 makes it from seed 0. xoshiro's state must
+# not be all zeros, and SplitMix64 never makes four zeros in a row.
+let Random Record
+	field state0 Int -2152535657050944081
+	field state1 Int 7960286522194355700
+	field state2 Int 487617019471545679
+	field state3 Int -537132696929009172
+	field integer Int       # what nextInt and nextBits drew last
+	field fraction Float    # what nextFloat drew last
+
+# `random seed number`: the state SplitMix64 makes from number. Any two
+# seeds give states far apart.
+Random define seed [ random number Int |
+	`
+		uint64_t seed = (uint64_t)$number;
+		$random.f_state0 = (int64_t)nr_splitmix_next(&seed);
+		$random.f_state1 = (int64_t)nr_splitmix_next(&seed);
+		$random.f_state2 = (int64_t)nr_splitmix_next(&seed);
+		$random.f_state3 = (int64_t)nr_splitmix_next(&seed);
+	`
+]
+
+# `random nextBits`: random.integer becomes the next 64 bits.
+Random define nextBits [ random |
+	`
+		$random.f_integer = (int64_t)nr_xoshiro_next(&$random.f_state0, &$random.f_state1,
+			&$random.f_state2, &$random.f_state3);
+	`
+]
+
+# `random nextInt bound`: random.integer becomes 0 to bound - 1, each as
+# likely. Draws below 2^64 % bound are drawn again, so that every remainder
+# comes from as many draws. Stops the program if bound isn't above 0.
+Random define nextInt [ random bound Int |
+	let positive Bool > bound 0
+	frame unless positive [ method | ` nr_fail("nextInt: the bound must be above 0"); ` ]
+	`
+		uint64_t limit = (uint64_t)$bound;
+		uint64_t threshold = -limit % limit;
+		uint64_t bits;
+		do bits = nr_xoshiro_next(&$random.f_state0, &$random.f_state1, &$random.f_state2, &$random.f_state3);
+		while (bits < threshold);
+		$random.f_integer = (int64_t)(bits % limit);
+	`
+]
+
+# `random nextFloat`: random.fraction becomes a Float from 0 up to, not
+# including, 1: the top 53 bits of a draw, as many as a Float holds exactly.
+Random define nextFloat [ random |
+	`
+		uint64_t bits = nr_xoshiro_next(&$random.f_state0, &$random.f_state1, &$random.f_state2, &$random.f_state3);
+		$random.f_fraction = (double)(bits >> 11) * 0x1.0p-53;
+	`
+]

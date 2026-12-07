@@ -1,0 +1,6 @@
+seed 42: 1546998764402558742 6990951692964543102 -5902157311460992607
+unseeded is seed 0: true
+60000 rolls, each face near 10000: true
+fractions in [0, 1): true, mean near 0.5: true
+a copy draws the same: true
+noreturn runtime error: nextInt: the bound must be above 0

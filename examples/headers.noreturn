@@ -11,30 +11,30 @@ import "stdio" stdout
 let Strings Array of String
 let text String
 let lineNumbers Range until 100000
-frame for lineNumbers [ top lineNumber | top.text append "  Content-Length: " append lineNumber append "  \r\n" ]
+frame for lineNumbers [ { text } lineNumber | text append "  Content-Length: " append lineNumber append "  \r\n" ]
 let total 0
 let rounds Range until 5
-frame for rounds [ top round |
+frame for rounds [ { text total } round |
 	let lines Strings
-	lines split top.text "\n"
-	top for lines [ top line |
+	lines split text "\n"
+	frame for lines [ { total } line |
 		let colon -1
 		colon indexOf line ":"
 		let hasName Bool > colon 0
-		frame if hasName [ pass |
+		frame if hasName [ { line colon total } |
 			let name String
-			name slice pass.line 0 pass.colon
+			name slice line 0 colon
 			name toLowerCase
 			name trim
-			let valueStart pass.colon
+			let valueStart colon
 			valueStart + 1
 			let value String
-			value slice pass.line valueStart pass.line.length
+			value slice line valueStart line.length
 			value trim
 			let number 0
 			number parse value
-			pass.top.total + number
-			pass.top.total + name.length
+			total + number
+			total + name.length
 		]
 	]
 ]

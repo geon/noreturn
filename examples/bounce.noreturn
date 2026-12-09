@@ -22,32 +22,32 @@ Ball define bounce [ ball |
 	ball.x + ball.xVel
 	ball.y + ball.yVel
 	let pastRight Bool > ball.x 500
-	frame if pastRight [ method |
-		method.ball.x := 500
-		let movingRight Bool > method.ball.xVel 0
-		method if movingRight [ method | method.ball.xVel * -1 ]
-		method.ball.bounced := true
+	frame if pastRight [ { ball } |
+		ball.x := 500
+		let movingRight Bool > ball.xVel 0
+		frame if movingRight [ { ball } | ball.xVel * -1 ]
+		ball.bounced := true
 	]
 	let pastLeft Bool < ball.x 0
-	frame if pastLeft [ method |
-		method.ball.x := 0
-		let movingLeft Bool < method.ball.xVel 0
-		method if movingLeft [ method | method.ball.xVel * -1 ]
-		method.ball.bounced := true
+	frame if pastLeft [ { ball } |
+		ball.x := 0
+		let movingLeft Bool < ball.xVel 0
+		frame if movingLeft [ { ball } | ball.xVel * -1 ]
+		ball.bounced := true
 	]
 	let pastBottom Bool > ball.y 500
-	frame if pastBottom [ method |
-		method.ball.y := 500
-		let movingDown Bool > method.ball.yVel 0
-		method if movingDown [ method | method.ball.yVel * -1 ]
-		method.ball.bounced := true
+	frame if pastBottom [ { ball } |
+		ball.y := 500
+		let movingDown Bool > ball.yVel 0
+		frame if movingDown [ { ball } | ball.yVel * -1 ]
+		ball.bounced := true
 	]
 	let pastTop Bool < ball.y 0
-	frame if pastTop [ method |
-		method.ball.y := 0
-		let movingUp Bool < method.ball.yVel 0
-		method if movingUp [ method | method.ball.yVel * -1 ]
-		method.ball.bounced := true
+	frame if pastTop [ { ball } |
+		ball.y := 0
+		let movingUp Bool < ball.yVel 0
+		frame if movingUp [ { ball } | ball.yVel * -1 ]
+		ball.bounced := true
 	]
 ]
 
@@ -56,30 +56,30 @@ let runs Range until iterations
 let ballIndexes Range until 100
 let steps Range until 50
 let allCorrect true
-frame for runs [ top run |
+frame for runs [ { ballIndexes steps allCorrect } run |
 	let seed 74755
 	let balls Balls
-	frame for top.ballIndexes [ pass index |
+	frame for ballIndexes [ { seed balls } index |
 		let ball Ball
-		pass.seed nextRandom
-		ball.x := pass.seed % 500
-		pass.seed nextRandom
-		ball.y := pass.seed % 500
-		pass.seed nextRandom
-		ball.xVel := pass.seed % 300 - 150
-		pass.seed nextRandom
-		ball.yVel := pass.seed % 300 - 150
-		pass.balls push ball
+		seed nextRandom
+		ball.x := seed % 500
+		seed nextRandom
+		ball.y := seed % 500
+		seed nextRandom
+		ball.xVel := seed % 300 - 150
+		seed nextRandom
+		ball.yVel := seed % 300 - 150
+		balls push ball
 	]
 	let bounces 0
-	frame for top.steps [ pass step |
-		pass for pass.top.ballIndexes [ pass index |
-			pass.balls.index bounce
-			pass if pass.balls.index.bounced [ pass | pass.bounces + 1 ]
+	frame for steps [ { ballIndexes balls bounces } step |
+		frame for ballIndexes [ { balls bounces } index |
+			balls.index bounce
+			frame if balls.index.bounced [ { bounces } | bounces + 1 ]
 		]
 	]
 	let wrong Bool != bounces 1331
-	top if wrong [ top | top.allCorrect := false ]
+	frame if wrong [ { allCorrect } | allCorrect := false ]
 ]
 
 let line String

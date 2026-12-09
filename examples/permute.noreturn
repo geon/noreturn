@@ -15,17 +15,17 @@ let Permuter Record
 Permuter define permute [ permuter size Int |
 	permuter.count + 1
 	let nonEmpty Bool != size 0
-	frame if nonEmpty [ method |
-		let last method.size - 1
-		method.permuter permute last
+	frame if nonEmpty [ { size permuter } |
+		let last size - 1
+		permuter permute last
 		# A while, not a Range: the bounds change with every call, and a Range
 		# made per call would cost an allocation in the hot path.
 		let index last
-		frame while [ more branch | more >= branch.index 0 ] [ branch |
-			branch.method.permuter.elements swap branch.last branch.index
-			branch.method.permuter permute branch.last
-			branch.method.permuter.elements swap branch.last branch.index
-			branch.index - 1
+		frame while [ more branch | more >= branch.index 0 ] [ { permuter last index } |
+			permuter.elements swap last index
+			permuter permute last
+			permuter.elements swap last index
+			index - 1
 		]
 	]
 ]
@@ -33,12 +33,12 @@ Permuter define permute [ permuter size Int |
 let iterations 2000
 let runs Range until iterations
 let allCorrect true
-frame for runs [ top run |
+frame for runs [ { allCorrect } run |
 	let permuter Permuter
 	permuter.elements push 0 push 0 push 0 push 0 push 0 push 0
 	permuter permute 6
 	let wrong Bool != permuter.count 8660
-	top if wrong [ top | top.allCorrect := false ]
+	frame if wrong [ { allCorrect } | allCorrect := false ]
 ]
 
 let line String

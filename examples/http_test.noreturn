@@ -12,28 +12,28 @@ import "network" Listen Listener network Connection
 # Fill in the response for a request.
 Response define route [ response request Request |
 	let root Bool == request.path "/"
-	frame ifElse root [ method |
-		method.response.body append "hello from noreturn\n"
-	] [ method |
-	let echo Bool == method.request.path "/echo"
-	method ifElse echo [ method |
-		let posted Bool == method.request.method "POST"
-		method ifElse posted [ method |
-			method.response.body append method.request.body
-		] [ method |
-			method.response.status := 405
-			method.response.body append "POST something to echo\n"
+	frame ifElse root [ { response } |
+		response.body append "hello from noreturn\n"
+	] [ { request response } |
+	let echo Bool == request.path "/echo"
+	frame ifElse echo [ { request response } |
+		let posted Bool == request.method "POST"
+		frame ifElse posted [ { request response } |
+			response.body append request.body
+		] [ { response } |
+			response.status := 405
+			response.body append "POST something to echo\n"
 		]
-	] [ method |
-	let agentPage Bool == method.request.path "/agent"
-	method ifElse agentPage [ method |
+	] [ { request response } |
+	let agentPage Bool == request.path "/agent"
+	frame ifElse agentPage [ { request response } |
 		let agent String
 		agent append "unknown"
-		agent headerFrom method.request "User-Agent"
-		method.response.body append "you are " append agent append "\n"
-	] [ method |
-		method.response.status := 404
-		method.response.body append "nothing at " append method.request.path append "\n"
+		agent headerFrom request "User-Agent"
+		response.body append "you are " append agent append "\n"
+	] [ { request response } |
+		response.status := 404
+		response.body append "nothing at " append request.path append "\n"
 	] ] ]
 ]
 
@@ -48,10 +48,10 @@ let server Listener run Nil [ _ |
 					request readFrom connection
 					let response Response
 					frame ifElse request.complete
-						[ actor | actor.response route actor.request ]
-						[ actor |
-							actor.response.status := 400
-							actor.response.body append "bad request\n"
+						[ { response request } | response route request ]
+						[ { response } |
+							response.status := 400
+							response.body append "bad request\n"
 						]
 					response sendTo connection
 				]

@@ -21,20 +21,20 @@ let Input Record
 Input define ask [ input size Int |
 	yield size reply
 	frame match reply
-		String [ method text | method.input.text := text ]
-		Nil [ method | method.input.ended := true ]
+		String [ { input } text | input.text := text ]
+		Nil [ { input } | input.ended := true ]
 ]
 
 # `request readHeaders`: header lines, up to an empty one.
 Request define readHeaders [ request |
 	let reading true
-	frame while [ more method | more := method.reading ] [ method |
+	frame while [ more method | more := method.reading ] [ { reading request } |
 		let line Input
 		line ask 0
 		let blank Bool == line.text.length 0
-		method.reading == blank false
-		frame if method.reading [ pass | pass.method.request.headers pushLine pass.line.text ]
-		frame if line.ended [ pass | pass.method.request.complete := false ]
+		reading == blank false
+		frame if reading [ { request line } | request.headers pushLine line.text ]
+		frame if line.ended [ { request } | request.complete := false ]
 	]
 ]
 
@@ -43,28 +43,28 @@ Request define readAsking [ request |
 	let first Input
 	first ask 0
 	request readRequestLine first.text
-	frame if request.complete [ method | method.request readHeaders ]
+	frame if request.complete [ { request } | request readHeaders ]
 	let size 0
 	let found Header
 	found find request.headers [ answer header | answer == header.name "content-length" ]
 	size parse found.value
 	let hasBody Bool > size 0
 	hasBody && request.complete
-	frame if hasBody [ method |
+	frame if hasBody [ { size request } |
 		let body Input
-		body ask method.size
-		method.request.body := body.text
-		frame if body.ended [ pass | pass.method.request.complete := false ]
+		body ask size
+		request.body := body.text
+		frame if body.ended [ { request } | request.complete := false ]
 	]
 ]
 
 # Requests, one after another, until one isn't complete.
 let requests Parser run true [ reading |
-	frame while [ more pass | more := pass.reading ] [ pass |
+	frame while [ more pass | more := pass.reading ] [ { reading } |
 		let request Request
 		request readAsking
-		pass.reading := request.complete
-		frame if pass.reading [ method | yield method.request ]
+		reading := request.complete
+		frame if reading [ { request } | yield request ]
 	]
 ]
 
@@ -74,40 +74,40 @@ input append "GET /messages?after=2 HTTP/1.1\r\nHost: localhost\r\n\r\n"
 input append "POST /say HTTP/1.1\r\nContent-Length: 5\r\nContent-Type: text/plain\r\n\r\nhello"
 input append "GET / HTTP/1.1\r\n"
 let position 0
-frame while [ more top | more == top.requests.done false ] [ top |
-	let want top.requests.yielded
+frame while [ more top | more == top.requests.done false ] [ { requests position input } |
+	let want requests.yielded
 	frame match want
-		Int [ case size |
+		Int [ { requests position input } size |
 			let answer Answer
-			let from case.top.position
+			let from position
 			let lineEnd -1
-			lineEnd indexOfFrom case.top.input "\r\n" from
+			lineEnd indexOfFrom input "\r\n" from
 			let until lineEnd
 			let skip 2
 			let sized Bool > size 0
-			frame if sized [ method |
-				method.until := method.from + method.size
-				method.skip := 0
+			frame if sized [ { until from size skip } |
+				until := from + size
+				skip := 0
 			]
 			let ended Bool < until 0
-			let short Bool > until case.top.input.length
+			let short Bool > until input.length
 			ended || short
-			frame unless ended [ method |
+			frame unless ended [ { input from until answer position skip } |
 				let text String
-				text slice method.case.top.input method.from method.until
-				method.answer := text
-				method.case.top.position := method.until + method.skip
+				text slice input from until
+				answer := text
+				position := until + skip
 			]
-			case.top.requests step answer
+			requests step answer
 		]
-		Request [ case request |
+		Request [ { requests } request |
 			let type String
 			type headerFrom request "content-type"
 			let line String
 			line append request.method append " " append request.path append " " append request.headers.length append " headers"
 			line append ", type " append type append ", body " append request.body
 			send stdout line
-			case.top.requests step nil
+			requests step nil
 		]
 ]
 let line String

@@ -26,19 +26,19 @@ let RoomRequest Object of Int String
 let RoomAddress Address of RoomRequest
 let room RoomAddress run Nil [ _ |
 	let state Room
-	frame loop [ actor |
+	frame loop [ { state } |
 		receive message sender
 		frame match message
-			String [ pass text |
-				pass.actor.state.messages push text
-				pass.actor for pass.actor.state.waiting [ actor reader | send reader actor.state.messages ]
-				pass.actor.state.waiting := Addresses
+			String [ { state } text |
+				state.messages push text
+				frame for state.waiting [ { state } reader | send reader state.messages ]
+				state.waiting := Addresses
 			]
-			Int [ pass after |
-				let behind Bool != after pass.actor.state.messages.length
-				pass ifElse behind
-					[ pass | send pass.sender pass.actor.state.messages ]
-					[ pass | pass.actor.state.waiting push pass.sender ]
+			Int [ { state sender } after |
+				let behind Bool != after state.messages.length
+				frame ifElse behind
+					[ { sender state } | send sender state.messages ]
+					[ { state sender } | state.waiting push sender ]
 			]
 	]
 ]
@@ -48,51 +48,51 @@ Response define route [ response request Request |
 	parts split request.path "?"
 	let path parts.0
 	let root Bool == path "/"
-	frame ifElse root [ method |
+	frame ifElse root [ { response } |
 		let page String
 		page readFile "examples/http.html"
 		let found Bool > page.length 0
-		frame ifElse found [ branch |
-			branch.method.response.type append "text/html; charset=utf-8"
-			branch.method.response.body append branch.page
-		] [ branch |
-			branch.method.response.status := 500
-			branch.method.response.body append "can't read examples/http.html: run the server from the repository root\n"
+		frame ifElse found [ { response page } |
+			response.type append "text/html; charset=utf-8"
+			response.body append page
+		] [ { response } |
+			response.status := 500
+			response.body append "can't read examples/http.html: run the server from the repository root\n"
 		]
-	] [ method |
-	let saying Bool == method.path "/say"
-	method ifElse saying [ method |
-		let said method.request.body
+	] [ { path request response parts } |
+	let saying Bool == path "/say"
+	frame ifElse saying [ { request response } |
+		let said request.body
 		said trim
 		let nonEmpty Bool > said.length 0
-		frame if nonEmpty [ branch | send room branch.said ]
-		method.response.status := 204
-	] [ method |
-	let reading Bool == method.path "/messages"
-	method ifElse reading [ method |
+		frame if nonEmpty [ { said } | send room said ]
+		response.status := 204
+	] [ { path request response parts } |
+	let reading Bool == path "/messages"
+	frame ifElse reading [ { response parts } |
 		# after=N in the query: how many messages the reader has already.
 		let after 0
-		let hasQuery Bool == method.parts.length 2
-		frame if hasQuery [ branch |
+		let hasQuery Bool == parts.length 2
+		frame if hasQuery [ { parts after } |
 			let query Strings
-			query split branch.method.parts.1 "="
+			query split parts.1 "="
 			let pair Bool == query.length 2
-			frame if pair [ branch |
-				let isAfter Bool == branch.query.0 "after"
-				branch if isAfter [ branch | branch.branch.after parse branch.query.1 ]
+			frame if pair [ { query after } |
+				let isAfter Bool == query.0 "after"
+				frame if isAfter [ { after query } | after parse query.1 ]
 			]
 		]
 		let messages Strings
 		call room after messages     # once there are more than after
 		# A reader that has more than there are (the server restarted) starts over.
 		let ahead Bool > after messages.length
-		frame if ahead [ branch | branch.after := 0 ]
-		method.response.body append messages.length
+		frame if ahead [ { after } | after := 0 ]
+		response.body append messages.length
 		let newer Range from after until messages.length
-		frame for newer [ branch index | branch.method.response.body append "\n" append branch.messages.index ]
-	] [ method |
-		method.response.status := 404
-		method.response.body append "nothing at " append method.request.path append "\n"
+		frame for newer [ { response messages } index | response.body append "\n" append messages.index ]
+	] [ { response request } |
+		response.status := 404
+		response.body append "nothing at " append request.path append "\n"
 	] ] ]
 ]
 
@@ -107,10 +107,10 @@ let server Listener run Nil [ _ |
 					request readFrom connection
 					let response Response
 					frame ifElse request.complete
-						[ actor | actor.response route actor.request ]
-						[ actor |
-							actor.response.status := 400
-							actor.response.body append "bad request\n"
+						[ { response request } | response route request ]
+						[ { response } |
+							response.status := 400
+							response.body append "bad request\n"
 						]
 					response sendTo connection
 				]

@@ -116,6 +116,32 @@ check("a compile error", [(d["range"]["start"]["line"] + 1, d["message"]) for d 
 check("what was checked before the error still resolves",
       places(request("textDocument/definition", at(broken, 14, "corner"))), [("examples/modules.noreturn", 14)])
 
+DESTRUCTURING = os.path.join(ROOT, "tests", "destructuring.noreturn")
+destructuring = open(DESTRUCTURING).read()
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": Path(DESTRUCTURING).as_uri(), "languageId": "noreturn", "version": 1,
+                                  "text": destructuring}}})
+notification("textDocument/publishDiagnostics")
+
+
+def in_destructuring(line, word, nth=0):
+    position = at(destructuring, line, word, nth)
+    position["textDocument"]["uri"] = Path(DESTRUCTURING).as_uri()
+    return position
+
+
+def definition_line(line, word, nth=0):
+    return places(request("textDocument/definition", in_destructuring(line, word, nth)))
+
+
+check("a destructured name, three blocks deep", definition_line(28, "found", 1),
+      [("tests/destructuring.noreturn", 22)])
+check("a name between { }", definition_line(26, "row"), [("tests/destructuring.noreturn", 24)])
+check("a name { * } gives", definition_line(38, "count"), [("tests/destructuring.noreturn", 33)])
+check("a destructured field", definition_line(45, "y", 1), [("tests/destructuring.noreturn", 11)])
+hover = request("textDocument/hover", in_destructuring(28, "found", 1))
+check("hover on a destructured name", hover["contents"]["value"].split("\n")[1], "found Bool")
+
 request("shutdown", None)
 send({"method": "exit"})
 server.wait(timeout=5)

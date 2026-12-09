@@ -275,6 +275,7 @@ class Arg:
         self.kind, self.val, self.line, self.col = kind, val, line, col
         self.param_classes = None
         self.destructure = None  # a block's { a b } names, or "*", or None
+        self.destructure_positions = []  # the (line, col) of each of those names
         self.param_positions = self.class_positions = None
 
 
@@ -653,9 +654,11 @@ class Parser:
         """{ a b } or { * }, in a block's receiver slot: the receiver's variables
         or fields the block uses by name. Returns the names, or "*" for all."""
         start = self.next()
-        names = []
+        names, self.destructure_positions = [], []
         while self.peek().kind == "name":
-            names.append(self.local_name(self.next()))
+            name = self.next()
+            names.append(self.local_name(name))
+            self.destructure_positions.append((name.line, name.col))
         if not names and self.peek().kind == "op" and self.peek().val == "*":
             self.next()
             names = "*"
@@ -697,7 +700,9 @@ class Parser:
             if self.peek().kind == "{":
                 raise CompileError(self.peek().line, "a block names its receiver or destructures it, "
                                                      "not both: [ pass | ... ] or [ { a b } | ... ]")
-            param_positions = [(p.line, p.col) for p in params]
+            # The hidden receiver is nowhere in the text.
+            param_positions = [(p.line, None if p.val == DESTRUCTURED else p.col) for p in params]
+            destructure_positions = self.destructure_positions if destructure not in (None, "*") else []
             if destructure is not None and self.peek().kind != "|":
                 raise CompileError(t.line, "expected | after the block's parameters: [ { a b } x | ... ]")
             if self.peek().kind == "|" and params:
@@ -723,6 +728,7 @@ class Parser:
                     block = Arg("block", (params, stmts), t.line, t.col)
                     block.param_classes = classes
                     block.destructure = destructure
+                    block.destructure_positions = destructure_positions
                     if params is not None:
                         block.param_positions, block.class_positions = param_positions, class_positions
                     return block

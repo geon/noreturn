@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import noreturnc  # noqa: E402
-from noreturnc import BUILTIN_CLASSES, BUILTINS, LITERALS, CompileError, Compiler  # noqa: E402
+from noreturnc import BUILTIN_CLASSES, BUILTINS, DESTRUCTURED, LITERALS, CompileError, Compiler  # noqa: E402
 from noreturn_types import OBJECT, Checker, is_block, name_of  # noqa: E402
 
 PRELUDE_PATH = os.path.join(os.path.dirname(os.path.abspath(noreturnc.__file__)), "prelude.noreturn")
@@ -123,6 +123,9 @@ class RecordingChecker(Checker):
             return
         if root == "frame":
             cls = self.frame_class(scope)
+        elif root == DESTRUCTURED:  # a destructured name: noted at its last hidden step
+            cls = scope.vars.get(root)
+            col -= len(root) + 1
         else:
             self.use(scope, root, line, col)
             found = scope
@@ -131,6 +134,9 @@ class RecordingChecker(Checker):
             cls = found.vars[root] if found else None
         col += len(root) + 1
         for segment in segments:
+            if cls in self.classes.frames and segment == DESTRUCTURED:  # not in the text
+                cls = self.classes.frames[cls].vars.get(segment)
+                continue
             if cls in self.classes.frames and isinstance(segment, str):  # a variable of that frame
                 variables = self.classes.frames[cls]
                 if segment not in variables.vars:
@@ -222,21 +228,25 @@ class RecordingChecker(Checker):
             return
         elif s.let:
             self.bind(scope, s.let[0], s.line, s.let_col)
-        elif kind == "var":
-            self.use(scope, s.target[1], s.line, s.col)
-        elif kind == "path":
-            self.use_path(scope, s.target[1], s.target[2], s.line, s.col)
-        super().check_stmt(s, scope)
+        try:
+            super().check_stmt(s, scope)
+        finally:  # after the checker has made a destructured name a path
+            if not s.let and s.target[0] == "var":
+                self.use(scope, s.target[1], s.line, s.col)
+            elif not s.let and s.target[0] == "path":
+                self.use_path(scope, s.target[1], s.target[2], s.line, s.col)
 
     def type_of(self, a, scope):
-        if a.kind == "name" and a.val not in LITERALS:
-            if a.val[0].isupper():
-                self.use_class(a.val, a.line, a.col, scope.receiver_class())
-            else:
-                self.use(scope, a.val, a.line, a.col)
-        elif a.kind == "path":
-            self.use_path(scope, a.val[0], a.val[1], a.line, a.col)
-        return super().type_of(a, scope)
+        try:
+            return super().type_of(a, scope)
+        finally:  # after the checker has made a destructured name a path
+            if a.kind == "name" and a.val not in LITERALS:
+                if a.val[0].isupper():
+                    self.use_class(a.val, a.line, a.col, scope.receiver_class())
+                else:
+                    self.use(scope, a.val, a.line, a.col)
+            elif a.kind == "path":
+                self.use_path(scope, a.val[0], a.val[1], a.line, a.col)
 
     def check_control(self, m, scope):
         a = m.args
@@ -282,6 +292,11 @@ class RecordingChecker(Checker):
         finally:
             for scope in self.block_scopes.get(key, [])[before:]:
                 self.bind_params(scope, fn[1])
+                # { a b }: each name is the receiver's variable or field
+                for name, (at_line, at_col) in zip(fn[1].destructure or (), fn[1].destructure_positions):
+                    found = self.alias(scope, name)
+                    if found:
+                        self.use_path(scope, found[0], found[1:], at_line, at_col)
 
     def check_method(self, name, cls, arg_types, line, arg_nodes=(), generator=None):
         block = self.classes.find_method(cls, name)

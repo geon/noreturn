@@ -26,10 +26,11 @@ parameters, `for` variables and an actor's state.
   `run Nil [ _ | ... ]`, and `_` is never read or changed; one that does is
   given it: `run spot [ spot | ... ]`. The actor declares its state with `let`
   at the top of the block.
-- A block given a frame names it for whose frame it is: `method`, `top` (the
-  file's), `actor` (a run block's), `pass` (a loop's block), `branch` (an
-  `if`'s), `case` (a match case's), `format`. Nested blocks follow the chain:
-  `pass.method.count`.
+- A block given a frame destructures the variables it uses:
+  `frame if small [ { count } | count + 1 ]`, or `{ * }` when it uses many.
+  One that needs the receiver as a whole names it for whose frame it is:
+  `method`, `top` (the file's), `actor` (a run block's), `pass` (a loop's
+  block), `branch` (an `if`'s), `case` (a match case's), `format`.
 - Classes are capitalized, an array class is the plural of its element
   (`let Points Array of Point`), and values are camelCase.
 

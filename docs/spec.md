@@ -149,6 +149,24 @@ in a path is a variable of the block it is written in, so one from an outer
 frame is read into a local first: `let row pass.row`, then
 `pass.board.cells.row`.
 
+A block may destructure its receiver instead of naming it: `{ a b }` in the
+receiver's place names the receiver's variables (a frame's) or fields (a
+record's) the block uses, and `{ * }` names all of them. Each name stands for
+the receiver's own variable, as a path through the hidden receiver would, so
+changing it changes the receiver. A frame's destructured names are its
+variables too, for a block nested in it, so nesting doesn't build chains:
+
+    Int define countSmall [ count numbers Ints limit Int |
+        frame for numbers [ { count limit } number |
+            let small Bool < number limit
+            frame if small [ { count } | count + 1 ]
+        ]
+    ]
+
+A block names its receiver or destructures it, not both. A destructured name
+that is also a parameter, or that a `let` in the block declares, is an error.
+A destructured name hides a top-level value of the same name.
+
 A block passed directly to a message takes its parameter classes from that
 message: `doubles collect numbers [ double number | double := number * 2 ]`.
 Declared classes must agree with it.

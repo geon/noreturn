@@ -303,6 +303,18 @@ frame for items [ method item |
 
 `frame` is the current frame: the variables of the running method, block or file, as a value whose fields are those variables. A block given a frame as its receiver changes those variables through it, `pass.count + 1`, and a block inside it reaches one frame further out, `pass.method.count`. A frame is never copied: it goes where a receiver goes, or as an argument that is only read, and `let saved frame` is an error. An index in a path is a variable of the block it is written in, so one from an outer frame is read into a local first: `let row pass.row`, then `pass.board.cells.row`.
 
+A block can destructure its receiver instead of naming it: `{ count limit }` in the receiver's place gives the block those variables of the frame (or fields of a record) by name, and `{ * }` gives it all of them. Changing one changes the receiver's. A nested block destructures the names its enclosing block destructured too, so no `pass.method` chains build up:
+
+```
+frame for items [ { count limit } item |
+	let small Bool < item limit
+	frame if small [ { count } | count + 1 ]
+]
+points map [ { x y } | y := x * 2 ]
+```
+
+A block names its receiver or destructures it, not both; a destructured name can't also be a parameter or a `let` of the block (`tests/destructuring.noreturn`).
+
 There is no `stop`. A loop that can end early is a `while`, whose first block reads a variable the second one sets:
 
 ```

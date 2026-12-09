@@ -50,6 +50,7 @@ class Scope:
         self.cls = cls  # a method's receiver class: what its class parameters mean
         self.receiver_name = None  # its receiver parameter; None at a file's top level
         self.frame_class = None    # the class of `frame` here, once something uses it
+        self.destructure = None    # a block's { a b } names, or "*": its receiver's, used by name
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
         self.generator = None   # the generator class a yield here goes to: a run block's, and its blocks'
         self.yields = False     # something here yields: a yield, or a call to a method that yields
@@ -657,11 +658,20 @@ class Checker:
                                            "parameter, or to collect, fold and find")
             if t in self.classes.frames:
                 raise CompileError(s.line, f"let {name}: a frame is never copied; it is given to a message")
+            if self.alias(scope, name) is not None:
+                raise CompileError(s.line, f"let {name}: {name} is destructured from the block's receiver; "
+                                           "change it, or give the new variable another name")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, t):
                 raise CompileError(s.line, f"let {name}: it holds {name_of(old)}, cannot hold {name_of(t)}")
             if old is None or old == OBJECT:
                 scope.vars[name] = t
+        if kind in ("var", "path"):
+            found = self.alias(scope, s.target[1])
+            if found is not None:
+                rest = s.target[2] if kind == "path" else []
+                s.target = ("path", found[0], found[1:] + rest)
+                kind = "path"
         if kind == "var":
             t = self.frame_class(scope) if s.target[1] == "frame" else scope.lookup(s.target[1])
             if t is None:
@@ -747,6 +757,9 @@ class Checker:
         if a.kind == "str":
             return "String"
         if a.kind == "path":
+            found = self.alias(scope, a.val[0])
+            if found is not None:
+                a.val = (found[0], found[1:] + a.val[1])
             return self.path_type(a.val[0], a.val[1], scope, a.line)
         if a.kind == "block":
             params, stmts = a.val
@@ -764,10 +777,46 @@ class Checker:
             return name
         if name == "frame":
             return self.frame_class(scope)
+        found = self.alias(scope, name)
+        if found is not None:  # from now on a path through the receiver
+            a.kind, a.val = "path", (found[0], found[1:])
+            return self.path_type(a.val[0], a.val[1], scope, a.line)
         t = scope.lookup(name)
         if t is None:
             raise self.unknown(name, scope, a.line)
         return t
+
+    # -- destructuring
+
+    def reach(self, t, name):
+        """The path segments from a value of class t to its variable or field
+        name: [name], or longer through a frame whose block destructured name
+        from its own receiver. None if t has no such name."""
+        if t in self.classes.frames:
+            frame = self.classes.frames[t]
+            if name in frame.vars:
+                return [name]
+            if frame.destructure == "*" or (frame.destructure and name in frame.destructure):
+                rest = self.reach(frame.vars[frame.receiver_name], name)
+                if rest is not None:
+                    return [frame.receiver_name] + rest
+            return None
+        if isinstance(t, str) and self.classes.is_record(t) and self.classes.field(t, name):
+            return [name]
+        return None
+
+    def receiver_kind(self, t):
+        return "the frame" if t in self.classes.frames else name_of(t)
+
+    def alias(self, scope, name):
+        """The path a name destructured in scope stands for: its receiver's
+        variable or field, as [root, segment, ...]. None if it isn't one."""
+        if not scope.destructure or name in scope.vars:
+            return None
+        if scope.destructure != "*" and name not in scope.destructure:
+            return None
+        rest = self.reach(scope.vars[scope.receiver_name], name)
+        return None if rest is None else [scope.receiver_name] + rest
 
     def class_named(self, name, scope, line):
         """What a class name means here: in a method, one of its receiver's class
@@ -786,11 +835,20 @@ class Checker:
         if t is None:
             raise self.unknown(root, scope, line)
         names = scope  # where an index name is looked up
-        for g in segs:
+        k = 0
+        while k < len(segs):
+            g = segs[k]
+            k += 1
             if t in self.classes.frames:  # a variable of that frame
                 found = self.classes.frames[t].vars.get(g) if isinstance(g, str) else None
                 if found is None:
-                    raise CompileError(line, f"the frame has no variable '{g}'")
+                    # One its block destructured: the path goes on through that block's receiver.
+                    through = self.reach(t, g) if isinstance(g, str) else None
+                    if through is None:
+                        raise CompileError(line, f"the frame has no variable '{g}'")
+                    segs[k - 1:k] = through
+                    k -= 1
+                    continue
                 t = found
             elif self.classes.is_array(t):
                 if g == "length":
@@ -853,6 +911,12 @@ class Checker:
         scope.generator = generator
         scope.receiver_name = params[0]
         scope.vars.update(zip(params, param_types))
+        scope.destructure = arg.destructure
+        if arg.destructure not in (None, "*"):
+            for name in arg.destructure:
+                if self.reach(param_types[0], name) is None:
+                    raise CompileError(arg.line, f"{{ {name} }}: {self.receiver_kind(param_types[0])} "
+                                                 f"has no '{name}'")
         self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
         loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
         self.check_stmts(stmts, scope)

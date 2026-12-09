@@ -1,0 +1,54 @@
+# destructuring.noreturn: a block names the receiver's variables or fields it
+# uses, `[ { a b } … | … ]`, or takes them all, `[ { * } … | … ]`, instead of
+# naming the receiver. The names stand for the receiver's own variables, so
+# changing one changes the receiver; a block nested in one reaches the same
+# variables through its own frame.
+
+import "stdio" stdout
+
+let Point Record
+	field x Int
+	field y Int
+let Points Array of Point
+let Ints Array of Int
+
+# A frame's variables, read and changed.
+let total 0
+let squares Ints
+squares push 1 push 4 push 9
+frame for squares [ { total } square | total + square ]
+
+# Three frames deep: the innermost block changes the outermost variable.
+let found false
+let rows Range until 3
+frame for rows [ { found } row |
+	let columns Range until 3
+	frame for columns [ { found row } column |
+		let diagonal Bool == row column
+		frame if diagonal [ { found } | found := true ]
+	]
+]
+
+# All of the receiver's variables.
+let count 0
+let limit 5
+let numbers Range until 10
+frame for numbers [ { * } number |
+	let small Bool < number limit
+	frame if small [ { * } | count + 1 ]
+]
+
+# A record's fields.
+let points Points
+let origin Point
+points push origin push origin
+points map [ { x y } | x := 3; y := x * 2 ]
+
+# A path through a destructured name.
+let corner Point
+frame do [ { corner } | corner.x := 7 ]
+
+let line String
+line append total append " " append found append " " append count append " "
+line append points append " " append corner.x
+send stdout line

@@ -24,17 +24,17 @@
 #     number pow exponent number becomes number to the power of exponent
 #     number tanh         number becomes its hyperbolic tangent, from -1 to 1
 
-Int define abs [ number | let negative Bool < number 0; frame if negative [ method | method.number * -1 ] ]
+Int define abs [ number | let negative Bool < number 0; frame if negative [ { number } | number * -1 ] ]
 Int define neg [ number | number * -1 ]
-Int define min [ number other Int | let smaller Bool < other number; frame if smaller [ method | method.number := method.other ] ]
-Int define max [ number other Int | let larger Bool > other number; frame if larger [ method | method.number := method.other ] ]
+Int define min [ number other Int | let smaller Bool < other number; frame if smaller [ { number other } | number := other ] ]
+Int define max [ number other Int | let larger Bool > other number; frame if larger [ { number other } | number := other ] ]
 
 # A NaN compares false with everything: abs and neg keep it NaN, and min and
 # max keep the receiver when either side is NaN.
-Float define abs [ number | let negative Bool < number 0.0; frame if negative [ method | method.number * -1.0 ] ]
+Float define abs [ number | let negative Bool < number 0.0; frame if negative [ { number } | number * -1.0 ] ]
 Float define neg [ number | number * -1.0 ]
-Float define min [ number other Float | let smaller Bool < other number; frame if smaller [ method | method.number := method.other ] ]
-Float define max [ number other Float | let larger Bool > other number; frame if larger [ method | method.number := method.other ] ]
+Float define min [ number other Float | let smaller Bool < other number; frame if smaller [ { number other } | number := other ] ]
+Float define max [ number other Float | let larger Bool > other number; frame if larger [ { number other } | number := other ] ]
 
 Float define sqrt [ number | `$number = sqrt($number);` ]
 Float define cbrt [ number | `$number = cbrt($number);` ]

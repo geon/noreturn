@@ -15,11 +15,11 @@ import "math"
 Array define chunk [ pieces source Item width Int |
 	` if ($width < 1) nr_fail("chunk: pieces of %lld elements; 1 or more", (long long)$width); `
 	let starts Range until source.length by width
-	frame for starts [ method start |
-		let end start + method.width min method.source.length
+	frame for starts [ { width source pieces } start |
+		let end start + width min source.length
 		let piece Item
 		let indexes Range from start until end
-		frame for indexes [ pass index | pass.piece push pass.method.source.index ]
-		method.pieces push piece
+		frame for indexes [ { piece source } index | piece push source.index ]
+		pieces push piece
 	]
 ]

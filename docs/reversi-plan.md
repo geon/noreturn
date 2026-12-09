@@ -28,12 +28,14 @@ destructured name can't also be a parameter or a `let` of the block. See
 This settles how frame variables are named: the stash's uniform `outer` is no
 longer needed.
 
-The examples use it (except reversi, which is rewritten below). Left:
+The examples and `std/` use it (except reversi, which is rewritten below). Left:
 
 - The VS Code grammar doesn't yet recognize `[ { a } x |` as a parameter list.
 - A dot-index must be a local of the block, so a destructured name can't be
-  one: `towers`' `moveTopDisk` still copies `to` and `below` into locals
-  through a named frame. Change 3 (`array[n]` with path indices) fixes this.
+  one: `towers`' `moveTopDisk`, and in `std/bigint` the loops of
+  `compareMagnitude`, `addMagnitude`, `subtractMagnitude` and `fromBigInt`,
+  still copy an index into a local through a named frame. Change 3
+  (`array[n]` with path indices) fixes this.
 - A `while`'s condition block gets the frame as a parameter, not as its
   receiver, so it still names it: `[ more method | more := method.reading ]`.
   Destructuring a parameter other than the receiver would cover it.

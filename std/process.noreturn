@@ -25,10 +25,10 @@ let process Process
 let argumentCount Int
 ` $argumentCount = nr_argc; `
 let index 1
-frame while [ more top | more < top.index top.argumentCount ] [ top |
-	let index top.index
+frame while [ more top | more < top.index top.argumentCount ] [ { index process } |
+	let position index
 	let argument String
-	` nr_str_append(&$argument, nr_argv[$index], (long)strlen(nr_argv[$index])); `
-	top.process.arguments push argument
-	top.index + 1
+	` nr_str_append(&$argument, nr_argv[$position], (long)strlen(nr_argv[$position])); `
+	process.arguments push argument
+	index + 1
 ]

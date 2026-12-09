@@ -58,7 +58,7 @@ let stdin Input run Nil [ _ |
 		let read Bool
 		` $read = nr_read_line(&$line); `
 		frame ifElse read
-			[ pass | send pass.sender pass.line ]
-			[ pass | send pass.sender nil ]
+			[ { sender line } | send sender line ]
+			[ { sender } | send sender nil ]
 	]
 ]

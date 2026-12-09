@@ -79,24 +79,24 @@ let files Files run Nil [ _ |
 	frame loop [ actor |
 		receive message sender
 		frame match message
-			ReadFile [ pass read |
+			ReadFile [ { sender } read |
 				let job Reading
 				job.request := read
-				job.requester := pass.sender
+				job.requester := sender
 				let reader Address run job [ job |
 					let path job.request.path
 					let contents String
 					let ok Bool
 					` $ok = nr_read_file($path, &$contents); `
 					frame ifElse ok
-						[ reader | send reader.job.requester reader.contents ]
-						[ reader | send reader.job.requester nil ]
+						[ { job contents } | send job.requester contents ]
+						[ { job } | send job.requester nil ]
 				]
 			]
-			WriteFile [ pass write |
+			WriteFile [ { sender } write |
 				let job Writing
 				job.request := write
-				job.requester := pass.sender
+				job.requester := sender
 				let writer Address run job [ job |
 					let path job.request.path
 					let text job.request.text

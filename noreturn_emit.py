@@ -46,7 +46,7 @@ wait though it wasn't known to, and generating again until none does.
 """
 import re
 
-from noreturnc import OPERATORS, BUILTINS, OPS, CompileError, c_string, let_targets
+from noreturnc import CONVERSIONS, OPERATORS, BUILTINS, OPS, PRIMITIVE_BASES, CompileError, c_string, let_targets
 from noreturn_types import block_key, is_block, use_key
 from noreturn_types import C_NAME_RE, Scope, c_names
 
@@ -163,6 +163,13 @@ class Emitter:
         checked what is sent to it, and a box holding one is an Address's."""
         return "Address" if self.classes.is_address(cls) else cls
 
+    def scalar(self, cls):
+        """The class as C holds it: a copy of Int, Float, Byte or Bool is its
+        primitive. Its methods, format and box are still its own."""
+        cls = self.plain(cls)
+        base = self.classes.base(cls)
+        return base if base in PRIMITIVE_BASES else cls
+
     def frame_type(self, cls):
         """The C struct holding a frame's variables, for a frame passed as a value."""
         name = f"nr_V_{cls}"
@@ -172,7 +179,7 @@ class Emitter:
         return name
 
     def ctype(self, cls, line):
-        cls = self.plain(cls)
+        cls = self.scalar(cls)
         if cls in C_TYPES:
             return C_TYPES[cls]
         if cls in self.classes.frames:
@@ -186,7 +193,7 @@ class Emitter:
         raise not_yet(line, f"values of class {self.display(cls) if isinstance(cls, str) else cls[0]}")
 
     def prototype(self, cls, line):
-        cls = self.plain(cls)
+        cls = self.scalar(cls)
         self.ctype(cls, line)
         if cls in PROTOTYPES:
             return PROTOTYPES[cls]
@@ -295,9 +302,9 @@ class Emitter:
                 if s.target[0] != "class":
                     continue
                 cls = s.target[1]
-                # An address is a number: a copy of Address needs no declaration.
+                # An address is a number, and a copy of Int is an Int: they need no declaration.
                 if s.let and self.classes.has_prototype(cls) and not self.dyn(cls) \
-                        and not self.classes.is_address(cls):
+                        and not self.classes.is_address(cls) and self.scalar(cls) == cls:
                     self.declare(cls, s.line)
         defined = {}
         for module in self.comp.modules:
@@ -482,7 +489,7 @@ class Emitter:
     def eq(self, cls, x, y, line):
         """A C expression: whether x and y, of class cls, are equal. Inside
         arrays and records, Objects of different classes are just unequal."""
-        cls = self.plain(cls)
+        cls = self.scalar(cls)
         if cls == "Nil":  # holds nothing: always NULL
             return "1"
         if cls in SCALARS:
@@ -1116,7 +1123,7 @@ class Frame:
         if m.name == "match":
             self.gen_match_message(p, m, depth)
             return
-        if m.name in ("&&", "||") and t == "Bool" and not self.classes.find_method(t, m.name):
+        if m.name in ("&&", "||") and self.em.scalar(t) == "Bool" and not self.classes.find_method(t, m.name):
             # The argument is read only if the receiver doesn't decide: a
             # path through an array isn't checked or read for nothing.
             x = p[1:] if p.startswith("&") else f"(*{p})"
@@ -1203,14 +1210,14 @@ class Frame:
                 self.emit(f"{x} = 0;", depth)
             else:
                 self.emit(f"{x} = nr_class_of({a[0]}) == {self.em.class_id(cls)};", depth)
-        elif name in ("+", "-", "*", "/", "%") and t in ("Int", "Float", "Byte"):
-            if t == "Byte" and name in ("/", "%"):  # wraps as it goes back
+        elif name in ("+", "-", "*", "/", "%") and self.em.scalar(t) in ("Int", "Float", "Byte"):
+            if self.em.scalar(t) == "Byte" and name in ("/", "%"):  # wraps as it goes back
                 self.emit(f"{x} = (uint8_t)nr_{'div' if name == '/' else 'mod'}({x}, {a[0]});", depth)
-            elif t == "Int" and name in ("/", "%"):
+            elif self.em.scalar(t) == "Int" and name in ("/", "%"):
                 self.emit(f"{x} = nr_{'div' if name == '/' else 'mod'}({x}, {a[0]});", depth)
             else:
                 self.emit(f"{x} {name}= {a[0]};", depth)
-        elif name in ("==", "!=") and not (ts[0] in SCALARS and ts[1] in SCALARS):
+        elif name in ("==", "!=") and not (self.em.scalar(ts[0]) in SCALARS and self.em.scalar(ts[1]) in SCALARS):
             l, r = ("Object" if self.em.dyn(k) else k for k in ts)  # a closed Object is a box too
             if l == "Object" and r == "Object":
                 same = f"nr_eq_objects({a[0]}, {a[1]}, {c_string(name)})"
@@ -1230,8 +1237,10 @@ class Frame:
                 else:
                     same = self.em.eq(cls, u[0], u[1], line)
             self.emit(f"{x} = {'!' if name == '!=' else ''}{same};", depth)
+        elif name in CONVERSIONS and CONVERSIONS[name] == self.em.scalar(t):
+            self.emit(f"{x} = {a[0]};", depth)  # between copies of one primitive
         elif name in OPS:
-            if ts[0] not in SCALARS:
+            if self.em.scalar(ts[0]) not in SCALARS:
                 raise not_yet(line, f"comparing {self.em.display(ts[0])} values")
             self.emit(f"{x} = {a[0]} {name} {a[1]};", depth)
         elif name == "!":
@@ -1570,7 +1579,8 @@ class Frame:
             if want is None:  # typed by use: the version takes the class given
                 a.append(f"&{c}" if self.classes.is_record(at) or at in self.classes.frames else c)
                 continue
-            if at != want and not self.em.checker.fits(want, at) and not (want == "Byte" and at == "Int"):
+            if (at != want and not self.em.checker.fits(want, at) and not (self.em.scalar(want) == "Byte" and at == "Int")
+                    and self.em.scalar(want) != self.em.scalar(at)):  # a literal into a copy: the checker saw it
                 raise CompileError(m.line, f"{m.name}: {param} is {self.em.display(want)}, got {self.em.display(at)}")
             c = self.convert(c, at, want, f"{m.name}: {param} is {self.em.display(want)}, got %s", depth, release)
             a.append(f"&{c}" if self.classes.is_record(want) else c)
@@ -1583,7 +1593,7 @@ class Frame:
     def cond(self, a):
         """A condition, as a C expression."""
         c, t = self.expr(a)
-        if t != "Bool":
+        if self.em.scalar(t) != "Bool":
             raise CompileError(a.line, f"expected a Bool, got {self.em.display(t)}")
         return c
 

@@ -69,11 +69,25 @@ only by copying one at the top level:
         field step Int 1              number or a Bool other than 0 or false
     let Received Record               (the prelude's) an Object field may
         field message Object nil      start as nil, so the record has a prototype
+    let Player Int                    a copy of Int: a number that says what it is
 
 A copy keeps its parent's primitive, fields, prototype, methods and format, and
 may add methods, a format, fields (a Record) and bindings (`of`). A copy is a
 class of its own: its values never go where its parent's are expected. To
 convert between two classes, copy the parts: `mine collect theirs [ item element | item := element ]`.
+
+Copies of Int, Float, Byte and Bool are the exception, since a number has no
+parts to copy:
+
+- A copy and its primitive go into each other (`:=`, arguments, fields), and
+  a literal goes into any copy of its primitive. Two copies don't mix:
+  `cell := player` is an error; `cell fromInt player` converts, as do
+  `fromFloat`, `fromByte` and `fromBool`, each between copies of its primitive.
+- The built-in operators read any copy of their primitive, and the receiver
+  keeps its class: with `worth` an Int, `worth * cell * player` is an Int.
+  `==` and the comparisons compare any two copies of one primitive.
+- A copy keeps its primitive's methods and format. In C it is the primitive
+  itself; in a box it is its own class, so `match` tells a Player from an Int.
 
 A class without a prototype is abstract and can't be used as a value: Record
 and Array themselves, a class with an unbound parameter, a Record with a field

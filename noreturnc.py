@@ -66,6 +66,11 @@ BUILTINS = {
     "run": 2,  # address run value [ v | ... ]: a new actor running the block once, on a copy of value
     "do": 1,  # x do f a b: run the block f on x, with a and b; it takes the rest of the statement
 }
+# The primitives a class can be copied from, and the conversion between copies
+# of each: cell fromInt player. Not built-in names: the prelude defines Byte's
+# and Float's own fromInt, and Int's fromFloat, as methods, which come first.
+PRIMITIVE_BASES = ("Int", "Float", "Byte", "Bool")
+CONVERSIONS = {"fromInt": "Int", "fromFloat": "Float", "fromByte": "Byte", "fromBool": "Bool"}
 # Control flow: statements, with the number of arguments each takes.
 #   if found [ ... ]   ifElse ok [ ... ] [ ... ]   unless done [ ... ]   loop [ ... ]   stop
 #   for n numbers [ ... ]   send address message   receive message   receive message sender

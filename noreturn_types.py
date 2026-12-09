@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, CompileError, Msg
+from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
 
 OBJECT = "Object"
 
@@ -121,9 +121,9 @@ class Classes:
                     self.fields[cls] = list(self.fields[parent])
                 elif self.inherits(parent, "String"):
                     raise CompileError(s.line, "String cannot be copied yet")
-                elif not any(self.inherits(parent, c) for c in ("Array", "Address", "Generator")):
-                    raise CompileError(s.line, f"only Record, Array, Address, Generator and their copies can be "
-                                               f"copied into a new class, not {parent}")
+                elif not any(self.inherits(parent, c) for c in ("Array", "Address", "Generator") + PRIMITIVE_BASES):
+                    raise CompileError(s.line, f"only Record, Array, Address, Generator, Int, Float, Byte, Bool "
+                                               f"and their copies can be copied into a new class, not {parent}")
                 self.parent[cls] = parent
                 if parent in self.elem:
                     self.elem[cls] = self.elem[parent]
@@ -161,7 +161,7 @@ class Classes:
                         given = {"int": "Int", "float": "Float"}.get(d.kind, "Bool")
                         if d.val == "nil" and fcls == OBJECT:
                             given = OBJECT  # `field message Object nil`: an Object that starts as nil
-                        if given != fcls:
+                        if given != self.base(fcls) and not (given == "Int" and self.base(fcls) == "Byte"):
                             raise CompileError(m.line, f"field {name}: {fcls}, so it can't start as {d.val}")
                         self.defaults[(cls, name)] = d
                 elif m.name == "of":
@@ -258,6 +258,16 @@ class Classes:
                 return True
             cls = self.parent.get(cls)
         return False
+
+    def base(self, t):
+        """The primitive a copy of Int, Float, Byte or Bool is, as C holds it
+        and the built-in messages read it; t itself for any other class."""
+        c = t
+        while isinstance(c, str) and c:
+            if c in PRIMITIVE_BASES:
+                return c
+            c = self.parent.get(c)
+        return t
 
     def is_address(self, t):
         return isinstance(t, str) and self.inherits(t, "Address")
@@ -464,7 +474,9 @@ class Checker:
 
     def fits(self, expected, actual):
         """Can a value of class `actual` go where `expected` is needed? Only a value
-        of that exact class: a copy of a class is a class of its own. An Object
+        of that exact class: a copy of a class is a class of its own, except
+        that a copy of Int, Float, Byte or Bool and the primitive itself go into
+        each other. An Object
         takes any value, a closed Object a value of one of its classes, and a
         box goes into a box that holds all it may hold. A box never goes where
         a class is needed: match takes its value out."""
@@ -473,8 +485,11 @@ class Checker:
             return False  # a block goes only where a block is run: check_function
         if actual in self.classes.frames or expected in self.classes.frames:
             return expected == actual  # a frame is never stored, not even in an Object
-        if actual == "Byte" and expected != "Byte":
-            actual = "Int"  # a Byte goes anywhere an Int does: nothing is lost
+        if self.classes.base(actual) == "Byte" and self.classes.base(expected) != "Byte":
+            actual = "Int"  # a Byte, or a copy of one, goes anywhere an Int does: nothing is lost
+        base = self.classes.base(expected)
+        if base in PRIMITIVE_BASES and base == self.classes.base(actual) and base in (expected, actual):
+            return True  # a primitive and a copy of it go into each other; two copies don't
         if d(expected) and d(actual):
             return self.classes.holds_all(expected, actual)
         if d(expected):
@@ -488,6 +503,29 @@ class Checker:
     def same(self, a, b):
         """For := and let: what fits."""
         return self.fits(a, b)
+
+    def reads(self, primitive, actual):
+        """Whether a built-in message that reads a primitive (an operator, a
+        condition, an index) may read a value of class actual: any copy of
+        that primitive, or of a Byte where an Int is read."""
+        b = self.classes.base(actual)
+        return b == primitive or (primitive == "Int" and b == "Byte")
+
+    def expect_reads(self, primitive, actual, line, what):
+        self.opaque(actual, line, what)
+        if not self.reads(primitive, actual):
+            raise CompileError(line, f"{what}: expected {primitive} or a copy of it, got {name_of(actual)}")
+
+    @staticmethod
+    def literal_of(arg):
+        """The primitive a literal argument is, or None for anything else."""
+        if arg is None:
+            return None
+        if arg.kind in ("int", "float"):
+            return {"int": "Int", "float": "Float"}[arg.kind]
+        if arg.kind == "name" and arg.val in ("true", "false"):
+            return "Bool"
+        return None
 
     def opaque(self, t, line, what):
         """An Object is used only as a whole: stored, sent, appended, compared,
@@ -506,15 +544,17 @@ class Checker:
         is: what fits, or an Int literal from 0 to 255 into a Byte."""
         if self.fits(expected, actual):
             return True
-        return (expected == "Byte" and actual == "Int" and arg is not None
-                and arg.kind == "int" and 0 <= arg.val <= 255)
+        base, literal = self.classes.base(expected), self.literal_of(arg)
+        if literal is not None and literal == base and expected != base:
+            return True  # a literal goes into any copy of its primitive
+        return (base == "Byte" and actual == "Int" and literal == "Int" and 0 <= arg.val <= 255)
 
     def expect_store(self, expected, actual, arg, line, what):
         """Like expect, for storing arg: an Int goes into a Byte only through
         fromInt, unless it is a literal that fits."""
         if self.stores(expected, actual, arg):
             return
-        if expected == "Byte" and actual == "Int":
+        if self.classes.base(expected) == "Byte" and actual == "Int":
             if arg is not None and arg.kind == "int":
                 raise CompileError(line, f"{what}: {arg.val} doesn't fit a Byte, 0 to 255; "
                                          "fromInt keeps its low 8 bits")
@@ -526,7 +566,11 @@ class Checker:
         if not self.classes.dynamic(expected):
             self.opaque(actual, line, what)
         if not self.fits(expected, actual):
-            raise CompileError(line, f"{what}: expected {name_of(expected)}, got {name_of(actual)}")
+            base = self.classes.base(expected)
+            hint = ""
+            if base in PRIMITIVE_BASES and base == self.classes.base(actual):
+                hint = f"; two copies of {base} don't mix: convert with from{base}"
+            raise CompileError(line, f"{what}: expected {name_of(expected)}, got {name_of(actual)}{hint}")
 
     # -- the program
 
@@ -743,6 +787,8 @@ class Checker:
             return 0 if self.classes.generator_of(t)[1] == "Nil" else 1  # the answer
         if name in BUILTINS:
             return BUILTINS[name]
+        if name in CONVERSIONS and self.classes.base(t) == CONVERSIONS[name]:
+            return 1
         self.opaque(t, line, name)
         raise CompileError(line, f"{name_of(t)} does not understand '{name}'")
 
@@ -858,7 +904,7 @@ class Checker:
                     it = names.lookup(g)
                     if it is None:
                         raise self.unknown(g, names, line)
-                    self.expect("Int", it, line, f"index {g}")
+                    self.expect_reads("Int", it, line, f"index {g}")
                 t = self.classes.element(t)
             elif self.classes.is_record(t):
                 f = self.classes.field(t, g) if isinstance(g, str) else None
@@ -944,7 +990,7 @@ class Checker:
                 continue
             if not self.classes.dynamic(want):
                 self.opaque(got, line, f"{name}: {p}")
-            if want == "Byte" or not self.fits(want, got):
+            if self.classes.base(want) == "Byte" or not self.fits(want, got):
                 self.expect_store(want, got, node, line, f"{name}: {p}")
         # The body is checked once per receiver class, with the declared classes,
         # and once per block given to a Block parameter (it runs that block) and
@@ -1297,8 +1343,8 @@ class Checker:
         if name == ":=":
             if self.classes.dynamic(args[0]) and not self.classes.dynamic(t):
                 self.opaque(args[0], line, ":=")
-            if t == "Byte":
-                self.expect_store("Byte", args[0], m.args[0], line, ":=")
+            if self.classes.base(t) in PRIMITIVE_BASES:
+                self.expect_store(t, args[0], m.args[0], line, ":=")
             elif not self.same(t, args[0]):
                 why = ""
                 if self.classes.is_address(t) and self.classes.is_address(args[0]):
@@ -1306,34 +1352,42 @@ class Checker:
                            f"and {name_of(args[0])} takes only {name_of(self.classes.accepts(args[0]))}")
                 raise CompileError(line, f":=: this is {name_of(t)}, cannot hold {name_of(args[0])}{why}")
         elif name in ("+", "-", "*", "/"):
-            # Ints or Floats, never mixed: convert with fromInt and fromFloat.
-            if t == "Float":
-                self.expect("Float", args[0], line, name)
+            # Ints or Floats, never mixed: convert with fromInt and fromFloat. An
+            # operator reads any copy of its primitive; the receiver keeps its class.
+            if self.classes.base(t) == "Float":
+                self.expect_reads("Float", args[0], line, name)
             else:
-                self.expect("Int", t, line, f"{name} receiver (an Int, a Byte or a Float)")
-                self.expect("Int", args[0], line, name)
+                self.expect_reads("Int", t, line, f"{name} receiver (an Int, a Byte or a Float)")
+                self.expect_reads("Int", args[0], line, name)
         elif name == "%":
-            self.expect("Int", t, line, "% receiver")
-            self.expect("Int", args[0], line, "%")
+            self.expect_reads("Int", t, line, "% receiver")
+            self.expect_reads("Int", args[0], line, "%")
         elif name in OPS:
-            self.expect("Bool", t, line, f"{name} receiver")
+            self.expect_reads("Bool", t, line, f"{name} receiver")
+            base = self.classes.base
             if name in ("==", "!="):
                 addresses = self.classes.is_address(args[0]) and self.classes.is_address(args[1])
-                if not addresses and not self.same(args[0], args[1]) and not self.same(args[1], args[0]):
+                numbers = all(base(a) in PRIMITIVE_BASES for a in args) and (
+                    self.reads(base(args[0]), args[1]) or self.reads(base(args[1]), args[0]))
+                if (not addresses and not numbers
+                        and not self.same(args[0], args[1]) and not self.same(args[1], args[0])):
                     raise CompileError(line, f"{name}: cannot compare {name_of(args[0])} with {name_of(args[1])}")
             else:
                 a, b = args
-                if a == "Float" or b == "Float":
-                    self.expect("Float", a, line, name)
-                    self.expect("Float", b, line, name)
+                if base(a) == "Float" or base(b) == "Float":
+                    self.expect_reads("Float", a, line, name)
+                    self.expect_reads("Float", b, line, name)
                 else:
-                    self.expect("Int", a, line, name)
-                    self.expect("Int", b, line, name)
+                    self.expect_reads("Int", a, line, name)
+                    self.expect_reads("Int", b, line, name)
         elif name == "!":
-            self.expect("Bool", t, line, "!")
+            self.expect_reads("Bool", t, line, "!")
         elif name in ("&&", "||"):
-            self.expect("Bool", t, line, name)
-            self.expect("Bool", args[0], line, name)
+            self.expect_reads("Bool", t, line, name)
+            self.expect_reads("Bool", args[0], line, name)
+        elif name in CONVERSIONS and CONVERSIONS[name] == self.classes.base(t):
+            # cell fromInt player: between copies of one primitive
+            self.expect_reads(CONVERSIONS[name], args[0], line, name)
         elif name == "do":  # x do f a b: the block runs on x, with a and b
             self.check_function(args[0], [t] + args[1:], line, "do")
         elif name == "run" and self.classes.is_generator(t):
@@ -1362,11 +1416,11 @@ class Checker:
             elif name == "push":
                 self.expect_store(elem, args[0], m.args[0], line, f"push into {t}")
             elif name == "put":
-                self.expect("Int", args[0], line, "put index")
+                self.expect_reads("Int", args[0], line, "put index")
                 self.expect_store(elem, args[1], m.args[1], line, f"put into {t}")
             else:
-                self.expect("Int", args[0], line, "swap")
-                self.expect("Int", args[1], line, "swap")
+                self.expect_reads("Int", args[0], line, "swap")
+                self.expect_reads("Int", args[1], line, "swap")
         elif name == "append":
             self.expect("String", t, line, "append")
             if isinstance(args[0], str):

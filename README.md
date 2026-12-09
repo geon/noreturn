@@ -56,6 +56,8 @@ let numbers IntArray       # a class used as a value is a copy of its prototype
 
 `IntArray` has everything defined on `Array`. A copy is a class of its own, though: an `IntArray` is not an `Array`, and a value of one class never goes where another is expected.
 
+Int, Float, Byte and Bool can be copied too, to say what a number means: `let Player Int`, `let Meters Float`. A copy and its primitive go into each other, and a literal goes into any copy, but two copies don't mix: `cell := player` is a compile error, and `cell fromInt player` converts (`fromFloat`, `fromByte` and `fromBool` likewise). The operators read any copy of their primitive, and the receiver keeps its class, so `worth * cell * player` is fine. A copy has its primitive's methods and format, costs nothing in C, and is its own class in a box (`tests/copies.noreturn`).
+
 Copying `Record` makes a class of records. `field` gives it fields, each with a class, where the class is created:
 
 ```

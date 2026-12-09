@@ -40,25 +40,28 @@ The examples and `std/` use it (except reversi, which is rewritten below). Left:
   receiver, so it still names it: `[ more method | more := method.reading ]`.
   Destructuring a parameter other than the receiver would cover it.
 
-### 2. Every class can be copied, primitives included
+### 2. Every class can be copied, primitives included — done
 
-`let Player Int` fails today: only Record, Array, Address and Generator (and
-their copies) can be copied. `Int`, `Byte` and `Float` should be copyable like
-anything else, into classes of their own, so `Player`, `Cell` and `Board` can
-say what they mean.
+`let Player Int`, `let Meters Float`, `let Shade Byte`, `let Flag Bool`: a
+copy of a primitive is a class of its own, so `Player`, `Cell` and `Board` can
+say what they mean. See `tests/copies.noreturn` and the spec's "Classes".
 
-Mixing copies of one primitive:
+Mixing:
 
-- A built-in operator takes any copy of the same primitive as its argument;
-  the result keeps the receiver's class. `worth * cell * player` is an Int.
-- `:=`, method parameters and fields need the exact class. That is where
-  mixing them up does harm.
+- A copy and its primitive go into each other (`:=`, arguments, fields), and a
+  literal goes into any copy. Two copies don't: `cell := player` is an error.
+  First planned as exact classes for `:=`, arguments and fields; that broke
+  every method a copy inherits from its primitive (`Int format`'s
+  `appendDecimal`, `min`), so the simpler rule won: what it still catches,
+  two copies mixed up, is the mistake that matters.
+- `cell fromInt player` converts between copies (`fromFloat`, `fromByte`,
+  `fromBool` likewise). This replaces the planned `Cell fromPlayer`.
+- A built-in operator reads any copy of its primitive; the receiver keeps its
+  class. `worth * cell * player` is an Int.
+- A copy keeps its primitive's methods and format, is the primitive in C, and
+  is its own class in a box.
 
-So arithmetic reads as in TypeScript, and the one place TypeScript relied on
-`Player` being a subtype of `Cell` is an explicit conversion: `Cell fromPlayer`.
-
-Records already work this way: two records with the same fields are different
-classes.
+Not yet: copying String ("String cannot be copied yet").
 
 ### 3. `array[n]` indexing
 

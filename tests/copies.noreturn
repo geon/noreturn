@@ -1,0 +1,75 @@
+# copies.noreturn: classes copied from Int, Float, Byte and Bool. A copy and
+# its primitive go into each other; two copies don't, and convert with
+# fromInt, fromFloat, fromByte or fromBool. Operators read any copy of their
+# primitive, and the receiver keeps its class. A copy keeps its primitive's
+# methods and format, and its own class in a box.
+
+import "stdio" stdout
+import "math"
+
+let Player Int
+let Cell Int
+let Board Array of Cell
+let Meters Float
+let Shade Byte
+let Flag Bool
+
+Player define opponent [ player | player * -1 ]
+
+let player Player
+player := 1
+let board Board
+board push 0 push 0 push 0
+let cell Cell fromInt player          # a Player into a Cell takes a conversion
+board put 1 cell
+player opponent
+
+# Operators read across copies: an Int times a Cell times a Player.
+let worth 3
+let other board.1
+worth * other * player
+
+let distance Meters
+distance := 2.5
+distance * 2.0 + 0.5
+
+let shade Shade
+shade := 200
+shade + 100                           # wraps, as a Byte does
+
+let same Bool == cell player
+let flag Flag
+flag := true
+flag && same
+
+# A plain Int and a copy go into each other, and the copy has Int's methods.
+let count 5
+let score Player
+score := count
+score min 2
+count := score
+
+# In a box, a copy is its own class.
+let Things Array of Object
+let things Things
+things push score push count
+let kinds String
+frame for things [ { kinds } thing |
+	frame match thing
+		Player [ { kinds } boxed | kinds append "Player " ]
+		Int [ { kinds } boxed | kinds append "Int " ]
+		else [ _ | ]
+]
+
+let Rgb Record
+	field red Shade 255
+	field count Player 1
+
+let color Rgb
+let line String
+line append player append " " append board append " " append worth append " " append distance
+line append " " append shade append " " append same append " " append flag append " " append color
+send stdout line
+line := ""
+line append score append " " append count append " " append kinds
+send stdout line

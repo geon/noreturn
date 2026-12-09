@@ -1,0 +1,249 @@
+# Plan: reversi, and the language it needs
+
+`examples/lib/reversi.noreturn` (commit 1fbc277) drifted from the original,
+`../Othello-in-Typescript/src/othello.ts`: methods were renamed, concerns mixed,
+and the code is harder to follow than the TypeScript for no good reason. A
+first cleanup attempt is in `git stash@{0}` (with `todo.md` among its untracked
+files). Going through it change by change showed where the language falls
+short. This plan is the outcome: the language changes first, then reversi
+rewritten on top of them.
+
+The goal for reversi: read like the TypeScript, adapted to noreturn's idioms,
+not translated line by line. Mutating in place is the idiom; the language has
+to make that work with the rest of it, unions included.
+
+## Language changes, in order
+
+### 1. Destructuring block receivers — done
+
+`[ { a b } x | … ]` names the receiver's variables (a frame's) or fields (a
+record's) the block uses; `{ * }` names all of them. The names stand for the
+receiver's own, so changing one changes the receiver, and a block nested in
+one destructures the names it destructured, so `outer.outer.outer.x` chains
+are gone. A block names its receiver or destructures it, not both; a
+destructured name can't also be a parameter or a `let` of the block. See
+`tests/destructuring.noreturn`, the spec's "Frames and blocks", and
+`docs/style.md`, which now says to destructure frames.
+
+This settles how frame variables are named: the stash's uniform `outer` is no
+longer needed.
+
+Left: the VS Code grammar doesn't yet recognize `[ { a } x |` as a parameter list.
+
+### 2. Every class can be copied, primitives included
+
+`let Player Int` fails today: only Record, Array, Address and Generator (and
+their copies) can be copied. `Int`, `Byte` and `Float` should be copyable like
+anything else, into classes of their own, so `Player`, `Cell` and `Board` can
+say what they mean.
+
+Mixing copies of one primitive:
+
+- A built-in operator takes any copy of the same primitive as its argument;
+  the result keeps the receiver's class. `worth * cell * player` is an Int.
+- `:=`, method parameters and fields need the exact class. That is where
+  mixing them up does harm.
+
+So arithmetic reads as in TypeScript, and the one place TypeScript relied on
+`Player` being a subtype of `Cell` is an explicit conversion: `Cell fromPlayer`.
+
+Records already work this way: two records with the same fields are different
+classes.
+
+### 3. `array[n]` indexing
+
+`cells[index]`, `pass.board.cells[pass.row]`: the index is a literal or a path,
+not an expression. It replaces dot-indexing (`cells.27`, `cells.index`)
+entirely, which reads like a field and was especially confusing when the index
+itself had a path. It also drops the rule that an index must be a local of the
+block. No noreturn code puts `[` right after a name, so it can't be mistaken
+for a block, which always has a space before it.
+
+### 4. An argument may not read its own receiver's path
+
+`:=` is a message in a chain, so
+`outer.gameState := GameStateGameOver fromGameStatePlaying outer.gameState`
+assigns the prototype, then sends `fromGameStatePlaying` to the new value with
+that same value as its argument. Chaining stays: `inside := left && right` and
+`score := 0 fold …` rely on it. A compile error when an argument reads the
+receiver's own path catches the trap. Write the conversion as two lines, with
+`let`.
+
+### 5. Closed Objects that work with mutation in place
+
+- **Methods of their own.** A method on a closed Object's class has the box as
+  its receiver, and may assign it another member. (Today a closed Object has
+  no methods.)
+- **A receiver declared narrower than the union.**
+  `GameState define doMove [ gameState GameStatePlaying position Coord | … ]`:
+  the caller must hold the path narrowed to `GameStatePlaying`; the body starts
+  narrowed; it may still assign any member. This is what made the TypeScript
+  safe: you can only move in a game that is being played.
+- **`match` narrows the matched path in place.** No copy parameter: in a case,
+  the matched path is that case's class, and writes through it change the real
+  value (copy-on-write if the box is shared). Narrowing lasts until the path's
+  first assignment in text order; an assignment in a loop body ends it for the
+  whole body; passing the narrowed path where the union is expected (such as
+  the receiver of a union method) counts as an assignment. No typestate.
+- **What all members share is reachable on the union.** A field every member
+  has (from a common parent, such as `GameStateBase`'s `board` and `player`)
+  is a path on the union; a message every member understands is sent to the
+  union, and the compiler emits the `match` that dispatches it. No vtables.
+- **A union method whose name a member's method also has is a compile error**,
+  reported at the union's `define`. Shadowing silently is how surprises start.
+
+### 6. Duck-typing errors say where the class came from
+
+A parameter without a class is typed by use: a method is compiled per class it
+is given, so any class with the methods it sends works (static duck typing).
+When one doesn't, the error is reported inside the method, far from the
+decision. Report the chain instead, like C++'s "required from here": "`Foo`
+has no `evaluate`, sent in `BestMover getMove` (line 40), with `Foo` given at
+`play` (line 120)". Declared interfaces can come later if this isn't enough.
+
+### 7. Prelude and README
+
+- `Bool define some [ found source test Block | … ]`: true as soon as the block
+  answers true for an element, and stops there (JS `Array.some`).
+- `sum` adds onto its receiver instead of resetting it to `0`, so it works for
+  Floats too: `let total Float sum floats`. (It is really "add the sum";
+  acceptable for now. A way to name the receiver's class's prototype would let
+  it reset itself.)
+- The README says `length` is built in on arrays: it is a reserved word the
+  compiler resolves as a path, not a field declared anywhere.
+
+## Later
+
+- **Class patterns and method type variables.** `chunk`'s `source Item` works
+  only because the receiver is an array of arrays, so `Item` is itself an
+  array; the signature doesn't say so. Wanted: receiver `Array of (Array of E)`
+  and source `Array of E`. `fold` wants the same: total of some class T, a
+  source of some E.
+- **Generators redesign.** `yield` only suspends; input and output are fields
+  of the generator's own value, by convention. The output field is `value`, so
+  `.yielded` becomes `.value`. Separate from reversi.
+- **Built-in `==` on records**, comparing fields, if defining it per record
+  turns out to be common.
+- Editor: syntax highlighting of called methods, of variables copied instead
+  of changed in place; finding a module's exports. (From `todo.md`.)
+- Object and array literals, such as `let coord Coord := { x: 1, y: 2 }`, which
+  would let `offSets`, `weights` and `startBoard` be written as in TypeScript.
+  (From `todo.md`.)
+
+## Reversi, rewritten
+
+Following `othello.ts`, with its names unless noted. The library does no input
+or output; the console front end is `examples/reversi.noreturn`.
+
+### Comments
+
+No file header listing the API, and no usage lines repeating a method's name
+and parameters ("`flips flipsToward cells player index direction`: …"): the
+code is right there. A comment says what the code doesn't. Fix the stash's
+`eouter5`, a find-and-replace accident for `e^5`.
+
+### Types
+
+- `let Player Int`, `let Cell Int`, `let Board Array of Cell`: separate classes
+  that say what they mean (needs change 2). `Int` rather than `Byte`: `Byte` is
+  unsigned, and a word costs nothing here.
+- `Coord`, a record of `x` and `y`, as in `coord.ts`. `Coord fromIndex` and
+  `Int fromCoord` are the only conversions between indices and coordinates;
+  nothing else computes `dy * 8 + dx`. `Coord` defines `+` and `-` for stepping
+  (TS `addCoord`, `subCoord`) and `==` (TS `coordsAreEqual`).
+- Coordinates throughout. Indices only where measuring shows they help.
+- `offSets`: the eight directions, as `Coord`s.
+
+### Walking the board
+
+- No off-board sentinel: `pieceAt` returning 2 is gone. Leaving the board is a
+  check, as TS `stepIsLegal` does.
+- `directionFlipsFrom board player position offSet`: the `Coord`s of the
+  opponent's pieces a move at position would flip in one direction; empty if
+  the row isn't closed. TypeScript repeats this walk in `moveIsLegal` and
+  `doMove`; here it is one method.
+- `allFlipsFrom board player position`: the same over all eight directions.
+- `moveIsLegal board player position`: the square is empty, and `some` offset
+  has flips. Stops at the first.
+- `legalMovesFor board player` (TS `getLegalMoves`): the `LegalMoves`, an empty
+  array if there are none.
+
+### Game state
+
+As in TypeScript:
+
+```
+let GameStateBase Record
+	field board Board
+	field player Player
+	field history …            # see doMove
+let GameStatePlaying GameStateBase
+	field legalMoves LegalMoves
+let GameStateGameOver GameStateBase
+	field winner Object of Player Nil    # Nil: a draw
+let GameState Object of GameStatePlaying GameStateGameOver
+```
+
+The state is changed in place, and stays one `GameState` through `play` and
+the minimax search, which keeps the logic as clear as in TypeScript. Needs
+change 5.
+
+- `updateLegalMoves` (TS `makeGameState`), on `GameState` with a
+  `GameStatePlaying` receiver: the player's legal moves; if there are none, the
+  opponent's; if they have none either, the state becomes a
+  `GameStateGameOver`, with its `winner` set, so callers need no rules to know
+  who won. `GameStateGameOver fromGameStatePlaying` may do the conversion.
+- `switchPlayer`, likewise: `opponent`, then `updateLegalMoves`. The game
+  starts from `startBoard` and player 1 with `updateLegalMoves` alone.
+- `doMove position`, likewise: place the piece, flip `allFlipsFrom`, push a
+  history entry, `switchPlayer`.
+- `undoMove`, on any `GameState`: pop the history entry and restore. An entry
+  holds the position, the flipped `Coord`s, the previous player and the
+  previous legal moves; keeping the old legal moves costs nothing, since
+  `updateLegalMoves` builds a new array. The history lives in the state
+  because a method changes only its receiver: `doMove` can't hand back an undo
+  record.
+- `startBoard`, as in TypeScript.
+- `pieceBalance` (TS `getPieceBalance`): `score sum board`, times the player.
+- `heuristicScore`, on a `GameStatePlaying`: the board weighted by `weights`
+  (kept rather than TS's `heuristicScores`, too close to `heuristicScore`),
+  plus the difference in legal moves, `tanh` of it over 20.
+
+### Players
+
+TypeScript has two abstractions, and so does this:
+
+- **Move sources** (TS `GetMoveFunction`): records with a `getMove gameState`
+  method, each keeping its own state, such as a `Random`. The move source is
+  the receiver, so its state advances; the chosen move is left in its `value`
+  field, the conventional name for a receiver's one output (a record or array
+  if there are several). Human, random, heuristic, minimax. The human's
+  `getMove` just does `call stdin`: waiting is free inside an actor, so
+  nothing needs to be async.
+- **Board evaluators** (TS `EvaluateBoard`): `heuristicScore`, and a minimax
+  record holding a depth and an inner evaluator, the way `miniMax` wraps one.
+  `evaluateMove` and `getBestMove` as in TypeScript, using `doMove` and
+  `undoMove` on the one state. The committed `moveValue`, which merged
+  `evaluateMove` and `miniMax`, is gone.
+- `pickMove` and the softmax, `moveTemperature` as in TypeScript.
+
+`gameState play black white` plays the receiver to game over. `black` and
+`white` have no declared class, so `play` is compiled per pair of move
+sources it is given, and a new move source needs no change to the library.
+Black and white may be different classes; whose turn it is picks between
+them. A front end that chooses the sides at run time, from the command line,
+puts the move sources it offers in a closed Object of its own and passes that
+for both; `getMove` dispatches on it (change 5).
+
+### The console front end
+
+`examples/reversi.noreturn` keeps everything that reads or writes:
+`parseSquare`, `appendSquare`, `appendSide`, `squareMark` and the board's
+format.
+
+- `parseSquare` gives an `Object of Coord Nil`: `Nil` when the text names no
+  square, instead of leaving its receiver unchanged.
+- `squareMark` asks whether the square is one of the legal moves with `some`
+  and `Coord ==`.
+- The side choices (black, white, computer) make the closed Object of move
+  sources.

@@ -86,6 +86,22 @@ let second first
 second refillIfEmpty                # copies: the replacement may not happen
 second refill
 
+# A change in a block that destructures the receiver is the method's too, and
+# so is one made by a method every class of a closed Object has, sent to a box.
+Pair define growLeftLater [ pair |
+	let more true
+	frame if more [ { pair } | pair.left push 3 ]
+]
+let Twin Pair
+let Either Object of Pair Twin
+
+let late Pair
+late.left push 1
+let held late.left
+late growLeftLater                  # copies: held holds what is inside
+let boxed Either := late
+boxed growRight                     # copies: late holds what is inside
+
 let line String
 line append a append " " append b append " " append grid append " " append fresh append " "
 line append saved.items append " " append bag.items append " " append e
@@ -93,4 +109,7 @@ send stdout line
 line := ""
 line append pair.left append " " append pair.right append " " append left append " " append right
 line append " " append first append " " append second
+send stdout line
+line := ""
+line append late.left append " " append held append " " append boxed
 send stdout line

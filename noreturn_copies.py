@@ -296,7 +296,7 @@ class Walk:
                 return first == ":=" or first in replaces
             if s.target == ("control",) or (s.target[0] == "path" and s.target[1] == receiver):
                 return False
-            if any(a.kind == "block" and self.aliases(a, receiver) for m in s.msgs for a in m.args):
+            if any(a.kind == "block" and self.aliases(a, receiver, ()) for m in s.msgs for a in m.args):
                 return False
         return False
 
@@ -304,22 +304,35 @@ class Walk:
     def steps_of(segs):
         return tuple(ANY_INDEX if isinstance(g, Index) else g for g in segs)
 
-    def aliases(self, block, receiver):
-        """Whether receiver, in a block, is still the method's receiver: the
-        block has no parameters, or destructures it (or may: by *, or as its
-        own receiver)."""
+    def aliases(self, block, receiver, prefix):
+        """How a block writes the method's receiver, written as the path
+        receiver.prefix outside it: (root, prefix) inside it, or None if the
+        block can't reach it. A destructured name is a path through the
+        block's hidden parameter to the name outside it: `search.depth` is
+        receiver__.search.depth, and in a block nested in that one,
+        receiver__.receiver__.search.depth."""
         params = block.val[0]
         if params is None:
-            return True
-        if receiver in params[1:]:
-            return False
-        names = getattr(block, "destructures", {}).values()
-        return params[0] == receiver or any(n == "*" or receiver in n for n in names)
+            return receiver, prefix
+        named = prefix[-1] if prefix else receiver
+        for hidden, names in getattr(block, "destructures", {}).items():
+            if names == "*" or named in names:
+                return hidden, (receiver,) + tuple(prefix)
+        if params[0] == receiver and not prefix:
+            return receiver, prefix  # the block's own receiver: may be it
+        return None
 
-    def changes_in(self, receiver, stmts, changes, replaces, replaced, top):
+    def changes_in(self, receiver, stmts, changes, replaces, replaced, top, prefix=()):
         """{(kind, steps)}: what stmts change of receiver, past what is in
-        replaced, the paths already replaced (added to, at the top level)."""
+        replaced, the paths already replaced (added to, at the top level).
+        In a block, the receiver is written receiver.prefix."""
         items = set()
+
+        def steps_from(segs):
+            """The steps from the method's receiver a path written from root
+            takes, or None if it doesn't start at it."""
+            steps = self.steps_of(segs)
+            return steps[len(prefix):] if steps[:len(prefix)] == tuple(prefix) else None
 
         def add(kind, steps):
             if any(steps[:len(r)] == r for r in replaced):
@@ -333,12 +346,13 @@ class Walk:
                 for m in s.msgs:
                     named = CONTROL_CHANGES.get(m.name, ())
                     args = m.args[2::3] if named is None else [m.args[k] for k in named if k < len(m.args)]
-                    if any(a.kind == "name" and a.val == receiver for a in args):
+                    if not prefix and any(a.kind == "name" and a.val == receiver for a in args):
                         add("deep", ())
-                    if m.name == "c" and receiver in c_names(m.args[0].val):  # C text: anything it names
-                        add("deep", ())
-            elif s.target[0] in ("var", "path") and s.target[1] == receiver:
-                steps = self.steps_of(s.target[2]) if s.target[0] == "path" else ()
+                    if m.name == "c" and (prefix[-1] if prefix else receiver) in c_names(m.args[0].val):
+                        add("deep", ())  # C text: anything it names
+            elif s.target[0] in ("var", "path") and s.target[1] == receiver and \
+                    steps_from(s.target[2] if s.target[0] == "path" else []) is not None:
+                steps = steps_from(s.target[2] if s.target[0] == "path" else [])
                 for m in s.msgs:
                     if m.name is None:
                         add("deep", steps)
@@ -354,8 +368,10 @@ class Walk:
                         replaced.add(steps)
             for m in s.msgs:
                 for a in m.args:
-                    if a.kind == "block" and self.aliases(a, receiver):
-                        items |= self.changes_in(receiver, a.val[1], changes, replaces, set(replaced), False)
+                    inside = self.aliases(a, receiver, prefix) if a.kind == "block" else None
+                    if inside is not None:
+                        items |= self.changes_in(inside[0], a.val[1], changes, replaces, set(replaced), False,
+                                                 inside[1])
         return items
 
     def extend(self, place, steps):
@@ -447,6 +463,12 @@ class Walk:
         for key in list(state):
             state[key] = [s for s in state[key] if s.holder not in keys]
 
+    @staticmethod
+    def written(place):
+        """A Place as a path, as far as it names fields: search.gameState."""
+        fields = [g for g in place.steps if g not in (BOXED, ANY_INDEX)]
+        return ".".join([place.name] + fields) if ANY_INDEX not in place.steps else place.name
+
     def share(self, state, target, source, line, why=None):
         """The value source names goes into target too: both hold it now. With
         no source, target holds it with something that never lets go: why says what."""
@@ -458,9 +480,15 @@ class Walk:
                 continue
             holder = there.key if there is not None else None
             held = tuple(there.steps) if there is not None else ()
-            said = why if there is None else f"{there.name} holds it too"
+            said = why if there is None else f"{self.written(there)} holds it too"
             if not here.whole():
                 self.add(state, here.key, Share("inner", holder, said, line, tuple(here.steps), held))
+                continue
+            mine = here.classes[-1]
+            if mine != cls and isinstance(mine, str) and mine in self.classes.closed:
+                # Boxed as it went in: the box is new, what is inside the value is shared.
+                for path in self.inner_paths(cls):
+                    self.add(state, here.key, Share("inner", holder, said, line, (BOXED,) + path, held))
                 continue
             if self.buffer(cls):
                 self.add(state, here.key, Share("own", holder, said, line, (), held))
@@ -512,8 +540,11 @@ class Walk:
                 for other in list(state):
                     state[other] = [s for s in state[other] if not (s.holder == place.key and s.level in alone)]
                 return
+        # A buffer changed along the path holds what is shared inside it; one
+        # changed anywhere below the place holds only what is shared below it.
         inner = [s for s in shares if s.level == "inner"
-                 and any(k > 0 and (k > last or under(s.path, place.steps[:k])) for k in touched)]
+                 and any(k > 0 and (under(place.steps, s.path) if k > last else under(s.path, place.steps[:k]))
+                         for k in touched)]
         if inner:
             self.hint(line, col, self.said(place.name, inner[0], inside=True))
 

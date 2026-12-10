@@ -907,7 +907,9 @@ class Server:
         # path -> (Analysis, the newest modification time of its files), for
         # other files' references; emptied when an open file changes
         self.background = {}
-        self.reported = {}     # path analyzed -> files it reported a diagnostic in
+        # path analyzed -> {file: its diagnostics there}. A file open in several
+        # programs shows what each reports in it.
+        self.diagnostics = {}
         self.running = True
 
     # -- transport
@@ -993,15 +995,18 @@ class Server:
         self.analyses.pop(path, None)
         self.stale.discard(path)
         self.stale |= set(self.analyses)
-        for reported in self.reported.pop(path, ()):
-            self.send({"method": "textDocument/publishDiagnostics",
-                       "params": {"uri": path_to_uri(reported), "diagnostics": []}})
+        for where in self.diagnostics.pop(path, {}):
+            self.send_diagnostics(where)
 
     def changed(self, path, text):
         self.open_files[path] = text
         self.background.clear()
         self.stale |= set(self.analyses)  # what imports it may read it differently now
         self.analysis(path, force=True)
+        # The other open programs that read it: their diagnostics in it moved.
+        for other, analysis in list(self.analyses.items()):
+            if other != path and path in analysis.by_file:
+                self.analysis(other, force=True)
 
     def analysis(self, path, force=False):
         """The analysis of the program whose main file is path, made again if
@@ -1017,9 +1022,8 @@ class Server:
 
     def publish(self, path, error, hints=None):
         """The error, in the file it is in, and where a change may copy, in the
-        files that are open; earlier ones of this program cleared."""
-        by_file = {reported: [] for reported in self.reported.get(path, ())}
-        by_file.setdefault(path, [])
+        files that are open; earlier ones of this program replaced."""
+        by_file = {path: []}
         for where, found in (hints or {}).items():
             if where != path and where not in self.open_files:
                 continue
@@ -1058,10 +1062,22 @@ class Server:
                      "message": what}
                     for call_path, call_row, what in calls],
             })
-        self.reported[path] = {where for where, found in by_file.items() if found}
-        for where, diagnostics in by_file.items():
-            self.send({"method": "textDocument/publishDiagnostics",
-                       "params": {"uri": path_to_uri(where), "diagnostics": diagnostics}})
+        before = self.diagnostics.get(path, {})
+        self.diagnostics[path] = {where: found for where, found in by_file.items() if found}
+        for where in {**before, **by_file}:
+            self.send_diagnostics(where)
+
+    def send_diagnostics(self, where):
+        """A file's diagnostics: what every open program reports in it, each once."""
+        merged, seen = [], set()
+        for files in self.diagnostics.values():
+            for diagnostic in files.get(where, ()):
+                key = json.dumps(diagnostic, sort_keys=True)
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(diagnostic)
+        self.send({"method": "textDocument/publishDiagnostics",
+                   "params": {"uri": path_to_uri(where), "diagnostics": merged}})
 
     # -- queries
 

@@ -239,7 +239,30 @@ defined = places(request("textDocument/definition", position))
 check("a definition only the importing files' programs reach",
       {place[0] for place in defined}, {"examples/reversi.noreturn", "examples/lib/reversi.noreturn"})
 
-request("shutdown", None)
+# A file open in two programs shows what each finds in it: the example's call
+# of play makes copies in the library that the library alone doesn't, and
+# they stay when the library is analyzed again.
+EXAMPLE = os.path.join(ROOT, "examples", "reversi.noreturn")
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": Path(EXAMPLE).as_uri(), "languageId": "noreturn", "version": 1,
+                                  "text": open(EXAMPLE).read()}}})
+send({"method": "textDocument/didChange",
+      "params": {"textDocument": {"uri": Path(LIBRARY).as_uri(), "version": 2},
+                 "contentChanges": [{"text": library_text}]}})
+ident = next(ids)
+send({"id": ident, "method": "shutdown", "params": None})
+library_hints = None
+while True:
+    message = receive()
+    if message.get("id") == ident:
+        break
+    if message.get("method") == "textDocument/publishDiagnostics" and \
+            message["params"]["uri"] == Path(LIBRARY).as_uri():
+        library_hints = message["params"]["diagnostics"]
+play_row = next(n for n, line in enumerate(library_text.split("\n"), 1) if line.strip() == "black getMove gameState")
+check("a file's hints from every open program that reads it",
+      play_row in {d["range"]["start"]["line"] + 1 for d in library_hints or ()}, True)
+
 send({"method": "exit"})
 server.wait(timeout=5)
 sys.exit(1 if failures else 0)

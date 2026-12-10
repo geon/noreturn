@@ -207,6 +207,35 @@ check("a class given by a call: each call that gave it, a related location",
       [(15, "in Mover getMove, given evaluator Plain, called at line 15"),
        (22, "in Int play, given evaluator Plain, called at line 22")])
 
+RANDOM = os.path.join(ROOT, "std", "random.noreturn")
+random_text = open(RANDOM).read()
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": Path(RANDOM).as_uri(), "languageId": "noreturn", "version": 1,
+                                  "text": random_text}}})
+notification("textDocument/publishDiagnostics")
+position = at(random_text, 50, "Random")
+position["textDocument"]["uri"] = Path(RANDOM).as_uri()
+uses = places(request("textDocument/references", {**position, "context": {"includeDeclaration": True}}))
+check("an exported class's uses in the files that import it",
+      [place for place in uses if place[0] == "tests/random.noreturn"],
+      [("tests/random.noreturn", line) for line in (6, 9, 20, 22)])
+check("and in a library that imports it", ("examples/lib/reversi.noreturn", 2) in uses, True)
+
+# A library method only the files importing it call: its sends mean what they
+# mean in those files' programs.
+LIBRARY = os.path.join(ROOT, "examples", "lib", "reversi.noreturn")
+library_text = open(LIBRARY).read()
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": Path(LIBRARY).as_uri(), "languageId": "noreturn", "version": 1,
+                                  "text": library_text}}})
+notification("textDocument/publishDiagnostics")
+row = next(n for n, line in enumerate(library_text.split("\n"), 1) if line.strip() == "black getMove gameState")
+position = at(library_text, row, "getMove")
+position["textDocument"]["uri"] = Path(LIBRARY).as_uri()
+defined = places(request("textDocument/definition", position))
+check("a definition only the importing files' programs reach",
+      {place[0] for place in defined}, {"examples/reversi.noreturn", "examples/lib/reversi.noreturn"})
+
 request("shutdown", None)
 send({"method": "exit"})
 server.wait(timeout=5)

@@ -590,6 +590,17 @@ class Analysis:
         after = [o for o in spots if o.row == row and o.col + o.length == col]
         return after[0] if after else None
 
+    def defined_at(self, symbols):
+        """Where symbols are defined: what tells a symbol apart across programs,
+        which each name their classes and values their own way."""
+        return {(path, o.row, o.col) for path, spots in self.by_file.items()
+                for o in spots.values() if o.definition and o.symbols & symbols}
+
+    def defined_symbols(self, places):
+        """The symbols of this program defined at any of places."""
+        return {symbol for path, spots in self.by_file.items() for o in spots.values()
+                if o.definition and (path, o.row, o.col) in places for symbol in o.symbols}
+
     def references(self, symbols, include_definitions=True):
         found = []
         for path, spots in self.by_file.items():
@@ -818,6 +829,13 @@ def utf16_col(text, col):
     return len(text[:col].encode("utf-16-le")) // 2
 
 
+def occurrence_position(analysis, path, position):
+    """A request's (row, column in code points)."""
+    row = position["line"]
+    lines = analysis.read_lines(path)
+    return row, code_point_col(lines[row] if row < len(lines) else "", position["character"])
+
+
 def code_point_col(text, units):
     count = 0
     for k, c in enumerate(text):
@@ -834,6 +852,9 @@ class Server:
         self.roots = []        # the workspace's folders, searched for symbols
         self.analyses = {}     # path -> Analysis, for open files
         self.stale = set()     # open files whose analysis predates a change
+        # path -> (Analysis, the newest modification time of its files), for
+        # other files' references; emptied when an open file changes
+        self.background = {}
         self.reported = {}     # path analyzed -> files it reported a diagnostic in
         self.running = True
 
@@ -926,6 +947,7 @@ class Server:
 
     def changed(self, path, text):
         self.open_files[path] = text
+        self.background.clear()
         self.stale |= set(self.analyses)  # what imports it may read it differently now
         self.analysis(path, force=True)
 
@@ -1013,27 +1035,121 @@ class Server:
 
     def on_textDocument_definition(self, params):
         analysis, occurrence = self.lookup(params)
-        if occurrence is None:
+        if analysis is None:
             return None
+        found = []  # (the analysis it is in, place)
+        if occurrence is not None:
+            found = [(analysis, place) for place in self.definitions_of(analysis, occurrence)]
+        if not found:
+            # Code its own program never reaches, such as a library method only
+            # the files importing it call: what it means there.
+            path = uri_to_path(params["textDocument"]["uri"])
+            row, col = occurrence_position(analysis, path, params["position"]) if occurrence is None \
+                else (occurrence.row, occurrence.col)
+            for other in self.importing_programs(path):
+                spot = other.at(path, row, col)
+                if spot is not None:
+                    found += [(other, place) for place in self.definitions_of(other, spot)
+                              if place not in [p for _, p in found]]
+        return [self.location(owner, *place) for owner, place in found] or None
+
+    @staticmethod
+    def definitions_of(analysis, occurrence):
         places = []
         for symbol in sorted(occurrence.symbols, key=repr):
             for place in analysis.definitions.get(symbol, ()):
                 if place not in places:
                     places.append(place)
-        return [self.location(analysis, *place) for place in places]
+        return places
+
+    def importing_programs(self, path):
+        """The programs of the other workspace files that import path, directly
+        or through a file that names it: each one's analysis."""
+        stem = os.path.splitext(os.path.basename(path))[0]
+        names_it = re.compile(rf'"(?:[^"]*/)?{re.escape(stem)}"')
+        for other_path in self.workspace_files():
+            if other_path == path:
+                continue
+            if path != os.path.realpath(PRELUDE_PATH) and not names_it.search(self.text_of(other_path)):
+                continue
+            other = self.background_analysis(other_path)
+            if other is not None and path in other.by_file:
+                yield other
+
+    def elsewhere(self, analysis, params):
+        """What is at a request's position in the programs of the files that
+        import its file, for code its own program never reaches: each
+        (analysis, occurrence)."""
+        path = uri_to_path(params["textDocument"]["uri"])
+        row, col = occurrence_position(analysis, path, params["position"])
+        for other in self.importing_programs(path):
+            spot = other.at(path, row, col)
+            if spot is not None:
+                yield other, spot
 
     def on_textDocument_references(self, params):
         analysis, occurrence = self.lookup(params)
-        if occurrence is None:
+        if analysis is None:
+            return None
+        main = uri_to_path(params["textDocument"]["uri"])
+        pairs = [(analysis, occurrence)] if occurrence is not None else list(self.elsewhere(analysis, params))
+        if not pairs:
             return None
         include = params.get("context", {}).get("includeDeclaration", True)
-        return [self.location(analysis, *place)
-                for place in analysis.references(occurrence.symbols, include)]
+        found, places = set(), set()
+        for owner, spot in pairs:
+            found |= {(owner, place) for place in owner.references(spot.symbols, include)}
+            places |= owner.defined_at(spot.symbols)
+        # Files that import this one are programs of their own: each that names
+        # the symbol is analyzed, and its uses of what is defined at the same
+        # place are its references.
+        analysis, occurrence = pairs[0]
+        path, = {p for p, spots in analysis.by_file.items() if occurrence in spots.values()} or {main}
+        word = analysis.read_lines(path)[occurrence.row][occurrence.col:occurrence.col + occurrence.length]
+        pattern = re.compile(rf"(?<![\w]){re.escape(word)}(?![\w])")
+        seen = {place for _, place in found}
+        for other_path in self.workspace_files() if places else ():
+            if other_path == main or not pattern.search(self.text_of(other_path)):
+                continue
+            other = self.background_analysis(other_path)
+            if other is None:
+                continue
+            for place in other.references(other.defined_symbols(places), include):
+                if place not in seen:
+                    seen.add(place)
+                    found.add((other, place))
+        places_found = {}
+        for owner, place in found:
+            places_found.setdefault(place, owner)
+        return [self.location(owner, *place) for place, owner in sorted(places_found.items())]
+
+    def background_analysis(self, path):
+        """The analysis of the program whose main file is path, for references
+        only: no diagnostics. None if it doesn't compile."""
+        def newest(analysis):
+            times = [os.path.getmtime(p) for p in analysis.by_file if os.path.exists(p)]
+            return max(times, default=0)
+        kept = self.background.get(path)
+        if kept is not None and newest(kept[0]) <= kept[1]:
+            return kept[0]
+        if path in self.analyses and path not in self.stale:
+            return self.analyses[path]
+        try:
+            result, _ = analyze(path, self.open_files, self.lib_dirs)
+        except Exception:  # a file that isn't a program: nothing to find in it
+            return None
+        if result is not None:
+            self.background[path] = (result, newest(result))
+        return result
 
     def on_textDocument_hover(self, params):
         analysis, occurrence = self.lookup(params)
-        if occurrence is None:
+        if analysis is None:
             return None
+        if occurrence is None:
+            analysis, occurrence = next(self.elsewhere(analysis, params), (None, None))
+            if occurrence is None:
+                return None
         text = analysis.hover(occurrence)
         if text is None:
             return None

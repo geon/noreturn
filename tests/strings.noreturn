@@ -1,5 +1,5 @@
 # strings.noreturn: a String is an Array of Byte. Its elements read as Ints;
-# push, put, update and map check that what they store is 0 to 255. Copy on
+# push, put, fastMap and map check that what they store is 0 to 255. Copy on
 # write, Strings in an array, a literal passed to a method, an Array of Byte
 # of the program's own, and a Byte out of range, which ends the program.
 
@@ -20,7 +20,7 @@ let fifth hello[index]
 let sum 0
 frame for hello [ top byte | top.sum + byte ]
 let upper hello
-upper update [ byte |
+upper fastMap [ byte |
 	let lower Bool >= byte 97
 	frame if lower [ block | block.byte - 32 ]
 ]

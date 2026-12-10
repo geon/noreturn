@@ -42,7 +42,7 @@ frame for numbers [ { * } number |
 let points Points
 let origin Point
 points push origin push origin
-points update [ { x y } | x := 3; y := x * 2 ]
+points fastMap [ { x y } | x := 3; y := x * 2 ]
 
 # A path through a destructured name.
 let corner Point

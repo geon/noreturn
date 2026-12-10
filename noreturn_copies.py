@@ -17,7 +17,8 @@ from noreturnc import BUILTINS, is_hidden, OPERATORS, let_targets
 from noreturn_emit import changed_names
 
 # What a message stores of its arguments: their positions.
-STORES = {":=": (0,), "push": (0,), "put": (1,)}
+# concat shares the source's elements, not the source: counted as push, cautiously.
+STORES = {":=": (0,), "push": (0,), "put": (1,), "concat": (0,)}
 LITERAL_NAMES = ("true", "false", "nil")
 ANY_INDEX = "[]"
 BOXED = "<box>"  # the step from a box to the value a match case narrowed it to

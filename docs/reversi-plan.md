@@ -154,9 +154,11 @@ block given to the prelude's `for` or `each` has no chain.
 - `collect` is gone: it kept the receiver's elements, so it was unclear whether
   they mattered. `items map source [ item element | … ]` now drops them first
   and builds one item per element, so it can change the class. The old
-  in-place `map` is `update`: it works on the elements where they are, with no
-  copy, which a `map` that may change the class can't do. `items concat source`
-  pushes every element of source; `items clear` drops them all.
+  in-place `map` is `fastMap`: it works on the elements where they are, with no
+  copy, which a `map` that may change the class can't do. Built in, like
+  `push`: `items concat source` pushes every element of an array of the same
+  class, making room once; `items clear` drops them all, letting go of a shared
+  buffer instead of copying it.
 - `items flatMap context source [ part context element | … ]`: like `map`,
   but the block fills an array per element and the arrays are joined. It gets
   the frame like `some` does. `allFlipsFrom` tried it and went back to `for`

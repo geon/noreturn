@@ -145,6 +145,33 @@ NR_FN inline void nr_check_index(int64_t i, long len, const char *name) {
         (*p)->len--;                                                                \
         RELEASE((*p)->data[(*p)->len]);                                             \
     }                                                                               \
+    /* Every element of s pushed onto *p, in order, with room made once. s may \
+     * be *p itself. */                                                             \
+    NR_FN void A##_concat(A **p, A *s) {                                           \
+        long n = A##_len(s);                                                        \
+        if (!n) return;                                                             \
+        A##_retain(s); /* reserve may move *p's buffer, and s may be it */          \
+        long len = A##_len(*p);                                                     \
+        if (!*p || NR_RC((*p)->rc) > 1 || len + n > (*p)->cap)                         \
+            A##_reserve(p, len + n > 2 * len ? len + n : 2 * len);                  \
+        for (long k = 0; k < n; k++) RETAIN(s->data[k]);                            \
+        memcpy((*p)->data + len, s->data, (size_t)n * sizeof(T));                   \
+        (*p)->len = len + n;                                                        \
+        A##_release(s);                                                             \
+    }                                                                               \
+    /* Every element dropped. A shared buffer is let go of, not copied; one only  \
+     * *p holds keeps its room for what comes next. */                              \
+    NR_FN void A##_clear(A **p) {                                                  \
+        A *a = *p;                                                                  \
+        if (!a) return;                                                             \
+        if (NR_RC(a->rc) > 1) {                                                     \
+            A##_release(a);                                                         \
+            *p = NULL;                                                              \
+            return;                                                                 \
+        }                                                                           \
+        for (long k = 0; k < a->len; k++) RELEASE(a->data[k]);                      \
+        a->len = 0;                                                                 \
+    }                                                                               \
     NR_FN inline void A##_put(A **p, int64_t i, T v) {                             \
         nr_check_index(i, A##_len(*p), "put");                                      \
         RETAIN(v);                                                                  \

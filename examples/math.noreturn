@@ -27,7 +27,7 @@ send stdout line
 let Ints Array of Int
 let readings Ints
 readings push -20 push 42 push 250
-readings update [ reading | reading max 0 min 100 ]
+readings fastMap [ reading | reading max 0 min 100 ]
 let line String
 line append "clamped " append readings
 send stdout line

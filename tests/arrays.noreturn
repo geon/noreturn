@@ -1,6 +1,7 @@
 # arrays.noreturn: copy on write. A copy shares its array until one side
 # changes it; an array passed to its own method; for over an array the body
-# grows; Int % and an out-of-bounds read, which ends the program.
+# grows; concat and clear on shared arrays; Int % and an out-of-bounds read,
+# which ends the program.
 
 import "stdio" stdout
 
@@ -24,6 +25,22 @@ frame for countdown [ top step | top.total + step ]
 frame for original [ top element | top.original push 0; top.total + element ]
 let line String
 line append "original0=" append original[0] append " copy0=" append copy[0] append " len=" append original.length append " remainder=" append remainder append " total=" append total
+send stdout line
+# concat onto an array that shares its buffer copies it first; clear lets go
+# of a shared buffer and leaves the other holder as it was.
+let Strings Array of String
+let words Strings
+words push "a" push "b"
+let more words
+more concat words
+let kept more
+more clear
+words clear
+words push "c"
+more concat kept
+more concat words
+line := "words="
+line append words append " kept=" append kept append " more=" append more
 send stdout line
 let empty Ints
 let index 3

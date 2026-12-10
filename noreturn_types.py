@@ -1771,12 +1771,16 @@ class Checker:
             if args:
                 self.expect_store(answers, args[0], m.args[0], line, f"step: {t} is answered with {answers}, so")
             self.check_step(t, scope, line, "step")
-        elif name in ("push", "pop", "put", "swap"):
+        elif name in ("push", "pop", "put", "swap", "concat", "clear"):
             if not self.classes.is_array(t):
                 raise CompileError(line, f"{name}: the receiver must be an array, got {name_of(t)}")
             elem = self.classes.element(t)
-            if name == "pop":
+            if name in ("pop", "clear"):
                 pass
+            elif name == "concat":
+                # The same class, so the elements are copied as they are.
+                if args[0] != t:
+                    raise CompileError(line, f"concat: expected {name_of(t)}, got {name_of(args[0])}")
             elif name == "push":
                 self.expect_store(elem, args[0], m.args[0], line, f"push into {t}")
             elif name == "put":

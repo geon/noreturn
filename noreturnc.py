@@ -59,6 +59,7 @@ BUILTINS = {
     "<": 2, ">": 2, "<=": 2, ">=": 2, "==": 2, "!=": 2,  # set an unset Bool (an answer)
     "!": 0, "&&": 1, "||": 1,
     "push": 1, "pop": 0, "put": 2, "swap": 2,  # pop: drop the last element
+    "concat": 1, "clear": 0,  # concat: push every element of an array of the same class
     "is": 2,  # answer is value Class
     "append": 1,  # text append value: by the value's class's format block
     # Formatting primitives: they write, and never dispatch. The prelude's format blocks use them.

@@ -1348,7 +1348,7 @@ class Frame:
             self.gen_generator_run(p, t, args, line, depth)
         elif name == "step" and self.classes.is_generator(t) and not self.classes.find_method(t, name):
             self.gen_step(p, t, args, depth, release)
-        elif name in ("push", "pop", "put", "swap") and self.classes.is_array(t):
+        elif name in ("push", "pop", "put", "swap", "concat", "clear") and self.classes.is_array(t):
             arr = self.em.array(t)
             if name in ("push", "put"):
                 elem = self.classes.element(t)
@@ -1356,6 +1356,8 @@ class Frame:
                                      f"{self.em.display(elem)}, got %s", depth, release)
             if name == "pop":
                 self.emit(f"{arr}_pop({p}, {c_string(self.em.display(t))});", depth)
+            elif name == "clear":
+                self.emit(f"{arr}_clear({p});", depth)
             elif name in ("push", "put") and self.classes.holds_bytes(t):
                 a[-1] = f"(uint8_t){a[-1]}"
                 self.emit(f"{arr}_{name}({', '.join([p] + a)});", depth)

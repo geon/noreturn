@@ -1,8 +1,8 @@
-# pipelines.noreturn: update, map, fold and find, instead of counting loops.
+# pipelines.noreturn: fastMap, map, fold and find, instead of counting loops.
 #
 # The receiver is the destination, the source is an argument, and the block
 # works on one element:
-#     items update [ element | ... ]                change every element in place
+#     items fastMap [ element | ... ]               change every element in place
 #     items map source [ item element | ... ]       one new item per element
 #     total fold source [ total element | ... ]     take in every element
 #     found find source [ answer element | ... ]    the first element answering true
@@ -28,7 +28,7 @@ let limit 50
 let small Ints
 	map squares [ item square | item := square ]
 	filter [ keep square | keep < square limit ]
-	update [ square | square + 1000 ]
+	fastMap [ square | square + 1000 ]
 let line String
 line append "small squares, plus 1000 " append small
 send stdout line
@@ -72,7 +72,7 @@ let diagonal Points map digits [ point digit |
 ]
 diagonal
 	filter [ keep point | keep < point.x 4 ]
-	update [ point | point.y + 100 ]
+	fastMap [ point | point.y + 100 ]
 let ys Ints map diagonal [ y point | y := point.y ]
 let line String
 line append "diagonal " append diagonal append ", ys " append ys

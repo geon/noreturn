@@ -35,7 +35,7 @@ operations on it, the built-in messages.
 | Byte           | 0 to 255, in one byte, wrapping         | `+ - * / %`, `fromInt`, `fromFloat`        |
 | Address        | a reference to a mailbox                | `actor`                                    |
 | Generator      | a block run part way, stopped at a yield | `run`, `step`, `.yielded`, `.done`, `for`  |
-| Array          | elements of one class, growable         | `push pop put swap`, paths, iteration      |
+| Array          | elements of one class, growable         | `push pop put swap concat clear`, paths, iteration |
 | Record         | named fields, each of one class         | paths                                      |
 | Object         | a box: any value, with its class        | `match`                                    |
 | Block          | code: a function of its parameters      | `do`; passed to methods, never stored      |
@@ -291,7 +291,7 @@ lists the calls that gave it that class, innermost first:
 An error in a block a call gives the method is the block's own, and has no
 such list. In a method's body, a class
 parameter of its receiver's class means its binding. With these, `each`,
-`update`, `map`, `filter`, `fold` and `find` are prelude methods; `fold` and
+`fastMap`, `map`, `filter`, `fold` and `find` are prelude methods; `fold` and
 `find` are defined on `Object`, which every class inherits from, so every
 class understands them.
 

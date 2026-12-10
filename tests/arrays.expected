@@ -1,2 +1,3 @@
 original0=1 copy0=5 len=8 remainder=2 total=28
+words=[c] kept=[a, b, a, b] more=[a, b, a, b, c]
 noreturn runtime error: path: index 3 out of bounds (length 0)

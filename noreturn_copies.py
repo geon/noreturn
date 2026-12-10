@@ -11,10 +11,17 @@ copy_hints walks each method body and each file's top level in order, keeping
 which variables may hold a buffer another variable holds too, and returns each
 change that may copy, with where the buffer was shared: so the code can be
 reordered to avoid the copy. A block given to a method that may run it more
-than once is walked twice; any block is joined with its not running."""
+than once is walked twice; any block is joined with its not running.
 
-from noreturnc import BUILTINS, is_hidden, OPERATORS, let_targets
-from noreturn_emit import changed_names
+A method sent to a value changes what its bodies change in their receiver,
+and no more: each method name has a summary of the receiver's paths its
+bodies change in place or replace, found before the walk. A path a body has
+replaced is its own from there on, so changing it after copies nothing of the
+caller's: a method that starts with `items := Ints` and then pushes replaces
+the caller's array, and leaves it untouched."""
+
+from noreturnc import BUILTINS, Index, is_hidden, OPERATORS, let_targets
+from noreturn_emit import c_names, changed_names
 
 # What a message stores of its arguments: their positions.
 # concat shares the source's elements, not the source: counted as push, cautiously.
@@ -22,6 +29,11 @@ STORES = {":=": (0,), "push": (0,), "put": (1,), "concat": (0,)}
 LITERAL_NAMES = ("true", "false", "nil")
 ANY_INDEX = "[]"
 BOXED = "<box>"  # the step from a box to the value a match case narrowed it to
+# How long a summarized path may grow: a method that recurses into a deeper
+# path each time is summarized as changing anything below this.
+SUMMARY_DEPTH = 4
+# Control statements that change a variable they name, and which arguments name it.
+CONTROL_CHANGES = {"for": (0,), "receive": (0, 1), "call": (2,), "yield": (1,), "match": None}
 
 
 class Share:
@@ -80,6 +92,7 @@ class Walk:
         self.may_store = self.fixpoint(self.keeps)
         self.repeats = self.fixpoint(lambda p, stmts, found: self.runs(p, stmts, False, found))
         self.iterates = self.fixpoint(self.walks_through)
+        self.replaces, self.receiver_changes = self.summarize()
 
     # -- classes
 
@@ -249,6 +262,145 @@ class Walk:
                     return True
         return False
 
+    # -- what methods change in their receiver, by name
+
+    def summarize(self):
+        """The names whose every body replaces its whole receiver before
+        changing it; and for each name, {(kind, steps)}: the receiver's paths
+        its bodies may change, kind "replace" (:= at that path), "change" (in
+        place, at that path) or "deep" (anything at or below it)."""
+        replaces = set()
+        while True:
+            found = {name for name in self.names
+                     if all(params and self.replaced_first(params[0], stmts, replaces)
+                            for n, params, stmts in self.bodies if n == name)}
+            if found == replaces:
+                break
+            replaces = found
+        changes = {}
+        while True:
+            before = {name: set(items) for name, items in changes.items()}
+            for name, params, stmts in self.bodies:
+                items = changes.setdefault(name, set())
+                if params:
+                    items |= self.changes_in(params[0], stmts, changes, replaces, set(), True)
+            if changes == before:
+                return replaces, changes
+
+    def replaced_first(self, receiver, stmts, replaces):
+        """Whether the statements replace the whole receiver, unconditionally,
+        before anything else changes it."""
+        for s in stmts:
+            if s.target[0] == "var" and s.target[1] == receiver:
+                first = s.msgs[0].name if s.msgs else None
+                return first == ":=" or first in replaces
+            if s.target == ("control",) or (s.target[0] == "path" and s.target[1] == receiver):
+                return False
+            if any(a.kind == "block" and self.aliases(a, receiver) for m in s.msgs for a in m.args):
+                return False
+        return False
+
+    @staticmethod
+    def steps_of(segs):
+        return tuple(ANY_INDEX if isinstance(g, Index) else g for g in segs)
+
+    def aliases(self, block, receiver):
+        """Whether receiver, in a block, is still the method's receiver: the
+        block has no parameters, or destructures it (or may: by *, or as its
+        own receiver)."""
+        params = block.val[0]
+        if params is None:
+            return True
+        if receiver in params[1:]:
+            return False
+        names = getattr(block, "destructures", {}).values()
+        return params[0] == receiver or any(n == "*" or receiver in n for n in names)
+
+    def changes_in(self, receiver, stmts, changes, replaces, replaced, top):
+        """{(kind, steps)}: what stmts change of receiver, past what is in
+        replaced, the paths already replaced (added to, at the top level)."""
+        items = set()
+
+        def add(kind, steps):
+            if any(steps[:len(r)] == r for r in replaced):
+                return  # its own by now
+            if len(steps) > SUMMARY_DEPTH:
+                kind, steps = "deep", steps[:SUMMARY_DEPTH]
+            items.add((kind, steps))
+
+        for s in stmts:
+            if s.target == ("control",):
+                for m in s.msgs:
+                    named = CONTROL_CHANGES.get(m.name, ())
+                    args = m.args[2::3] if named is None else [m.args[k] for k in named if k < len(m.args)]
+                    if any(a.kind == "name" and a.val == receiver for a in args):
+                        add("deep", ())
+                    if m.name == "c" and receiver in c_names(m.args[0].val):  # C text: anything it names
+                        add("deep", ())
+            elif s.target[0] in ("var", "path") and s.target[1] == receiver:
+                steps = self.steps_of(s.target[2]) if s.target[0] == "path" else ()
+                for m in s.msgs:
+                    if m.name is None:
+                        add("deep", steps)
+                        break
+                    if m.name == ":=":
+                        add("replace", steps)
+                    elif m.name in self.names:
+                        for kind, inner in changes.get(m.name, ()):
+                            add(kind, steps + inner)
+                    else:
+                        add("change", steps)
+                    if top and (m.name == ":=" or m.name in replaces):
+                        replaced.add(steps)
+            for m in s.msgs:
+                for a in m.args:
+                    if a.kind == "block" and self.aliases(a, receiver):
+                        items |= self.changes_in(receiver, a.val[1], changes, replaces, set(replaced), False)
+        return items
+
+    def extend(self, place, steps):
+        """The Place steps further into place, or None if they can't be followed."""
+        cls, classes, path = place.classes[-1], list(place.classes), list(place.steps)
+        for g in steps:
+            if not isinstance(cls, str):
+                return None
+            if cls in self.classes.closed:  # the box, then the member with that field
+                member = next((c for c in self.classes.closed[cls]
+                               if self.classes.is_record(c) and self.classes.field(c, g)), None)
+                if member is None:
+                    return None
+                path.append(BOXED)
+                classes.append(member)
+                cls = member
+            if self.classes.is_array(cls) and g == ANY_INDEX:
+                cls = self.classes.element(cls)
+            elif self.classes.is_record(cls) and self.classes.field(cls, g):
+                cls = self.classes.field(cls, g)[1]
+            else:
+                return None
+            path.append(g)
+            classes.append(cls)
+        return Place(place.key, place.name, place.scope, classes, path, place.captured)
+
+    def send_method(self, state, place, message, line, col, frame):
+        """place is sent message, a method: it changes what the method's bodies change."""
+        items = self.receiver_changes.get(message, set())
+        resolved = [(kind, self.extend(place, steps)) for kind, steps in items]
+        if any(sub is None for _, sub in resolved):
+            self.change(state, place, message, line, col, frame)  # can't tell where: anywhere
+            return
+        # A replacement may not happen: only one every body makes first lets
+        # go of what place held.
+        for kind, sub in resolved:
+            if kind == "replace":
+                self.change(state, sub, ":=", line, col, frame, certain=False)
+            else:
+                self.change(state, sub, message, line, col, frame, deep=kind == "deep")
+        if message in self.replaces:
+            self.forget(state, [place.key] if place.whole() else [])
+            if not place.whole():
+                self.change(state, place, ":=", line, col, frame)
+
     def given(self, state, key, cls, why, line):
         """key, a parameter, holds what its caller holds too: changing it copies."""
         if self.buffer(cls):
@@ -317,15 +469,18 @@ class Walk:
 
     # -- changes
 
-    def change(self, state, place, message, line, col, frame):
-        """place is changed by message: hint where that may copy."""
+    def change(self, state, place, message, line, col, frame, deep=None, certain=True):
+        """place is changed by message: hint where that may copy. deep: whether
+        anything inside it may change too; by default, if message is a method.
+        certain: whether a := does replace it, letting go of what it held."""
         last = len(place.classes) - 1
         touched = [k for k, cls in enumerate(place.classes)
                    if self.buffer(cls) and (k < last or message != ":=")]
-        method = isinstance(place.classes[-1], str) and self.classes.find_method(place.classes[-1], message)
-        if method and self.holds_inside(place.classes[-1]):
+        if deep is None:
+            deep = isinstance(place.classes[-1], str) and self.classes.find_method(place.classes[-1], message)
+        if deep and self.holds_inside(place.classes[-1]):
             touched.append(last + 1)  # a method may change anything inside what it is sent to
-        if message == ":=" and place.steps and ANY_INDEX not in place.steps:
+        if message == ":=" and certain and place.steps and ANY_INDEX not in place.steps:
             # A field replaced: what it held, and what was inside that, is let go,
             # here and by whoever it shared it with.
             state[place.key] = [s for s in state.get(place.key, [])
@@ -444,7 +599,11 @@ class Walk:
                     self.forget(state, [place.key])
                     self.assign(state, scope, place, m.args[0], s.line)
                     continue
-                self.change(state, place, m.name, s.line, col, frame)
+                if m.name in self.names and isinstance(place.classes[-1], str) \
+                        and self.classes.find_method(place.classes[-1], m.name):
+                    self.send_method(state, place, m.name, s.line, col, frame)
+                else:
+                    self.change(state, place, m.name, s.line, col, frame)
             if any(a.kind == "block" for a in m.args):  # held from here: the blocks run inside the loop
                 if place is not None and (m.name, -1) in self.iterates:
                     self.hold_while(state, place, loop, s.line)

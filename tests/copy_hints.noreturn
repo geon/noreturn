@@ -58,7 +58,39 @@ frame for a [ { a } number |
 ]
 a push 4
 
+# A method changes what its bodies change in their receiver, and no more. A
+# replacement every body makes before changing it leaves the caller's alone.
+let Pair Record
+	field left Ints
+	field right Ints
+Ints define refill [ items | items := Ints; items push 7 ]
+Ints define refillIfEmpty [ items |
+	let empty Bool == items.length 0
+	frame if empty [ { items } | items := Ints ]
+	items push 8
+]
+Pair define growRight [ pair | pair.right push 9 ]
+
+let pair Pair
+pair.left push 1
+pair.right push 1
+let left pair.left
+let right pair.right
+pair growRight                      # copies: right holds what is inside
+pair.left refill                    # replaced: left keeps the old one
+pair.left push 2
+
+let first Ints
+first push 1
+let second first
+second refillIfEmpty                # copies: the replacement may not happen
+second refill
+
 let line String
 line append a append " " append b append " " append grid append " " append fresh append " "
 line append saved.items append " " append bag.items append " " append e
+send stdout line
+line := ""
+line append pair.left append " " append pair.right append " " append left append " " append right
+line append " " append first append " " append second
 send stdout line

@@ -84,6 +84,27 @@ Coords define allFlipsFrom [ flips board Board player Player position Coord |
 	]
 ]
 
+# Whether directionFlipsFrom would find any flips: the same walk, keeping
+# nothing.
+Bool define closesRow [ closed board Board player Player position Coord offSet Coord |
+	closed := false
+	let opponent player opponent
+	let passed false
+	let current position + offSet
+	let walking Bool onBoard current
+	frame while [ more { walking } | more := walking ] [ { board player opponent offSet current walking passed closed } |
+		let cell Cell at board current
+		closed == cell player
+		walking == cell opponent
+		frame if walking [ { current offSet walking passed } |
+			passed := true
+			current + offSet
+			walking onBoard current
+		]
+	]
+	closed && passed
+]
+
 # Stops at the first direction that closes a row.
 Bool define moveIsLegal [ legal board Board player Player position Coord |
 	legal := false
@@ -91,8 +112,7 @@ Bool define moveIsLegal [ legal board Board player Player position Coord |
 	let empty Bool == cell 0
 	frame if empty [ { legal board player position } |
 		legal some frame offSets [ answer { board player position } offSet |
-			let flips Coords directionFlipsFrom board player position offSet
-			answer > flips.length 0
+			answer closesRow board player position offSet
 		]
 	]
 ]

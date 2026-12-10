@@ -18,19 +18,19 @@ between `updateLegalMoves`, after every move, and the heuristic, which finds
 the opponent's. `directionFlipsFrom` alone is 45%, malloc and free 8%, the
 heuristic's weighted sum 6%, and `makeMove` and `undoMove` together about 1%.
 So making and taking back moves on one state barely beats copying the state
-per move (3%): both are small next to finding the moves. In order of effort:
+per move (3%): both are small next to finding the moves.
 
-1. **A legality check that builds nothing.** `moveIsLegal` calls
-   `directionFlipsFrom`, which collects the flips into a new `Coords` per
-   direction, to learn only whether the row is closed. Walk the direction and
-   stop at the first square that isn't the opponent's instead. This removes
-   most of the allocations and the pushes in the hottest code.
-2. **Count the opponent's moves, don't list them.** The heuristic builds an
+`moveIsLegal` used to call `directionFlipsFrom`, which collects the flips of a
+direction into a new `Coords`, to learn only whether the row is closed. It
+calls `closesRow` now, the same walk keeping nothing: 37% faster on a
+self-play game three moves deep. Left, in order of effort:
+
+1. **Count the opponent's moves, don't list them.** The heuristic builds an
    array of them only to read its length.
-3. **Less work at the leaves.** `makeMove` finds the next player's moves even
+2. **Less work at the leaves.** `makeMove` finds the next player's moves even
    where the heuristic only needs how many there are, and a player who can't
    move makes `updateLegalMoves` look again for the other.
-4. **Bitboards.** Each player's pieces as a 64-bit mask, legal moves by shifts
+3. **Bitboards.** Each player's pieces as a 64-bit mask, legal moves by shifts
    and masks: the usual fast way for Othello, and a rewrite of the board.
 
 Once finding moves is cheap, making and taking them back starts to matter

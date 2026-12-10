@@ -414,7 +414,13 @@ class Walk:
             if m.name is None:  # never split into messages: never checked
                 return
             loop = ("loop", id(m))
-            if any(a.kind == "block" for a in m.args):
+            if place is not None:
+                if m.name == ":=" and place.whole():
+                    self.forget(state, [place.key])
+                    self.assign(state, scope, place, m.args[0], s.line)
+                    continue
+                self.change(state, place, m.name, s.line, col, frame)
+            if any(a.kind == "block" for a in m.args):  # held from here: the blocks run inside the loop
                 if place is not None and (m.name, -1) in self.iterates:
                     self.hold_while(state, place, loop, s.line)
                     self.steps_generator(place, s.line, col)
@@ -423,12 +429,6 @@ class Walk:
                     if source is not None:
                         self.hold_while(state, source, loop, s.line)
                         self.steps_generator(source, s.line, a.col)
-            if place is not None:
-                if m.name == ":=" and place.whole():
-                    self.forget(state, [place.key])
-                    self.assign(state, scope, place, m.args[0], s.line)
-                    continue
-                self.change(state, place, m.name, s.line, col, frame)
             for k, a in enumerate(m.args):
                 if a.kind == "block":
                     if a.val[0] is not None:

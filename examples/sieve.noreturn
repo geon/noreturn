@@ -8,20 +8,24 @@ import "stdio" stdout
 
 let BoolArray Array of Bool
 
-# Count the primes up to size. flags.index says whether index + 1 may still be
-# prime.
-Int define sieve [ primeCount flags BoolArray size Int |
+# flags[index] says whether index + 1 may still be prime.
+let Sieve Record
+	field flags BoolArray
+	field primeCount Int
+
+# Cross off the multiples of each prime up to size, and count the primes.
+Sieve define count [ sieve size Int |
 	let end size + 1
 	let candidates Range from 2 until end
-	frame for candidates [ { flags primeCount end } number |
+	frame for candidates [ { sieve end } number |
 		let index number - 1
-		frame if flags[index] [ { primeCount number end flags } |
-			primeCount + 1
+		frame if sieve.flags[index] [ { sieve number end } |
+			sieve.primeCount + 1
 			let first number + number
 			let multiples Range from first until end by number
-			frame for multiples [ { flags } multiple |
+			frame for multiples [ { sieve } multiple |
 				let index multiple - 1
-				flags[index] := false
+				sieve.flags[index] := false
 			]
 		]
 	]
@@ -32,11 +36,10 @@ let runs Range until iterations
 let positions Range until 5000
 let allCorrect true
 frame for runs [ { positions allCorrect } run |
-	let flags BoolArray
-	frame for positions [ { flags } position | flags push true ]
-	let count 0
-	count sieve flags 5000
-	let wrong Bool != count 669
+	let sieve Sieve
+	frame for positions [ { sieve } position | sieve.flags push true ]
+	sieve count 5000
+	let wrong Bool != sieve.primeCount 669
 	frame if wrong [ { allCorrect } | allCorrect := false ]
 ]
 

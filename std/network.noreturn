@@ -111,15 +111,15 @@ ConnectionState define deliver [ connection |
 # left, say so and close.
 ConnectionState define take [ connection |
 	let fd connection.fd
-	let buffer connection.buffer
 	let gone false
+	# Into the field itself: a local copy of buffer would share it, and the
+	# append would copy all that is pending.
 	`
 		char tmp[4096];
 		ssize_t n = read((int)$fd, tmp, sizeof tmp);
-		if (n > 0) nr_str_append(&$buffer, tmp, (long)n);
+		if (n > 0) nr_str_append(&$connection.f_buffer, tmp, (long)n);
 		else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) $gone = 1;
 	`
-	connection.buffer := buffer
 	frame ifElse gone [ { connection } |
 		let unclaimed Bool == connection.mode 0
 		frame ifElse unclaimed [ { connection } | send connection.listener nil ] [ { connection } | send connection.owner nil ]

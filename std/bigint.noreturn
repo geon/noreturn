@@ -229,13 +229,15 @@ Division define divideLong [ division dividend Limbs divisor Limbs |
 	division.quotient trim
 ]
 
-# `division divide dividend divisor`: by any divisor but 0.
-Division define divide [ division dividend Limbs divisor Limbs |
+# `division divide divisor`: quotient, holding the dividend, becomes it
+# divided by divisor, any but 0. The dividend is moved in, not shared, so a
+# small divisor divides it in place.
+Division define divide [ division divisor Limbs |
 	let small Bool == divisor.length 1
-	frame ifElse small [ { division dividend divisor } |
-		division.quotient := dividend
+	frame ifElse small [ { division divisor } |
 		division divideBy divisor[0]
-	] [ { division dividend divisor } |
+	] [ { division divisor } |
+		let dividend division.quotient
 		division divideLong dividend divisor
 	]
 ]
@@ -388,7 +390,9 @@ BigInt define checkDivisor [ number divisor BigInt operator String |
 BigInt define / [ number divisor BigInt |
 	number checkDivisor divisor "/"
 	let division Division
-	division divide number.limbs divisor.limbs
+	division.quotient := number.limbs
+	number.limbs := Limbs                  # the dividend moves to division
+	division divide divisor.limbs
 	number.limbs := division.quotient
 	number.negative != number.negative divisor.negative
 	number normalize
@@ -397,7 +401,9 @@ BigInt define / [ number divisor BigInt |
 BigInt define % [ number divisor BigInt |
 	number checkDivisor divisor "%"
 	let division Division
-	division divide number.limbs divisor.limbs
+	division.quotient := number.limbs
+	number.limbs := Limbs                  # the dividend moves to division
+	division divide divisor.limbs
 	number.limbs := division.remainder
 	number normalize
 ]
@@ -442,16 +448,15 @@ BigInt define shiftRight [ number count Int |
 	one push 1
 	frame if number.negative [ { number one } | number.limbs subtractMagnitude one ]
 	let dropped count / limbBits
-	let kept Limbs
+	let division Division
 	let digits Range from dropped until number.limbs.length
-	frame for digits [ { kept number } index | kept push number.limbs[index] ]
+	frame for digits [ { division number } index | division.quotient push number.limbs[index] ]
 	let bits count % limbBits
 	let divisor 1
 	divisor shiftLeft bits
-	let division Division
-	division.quotient := kept
 	division divideBy divisor
 	number.limbs := division.quotient
+	division.quotient := Limbs             # moved: number.limbs is its only holder
 	frame if number.negative [ { number one } | number.limbs addMagnitude one ]
 	number normalize
 ]

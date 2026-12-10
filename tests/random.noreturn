@@ -36,7 +36,7 @@ let rolls Range until 60000
 frame for rolls [ top roll |
 	top.random nextInt 6
 	let face top.random.integer
-	top.faces.face + 1
+	top.faces[face] + 1
 ]
 let even true
 frame for faces [ top count |

@@ -107,7 +107,7 @@ console.computer.random seed now
 
 let given Bool > process.arguments.length 0
 frame if given [ top |
-	let choice process.arguments.0
+	let choice process.arguments[0]
 	let known Bool == choice "black"
 	let white Bool == choice "white"
 	top if white [ top | top.console.human := -1 ]

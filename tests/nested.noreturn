@@ -14,29 +14,29 @@ Bag define add [ bag item Int | bag.items push item; bag.count + 1 ]
 Grid define grow [ grid row Ints | grid push row ]
 let grid Grid
 grid push Ints push Ints
-grid.0 push 1 push 2
-grid.1 push 3
+grid[0] push 1 push 2
+grid[1] push 3
 let shared grid
-shared.0 push 9
-shared.0.0 := 7
-grid push grid.0
-grid grow grid.1
-grid.2 push 5
-let row grid.0
+shared[0] push 9
+shared[0][0] := 7
+grid push grid[0]
+grid grow grid[1]
+grid[2] push 5
+let row grid[0]
 grid pop
 grid put 1 row
-shared put 0 grid.2
+shared put 0 grid[2]
 let bags Bags
 let bag Bag
 bag add 4
 bags push bag push bag
-bags.0 add 6
-bags.1.items.0 := 8
+bags[0] add 6
+bags[1].items[0] := 8
 frame for bags [ top element | element add 1 ]
 let total 0
 frame for grid [ top gridRow | top for gridRow [ top cell | top.total + cell ] ]
 let line String
-line append grid.length append " " append grid.0.length append " " append grid.1.length append " " append grid.2.length
-line append " " append shared.0.0 append " " append shared.0.length append " " append grid.0.0 append " " append row.length
-line append " " append bags.0.items.length append " " append bags.1.items.0 append " " append bag.items.0 append " " append total
+line append grid.length append " " append grid[0].length append " " append grid[1].length append " " append grid[2].length
+line append " " append shared[0][0] append " " append shared[0].length append " " append grid[0][0] append " " append row.length
+line append " " append bags[0].items.length append " " append bags[1].items[0] append " " append bag.items[0] append " " append total
 send stdout line

@@ -6,11 +6,11 @@ import "stdio" stdout
 
 let Ints Array of Int
 Ints define bump [ items other Ints | items push 9 ]
-Ints define setFirst [ items mine Ints | mine.0 := 7; items push mine.0 ]
+Ints define setFirst [ items mine Ints | mine[0] := 7; items push mine[0] ]
 let original Ints
 original push 1 push 2
 let copy original
-copy.0 := 5
+copy[0] := 5
 original bump original
 original setFirst original
 let count 0
@@ -23,8 +23,8 @@ let total 0
 frame for countdown [ top step | top.total + step ]
 frame for original [ top element | top.original push 0; top.total + element ]
 let line String
-line append "original0=" append original.0 append " copy0=" append copy.0 append " len=" append original.length append " remainder=" append remainder append " total=" append total
+line append "original0=" append original[0] append " copy0=" append copy[0] append " len=" append original.length append " remainder=" append remainder append " total=" append total
 send stdout line
 let empty Ints
 let index 3
-let missing empty.index
+let missing empty[index]

@@ -18,7 +18,7 @@ Pair define fill [ pair | pair.left add 1; pair.right := pair.left; pair.right a
 let pair Pair
 pair fill
 let copy pair
-copy.left.items.0 := 42
+copy.left.items[0] := 42
 pair.left absorb pair.right
 pair.left absorb pair.left
 let bag Bag
@@ -28,8 +28,8 @@ pair.span from 3 until 9 by 3
 let total 0
 frame for pair.span [ top number | top.total + number ]
 let line String
-line append pair.left.size append " " append pair.left.items.length append " " append pair.left.items.0
-line append " " append copy.left.items.0 append " " append pair.right.size append " " append bag.size
+line append pair.left.size append " " append pair.left.items.length append " " append pair.left.items[0]
+line append " " append copy.left.items[0] append " " append pair.right.size append " " append bag.size
 line append " " append bag.items.length append " " append total
 send stdout line
 

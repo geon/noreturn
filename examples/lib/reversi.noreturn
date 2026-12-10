@@ -78,7 +78,7 @@ Int define pieceAt [ piece cells Ints x Int y Int |
 	let inside Bool onBoard x y
 	frame if inside [ method |
 		let index method.y * 8 + method.x
-		method.piece := method.cells.index
+		method.piece := method.cells[index]
 	]
 ]
 
@@ -108,7 +108,7 @@ Int define flipsToward [ flips cells Ints player Int index Int direction Directi
 # is empty, and the move closes a row of the opponent's pieces.
 Bool define isLegal [ legal cells Ints player Int index Int |
 	legal := false
-	let empty Bool == cells.index 0
+	let empty Bool == cells[index] 0
 	frame if empty [ method |
 		frame for directions [ pass direction |
 			let flips Int flipsToward pass.method.cells pass.method.player pass.method.index direction
@@ -144,10 +144,10 @@ Game define start [ game |
 	game.cells := Ints
 	let squares Range until 64
 	frame for squares [ method index | method.game.cells push 0 ]
-	game.cells.27 := -1    # d4
-	game.cells.28 := 1     # e4
-	game.cells.35 := 1     # d5
-	game.cells.36 := -1    # e5
+	game.cells[27] := -1    # d4
+	game.cells[28] := 1     # e4
+	game.cells[35] := 1     # d5
+	game.cells[36] := -1    # e5
 	game.player := 1
 	game findMoves
 ]
@@ -156,7 +156,7 @@ Game define start [ game |
 # over every row of the opponent's pieces it closes. Then it is the
 # opponent's turn, or the player's again if the opponent can't move.
 Game define play [ game index Int |
-	game.cells.index := game.player
+	game.cells[index] := game.player
 	frame for directions [ method direction |
 		let flips Int flipsToward method.game.cells method.game.player method.index direction
 		let step direction.dy * 8 + direction.dx
@@ -165,7 +165,7 @@ Game define play [ game index Int |
 		frame for turned [ pass flip |
 			pass.square + pass.step
 			let at pass.square
-			pass.method.game.cells.at := pass.method.game.player
+			pass.method.game.cells[at] := pass.method.game.player
 		]
 	]
 	game.player * -1
@@ -198,7 +198,7 @@ Float define heuristic [ score game Game |
 	let weighted 0
 	let squares Range until 64
 	frame for squares [ method index |
-		let worth weights.index * method.game.cells.index * method.game.player
+		let worth weights[index] * method.game.cells[index] * method.game.player
 		method.weighted + worth
 	]
 	let opponent game.player * -1
@@ -242,9 +242,9 @@ Float define moveValue [ value game Game index Int depth Int |
 # exp(score / temperature). The scores are first rescaled so the lowest is 0
 # and the highest 1, so the temperature means the same whatever their size.
 Random define nextBySoftmax [ random temperature Float scores Floats |
-	let lowest scores.0
+	let lowest scores[0]
 	lowest fold scores [ low score | low min score ]
-	let highest scores.0
+	let highest scores[0]
 	highest fold scores [ high score | high max score ]
 	let range highest - lowest
 	let flat Bool == range 0.0
@@ -300,7 +300,7 @@ Computer define chooseMove [ computer game Game |
 	]
 	computer.random nextBySoftmax moveTemperature values
 	let chosen computer.random.integer
-	computer.move := game.moves.chosen
+	computer.move := game.moves[chosen]
 ]
 
 # `index parseSquare text`: the square text names, a column from a to h and
@@ -309,9 +309,9 @@ Int define parseSquare [ index text String |
 	text trim toLowerCase
 	let named Bool == text.length 2
 	frame if named [ method |
-		let x Int := method.text.0
+		let x Int := method.text[0]
 		x - 97
-		let y Int := method.text.1
+		let y Int := method.text[1]
 		y - 49
 		let inside Bool onBoard x y
 		frame if inside [ pass |
@@ -340,7 +340,7 @@ String define squareMark [ mark game Game index Int |
 	mark := "."
 	let legal Bool isMove game index
 	frame if legal [ method | method.mark := "*" ]
-	let piece game.cells.index
+	let piece game.cells[index]
 	let taken Bool != piece 0
 	frame if taken [ method | method.mark := "" appendSide method.piece ]
 ]

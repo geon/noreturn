@@ -47,13 +47,13 @@ Point define spread [ point factor Int |
 	frame for point.tags [ method tag | let spreadTag tag * method.factor + method.point.x; method.spreadTags push spreadTag ]
 	point.tags := spreadTags
 ]
-let spreadPoint points.0
+let spreadPoint points[0]
 spreadPoint spread 10
 let line String
-line append small.length append " " append small.0 append " " append sum append " " append big append " " append none
-line append " " append points.length append " " append points.1.x append " " append points.1.y append " " append ys.2 append " " append origin.tags.length
+line append small.length append " " append small[0] append " " append sum append " " append big append " " append none
+line append " " append points.length append " " append points[1].x append " " append points[1].y append " " append ys[2] append " " append origin.tags.length
 line append " " append count append " " append seen append " " append nested append " " append bumped append " " append bump
-line append " " append self.length append " " append spreadPoint.tags.1 append " " append points.0.tags.1
+line append " " append self.length append " " append spreadPoint.tags[1] append " " append points[0].tags[1]
 send stdout line
 
 # ---- blocks given to methods: a Block parameter, run with do ----
@@ -100,9 +100,9 @@ points shifted offset [ point |
 ]
 let three 3
 three times [ count | let line String; line append "times " append count; send stdout line ]
-points.0 do [ point | point.y := 99 ]
+points[0] do [ point | point.y := 99 ]
 let line String
-line append numbers append " " append total append " " append points.0.y
+line append numbers append " " append total append " " append points[0].y
 send stdout line
 
 # ---- parameters typed by use, and class parameters in bodies ----

@@ -14,18 +14,16 @@ let Towers Record
 	field valid Bool        # no disk was ever put on a smaller one
 
 Towers define moveTopDisk [ towers from Int to Int |
-	let top towers.piles.from.length - 1
-	let disk towers.piles.from.top
-	towers.piles.from pop
-	let below towers.piles.to.length - 1
+	let top towers.piles[from].length - 1
+	let disk towers.piles[from][top]
+	towers.piles[from] pop
+	let below towers.piles[to].length - 1
 	let occupied Bool >= below 0
-	frame if occupied [ method |
-		let to method.to
-		let below method.below
-		let tooBig Bool >= method.disk method.towers.piles.to.below
-		method if tooBig [ method | method.towers.valid := false ]
+	frame if occupied [ { disk towers to below } |
+		let tooBig Bool >= disk towers.piles[to][below]
+		frame if tooBig [ { towers } | towers.valid := false ]
 	]
-	towers.piles.to push disk
+	towers.piles[to] push disk
 	towers.moves + 1
 ]
 
@@ -49,7 +47,7 @@ frame for runs [ { disks allCorrect } run |
 	let towers Towers
 	towers.valid := true
 	towers.piles push Pile push Pile push Pile
-	frame for disks [ { towers } disk | towers.piles.0 push disk ]
+	frame for disks [ { towers } disk | towers.piles[0] push disk ]
 	towers moveDisks 13 0 1
 	let wrong Bool != towers.moves 8191
 	frame if wrong [ { allCorrect } | allCorrect := false ]

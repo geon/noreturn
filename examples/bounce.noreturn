@@ -74,8 +74,8 @@ frame for runs [ { ballIndexes steps allCorrect } run |
 	let bounces 0
 	frame for steps [ { ballIndexes balls bounces } step |
 		frame for ballIndexes [ { balls bounces } index |
-			balls.index bounce
-			frame if balls.index.bounced [ { bounces } | bounces + 1 ]
+			balls[index] bounce
+			frame if balls[index].bounced [ { bounces } | bounces + 1 ]
 		]
 	]
 	let wrong Bool != bounces 1331

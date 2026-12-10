@@ -27,13 +27,13 @@ Board define tryRow [ board row Int column Int |
 	let maxIndex column + row
 	let minIndex column - row + 7
 	let fits board.solved
-	fits ! && board.freeRows.row && board.freeMaxs.maxIndex && board.freeMins.minIndex
+	fits ! && board.freeRows[row] && board.freeMaxs[maxIndex] && board.freeMins[minIndex]
 	frame if fits [ { board row column } | board placeAt row column ]
 ]
 
 # A queen at row and column, then the rest after it, or none if they don't fit.
 Board define placeAt [ board row Int column Int |
-	board.queenRows.row := column
+	board.queenRows[row] := column
 	board mark row column false
 	let lastColumn Bool == column 7
 	frame ifElse lastColumn [ { board } | board.solved := true ] [ { column board } |
@@ -47,9 +47,9 @@ Board define placeAt [ board row Int column Int |
 Board define mark [ board row Int column Int free Bool |
 	let maxIndex column + row
 	let minIndex column - row + 7
-	board.freeRows.row := free
-	board.freeMaxs.maxIndex := free
-	board.freeMins.minIndex := free
+	board.freeRows[row] := free
+	board.freeMaxs[maxIndex] := free
+	board.freeMins[minIndex] := free
 ]
 
 let iterations 2000

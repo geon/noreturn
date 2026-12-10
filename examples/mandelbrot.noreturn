@@ -16,7 +16,7 @@ frame unless given [ { stderr process } |
 	send stderr "usage: mandelbrot output.bmp"
 	process exit 2
 ]
-let path process.arguments.0
+let path process.arguments[0]
 let width 800
 let height 600
 # The view: deep in Seahorse Valley, around the center of Wikimedia Commons'
@@ -108,7 +108,7 @@ frame for rows [ { width picture inside } y |
 	receive line
 	let columns Range until width
 	frame for columns [ { line picture inside } x |
-		let index line.pixels.x
+		let index line.pixels[x]
 		picture plot x line.y index
 		let black Bool == index 0
 		frame if black [ { inside } | inside + 1 ]

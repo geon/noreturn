@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import noreturnc  # noqa: E402
-from noreturnc import BUILTIN_CLASSES, BUILTINS, DESTRUCTURED, LITERALS, CompileError, Compiler  # noqa: E402
+from noreturnc import BUILTIN_CLASSES, BUILTINS, DESTRUCTURED, LITERALS, CompileError, Compiler, Index  # noqa: E402
 from noreturn_types import OBJECT, Checker, is_block, name_of  # noqa: E402
 
 PRELUDE_PATH = os.path.join(os.path.dirname(os.path.abspath(noreturnc.__file__)), "prelude.noreturn")
@@ -132,23 +132,25 @@ class RecordingChecker(Checker):
             while found is not None and root not in found.vars:
                 found = found.parent
             cls = found.vars[root] if found else None
-        col += len(root) + 1
+        col += len(root)  # where the next step starts: a . or a [
         for segment in segments:
             if cls in self.classes.frames and segment == DESTRUCTURED:  # not in the text
                 cls = self.classes.frames[cls].vars.get(segment)
                 continue
-            if cls in self.classes.frames and isinstance(segment, str):  # a variable of that frame
+            if isinstance(segment, Index):  # what it reads is noted where the checker reads it
+                if not self.classes.is_array(cls):
+                    return
+                cls = self.classes.element(cls)
+                col += len(segment.text)
+                continue
+            col += 1
+            if cls in self.classes.frames:  # a variable of that frame
                 variables = self.classes.frames[cls]
                 if segment not in variables.vars:
                     return
                 self.use(variables, segment, line, col)
                 cls = variables.vars[segment]
-            elif self.classes.is_array(cls):
-                if segment != "length":
-                    if isinstance(segment, str):
-                        self.use(scope, segment, line, col)
-                    cls = self.classes.element(cls)
-            elif self.classes.is_record(cls) and isinstance(segment, str):
+            elif self.classes.is_record(cls):
                 field = self.classes.field(cls, segment)
                 if field is None:
                     return
@@ -156,7 +158,7 @@ class RecordingChecker(Checker):
                 cls = field[1]
             else:
                 return
-            col += len(str(segment)) + 1
+            col += len(segment)
 
     def note_class_statement(self, s):
         """A class statement: the class, its parent, bindings, fields, parameters and methods."""
@@ -349,11 +351,9 @@ class RecordingChecker(Checker):
             elif a.kind == "path" and a.col is not None:
                 root, segments = a.val
                 use(root, a.line, a.col)
-                col = a.col + len(root) + 1
                 for segment in segments:
-                    if isinstance(segment, str) and segment != "length":
-                        use(segment, a.line, col)  # an index; a field needs the record's class
-                    col += len(str(segment)) + 1
+                    if isinstance(segment, Index):  # a field needs the record's class
+                        arg(segment.arg)
             elif a.kind == "block":
                 body(a)
 

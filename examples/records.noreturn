@@ -44,10 +44,10 @@ send stdout line
 let points Points
 points push point push moved
 let saved points                    # shares points until one of them changes
-points.0.x + 100
-points.1 translate -10 -10
+points[0].x + 100
+points[1] translate -10 -10
 let index 1
-points.index.y * 2
+points[index].y * 2
 
 let line String
 line append "points " append points
@@ -74,7 +74,7 @@ let line String
 line append "other == moved: " append same
 send stdout line
 
-let equal Bool == points.1 point
+let equal Bool == points[1] point
 frame if equal [ { stdout } | send stdout "points.1 == point" ]
 
 # ---- records in boxes ----
@@ -82,13 +82,13 @@ frame if equal [ { stdout } | send stdout "points.1 == point" ]
 let Things Array of Object
 let things Things
 things push point push 5
-frame match things.0                    # a box is opened with match
+frame match things[0]                    # a box is opened with match
 	Point [ { things } boxed |
 		boxed.x + 1
 		things put 0 boxed        # a changed value goes back in
 	]
 	else [ top | ]
-let isPoint Bool is things.0 Point
+let isPoint Bool is things[0] Point
 let line String
 line append "things " append things append ", things.0 is Point: " append isPoint
 send stdout line

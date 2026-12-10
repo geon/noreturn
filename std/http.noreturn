@@ -41,9 +41,9 @@ Request define readRequestLine [ request line String |
 	parts split line " "
 	let wellFormed Bool == parts.length 3
 	frame if wellFormed [ { request parts } |
-		request.method := parts.0
-		request.path := parts.1
-		request.version := parts.2
+		request.method := parts[0]
+		request.path := parts[1]
+		request.version := parts[2]
 		request.complete := true
 	]
 ]

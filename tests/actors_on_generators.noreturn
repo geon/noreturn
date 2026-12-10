@@ -75,7 +75,7 @@ frame while [ more top | more == top.fake.done false ] [ top |
 	frame match top.fake.yielded
 		Wait [ case wait |
 			let index case.top.next
-			case.answer.message := case.top.input.index
+			case.answer.message := case.top.input[index]
 			case.top.next + 1
 		]
 		Request [ case request |

@@ -31,11 +31,6 @@ longer needed.
 The examples and `std/` use it (except reversi, which is rewritten below). Left:
 
 - The VS Code grammar doesn't yet recognize `[ { a } x |` as a parameter list.
-- A dot-index must be a local of the block, so a destructured name can't be
-  one: `towers`' `moveTopDisk`, and in `std/bigint` the loops of
-  `compareMagnitude`, `addMagnitude`, `subtractMagnitude` and `fromBigInt`,
-  still copy an index into a local through a named frame. Change 3
-  (`array[n]` with path indices) fixes this.
 - A `while`'s condition block gets the frame as a parameter, not as its
   receiver, so it still names it: `[ more method | more := method.reading ]`.
   Destructuring a parameter other than the receiver would cover it.
@@ -63,14 +58,16 @@ Mixing:
 
 Not yet: copying String ("String cannot be copied yet").
 
-### 3. `array[n]` indexing
+### 3. `array[n]` indexing — done
 
-`cells[index]`, `pass.board.cells[pass.row]`: the index is a literal or a path,
-not an expression. It replaces dot-indexing (`cells.27`, `cells.index`)
-entirely, which reads like a field and was especially confusing when the index
-itself had a path. It also drops the rule that an index must be a local of the
-block. No noreturn code puts `[` right after a name, so it can't be mistaken
-for a block, which always has a space before it.
+`cells[index]`, `board.cells[move.square]`, `cells[order[0]]`: the index is an
+Int literal, a variable or a path (any copy of Int too), not an expression. It
+replaced dot-indexing (`cells.27`, `cells.index`), which is now an error naming
+the bracket form. The rule that an index must be a local of the block is gone,
+so destructured names index too; `towers` and `std/bigint` dropped their last
+named frames that existed only for that. `[` right after a name, with no
+space, is an index; a block always has a space before it. See
+`tests/indexing.noreturn`.
 
 ### 4. An argument may not read its own receiver's path
 

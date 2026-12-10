@@ -62,5 +62,5 @@ Image define plot [ picture x Int y Int entry Byte |
 
 Int define pixelAt [ entry picture Image x Int y Int |
 	let index Int pixelIndex picture x y
-	entry := picture.pixels.index
+	entry := picture.pixels[index]
 ]

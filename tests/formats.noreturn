@@ -28,7 +28,7 @@ corner.x := 1
 square.corners push corner push Point
 let empty Points
 let line String
-line append square append " " append empty append " " append square.corners.0
+line append square append " " append empty append " " append square.corners[0]
 send stdout line
 let tagged String
 tagged append 42 append " " append corner

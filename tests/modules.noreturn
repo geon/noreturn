@@ -16,8 +16,8 @@ Int define shifted [ result amount Int | result := amount + offset ]
 offset := 7
 let shiftedFive Int shifted 5
 let line String
-line append boxArea append " " append box.width append " " append box.tags.length append " " append box.tags.1
-line append " " append box.tags.2 append " " append factor append " " append unit.tags.length append " " append shiftedFive
+line append boxArea append " " append box.width append " " append box.tags.length append " " append box.tags[1]
+line append " " append box.tags[2] append " " append factor append " " append unit.tags.length append " " append shiftedFive
 send stdout line
 
 # An actor's methods see the top-level values as they were when the actor

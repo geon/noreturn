@@ -140,7 +140,53 @@ class Tok:
 
 
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\"}
-NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|\d+))*")
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+class Index:
+    """A path's [index]: arg is an Arg, an Int literal, a name or a path; text
+    is how it was written, brackets included."""
+    def __init__(self, arg, text):
+        self.arg, self.text = arg, text
+
+    def __str__(self):
+        return self.text
+
+
+def lex_path(line, i, ln):
+    """A name, or a path: a name followed by .field and [index] steps, at
+    line[i]. Returns (kind, val, the end)."""
+    m = NAME_RE.match(line, i)
+    root, j, segs = m.group(), m.end(), []
+    while j < len(line):
+        if line[j] == "." and j + 1 < len(line) and line[j + 1].isdigit():
+            digits = re.match(r"\d+", line[j + 1:]).group()
+            raise CompileError(ln, f"an index goes in brackets: {line[i:j]}[{digits}], not {line[i:j]}.{digits}")
+        if line[j] == "." and NAME_RE.match(line, j + 1):
+            m = NAME_RE.match(line, j + 1)
+            segs.append(m.group())
+            j = m.end()
+        elif line[j] == "[":
+            k = j + 1
+            while k < len(line) and line[k] == " ":
+                k += 1
+            if k < len(line) and line[k].isdigit():
+                digits = re.match(r"\d+", line[k:]).group()
+                arg, k = Arg("int", int(digits), ln, k), k + len(digits)
+            elif k < len(line) and (line[k].isalpha() or line[k] == "_"):
+                kind, val, end = lex_path(line, k, ln)
+                arg, k = Arg(kind, val, ln, k), end
+            else:
+                raise CompileError(ln, "an index is a number, a name or a path: cells[3], cells[index]")
+            while k < len(line) and line[k] == " ":
+                k += 1
+            if k >= len(line) or line[k] != "]":
+                raise CompileError(ln, f"expected ] after the index in {line[i:k]}")
+            segs.append(Index(arg, line[j:k + 1]))
+            j = k + 1
+        else:
+            break
+    return ("path", (root, segs), j) if segs else ("name", root, j)
 
 
 def lex(src, file=None):
@@ -232,14 +278,7 @@ def lex(src, file=None):
                 kind, val = "op", c
                 i += 1
             elif c.isalpha() or c == "_":
-                m = NAME_RE.match(line, i)
-                text = m.group()
-                i = m.end()
-                if "." in text:
-                    root, *segs = text.split(".")
-                    kind, val = "path", (root, [int(g) if g.isdigit() else g for g in segs])
-                else:
-                    kind, val = "name", text
+                kind, val, i = lex_path(line, i, ln)
             else:
                 raise CompileError(ln, f"unexpected character {c!r}")
             toks.append(Tok(kind, val, ln, col, first, indent))
@@ -271,7 +310,7 @@ class Msg:
 
 class Arg:
     # kind: int str name path block symbol
-    #   path:  val = (root, [segment, ...]); a segment is an int or a name
+    #   path:  val = (root, [segment, ...]); a segment is a name, or an Index
     #   block: val = (params or None, [Stmt]); param_classes: a class name or
     #          None per parameter, as declared: [ p dx Int dy Int | ... ]
     #          param_positions: the (line, col) of each parameter's name, and

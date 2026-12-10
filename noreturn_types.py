@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
+from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, DESTRUCTURED, Index, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
 
 OBJECT = "Object"
 
@@ -880,16 +880,18 @@ class Checker:
         t = self.frame_class(scope) if root == "frame" else scope.lookup(root)
         if t is None:
             raise self.unknown(root, scope, line)
-        names = scope  # where an index name is looked up
         k = 0
         while k < len(segs):
             g = segs[k]
             k += 1
+            if isinstance(g, Index) and not self.classes.is_array(t):
+                self.opaque(t, line, str(g))
+                raise CompileError(line, f"{g}: only an array is indexed, not {name_of(t)}")
             if t in self.classes.frames:  # a variable of that frame
-                found = self.classes.frames[t].vars.get(g) if isinstance(g, str) else None
+                found = self.classes.frames[t].vars.get(g)
                 if found is None:
                     # One its block destructured: the path goes on through that block's receiver.
-                    through = self.reach(t, g) if isinstance(g, str) else None
+                    through = self.reach(t, g)
                     if through is None:
                         raise CompileError(line, f"the frame has no variable '{g}'")
                     segs[k - 1:k] = through
@@ -900,14 +902,16 @@ class Checker:
                 if g == "length":
                     t = "Int"
                     continue
-                if isinstance(g, str):
-                    it = names.lookup(g)
-                    if it is None:
-                        raise self.unknown(g, names, line)
-                    self.expect_reads("Int", it, line, f"index {g}")
+                if not isinstance(g, Index):
+                    before = "".join(str(x) if isinstance(x, Index) else f".{x}"
+                                     for x in segs[:k - 1] if x != DESTRUCTURED)
+                    shown = (root if root != DESTRUCTURED else "") + before
+                    shown = shown.lstrip(".")
+                    raise CompileError(line, f"an index goes in brackets: {shown}[{g}], not {shown}.{g}")
+                self.expect_reads("Int", self.type_of(g.arg, scope), line, f"index {g}")
                 t = self.classes.element(t)
             elif self.classes.is_record(t):
-                f = self.classes.field(t, g) if isinstance(g, str) else None
+                f = self.classes.field(t, g)
                 if f is None:
                     raise CompileError(line, f"{t} has no field '{g}'")
                 t = f[1]

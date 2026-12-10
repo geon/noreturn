@@ -33,12 +33,12 @@ Body define init [ body x Float y Float z Float vx Float vy Float vz Float mass 
 
 # `bodies attract i j dt`: bodies i and j pull on each other for dt.
 Bodies define attract [ bodies i Int j Int dt Float |
-	let dx bodies.i.x
-	dx - bodies.j.x
-	let dy bodies.i.y
-	dy - bodies.j.y
-	let dz bodies.i.z
-	dz - bodies.j.z
+	let dx bodies[i].x
+	dx - bodies[j].x
+	let dy bodies[i].y
+	dy - bodies[j].y
+	let dz bodies[i].z
+	dz - bodies[j].z
 	let dSquared dx
 	dSquared * dx
 	let dySquared dy
@@ -54,33 +54,33 @@ Bodies define attract [ bodies i Int j Int dt Float |
 	let magnitude dt
 	magnitude / distanceCubed
 	let dvx dx
-	dvx * bodies.j.mass * magnitude
-	bodies.i.vx - dvx
+	dvx * bodies[j].mass * magnitude
+	bodies[i].vx - dvx
 	let dvy dy
-	dvy * bodies.j.mass * magnitude
-	bodies.i.vy - dvy
+	dvy * bodies[j].mass * magnitude
+	bodies[i].vy - dvy
 	let dvz dz
-	dvz * bodies.j.mass * magnitude
-	bodies.i.vz - dvz
+	dvz * bodies[j].mass * magnitude
+	bodies[i].vz - dvz
 	let dvx dx
-	dvx * bodies.i.mass * magnitude
-	bodies.j.vx + dvx
+	dvx * bodies[i].mass * magnitude
+	bodies[j].vx + dvx
 	let dvy dy
-	dvy * bodies.i.mass * magnitude
-	bodies.j.vy + dvy
+	dvy * bodies[i].mass * magnitude
+	bodies[j].vy + dvy
 	let dvz dz
-	dvz * bodies.i.mass * magnitude
-	bodies.j.vz + dvz
+	dvz * bodies[i].mass * magnitude
+	bodies[j].vz + dvz
 ]
 
 # `potential potentialBetween bodies i j`: the potential energy of bodies i and j.
 Float define potentialBetween [ potential bodies Bodies i Int j Int |
-	let dx bodies.i.x
-	dx - bodies.j.x
-	let dy bodies.i.y
-	dy - bodies.j.y
-	let dz bodies.i.z
-	dz - bodies.j.z
+	let dx bodies[i].x
+	dx - bodies[j].x
+	let dy bodies[i].y
+	dy - bodies[j].y
+	let dz bodies[i].z
+	dz - bodies[j].z
 	let distance dx
 	distance * dx
 	let dySquared dy
@@ -90,8 +90,8 @@ Float define potentialBetween [ potential bodies Bodies i Int j Int |
 	dzSquared * dz
 	distance + dzSquared
 	distance sqrt
-	potential := bodies.i.mass
-	potential * bodies.j.mass / distance
+	potential := bodies[i].mass
+	potential * bodies[j].mass / distance
 ]
 
 Bodies define advance [ bodies dt Float |
@@ -103,14 +103,14 @@ Bodies define advance [ bodies dt Float |
 	]
 	frame for indexes [ { dt bodies } index |
 		let dx dt
-		dx * bodies.index.vx
-		bodies.index.x + dx
+		dx * bodies[index].vx
+		bodies[index].x + dx
 		let dy dt
-		dy * bodies.index.vy
-		bodies.index.y + dy
+		dy * bodies[index].vy
+		bodies[index].y + dy
 		let dz dt
-		dz * bodies.index.vz
-		bodies.index.z + dz
+		dz * bodies[index].vz
+		bodies[index].z + dz
 	]
 ]
 
@@ -120,22 +120,22 @@ let Floats Array of Float
 Floats define energy [ total bodies Bodies |
 	let indexes Range until 5
 	frame for indexes [ { bodies total } i |
-		let speedSquared bodies.i.vx
-		speedSquared * bodies.i.vx
-		let vySquared bodies.i.vy
-		vySquared * bodies.i.vy
+		let speedSquared bodies[i].vx
+		speedSquared * bodies[i].vx
+		let vySquared bodies[i].vy
+		vySquared * bodies[i].vy
 		speedSquared + vySquared
-		let vzSquared bodies.i.vz
-		vzSquared * bodies.i.vz
+		let vzSquared bodies[i].vz
+		vzSquared * bodies[i].vz
 		speedSquared + vzSquared
 		let kinetic 0.5
-		kinetic * bodies.i.mass * speedSquared
-		total.0 + kinetic
+		kinetic * bodies[i].mass * speedSquared
+		total[0] + kinetic
 		let next i + 1
 		let others Range from next until 5
 		frame for others [ { bodies i total } j |
 			let potential Float potentialBetween bodies i j
-			total.0 - potential
+			total[0] - potential
 		]
 	]
 ]
@@ -161,22 +161,22 @@ let py 0.0
 let pz 0.0
 let indexes Range until 5
 frame for indexes [ { bodies px py pz } index |
-	let bodyPx bodies.index.vx
-	bodyPx * bodies.index.mass
+	let bodyPx bodies[index].vx
+	bodyPx * bodies[index].mass
 	px + bodyPx
-	let bodyPy bodies.index.vy
-	bodyPy * bodies.index.mass
+	let bodyPy bodies[index].vy
+	bodyPy * bodies[index].mass
 	py + bodyPy
-	let bodyPz bodies.index.vz
-	bodyPz * bodies.index.mass
+	let bodyPz bodies[index].vz
+	bodyPz * bodies[index].mass
 	pz + bodyPz
 ]
 px / solarMass
 py / solarMass
 pz / solarMass
-bodies.0.vx := 0.0 - px
-bodies.0.vy := 0.0 - py
-bodies.0.vz := 0.0 - pz
+bodies[0].vx := 0.0 - px
+bodies[0].vy := 0.0 - py
+bodies[0].vz := 0.0 - pz
 
 let steps 250000
 let allSteps Range until steps
@@ -186,5 +186,5 @@ let total Floats
 total push 0.0
 total energy bodies
 let line String
-line append "NBody: " append steps append " steps, energy " append total.0
+line append "NBody: " append steps append " steps, energy " append total[0]
 send stdout line

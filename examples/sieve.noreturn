@@ -15,13 +15,13 @@ Int define sieve [ primeCount flags BoolArray size Int |
 	let candidates Range from 2 until end
 	frame for candidates [ { flags primeCount end } number |
 		let index number - 1
-		frame if flags.index [ { primeCount number end flags } |
+		frame if flags[index] [ { primeCount number end flags } |
 			primeCount + 1
 			let first number + number
 			let multiples Range from first until end by number
 			frame for multiples [ { flags } multiple |
 				let index multiple - 1
-				flags.index := false
+				flags[index] := false
 			]
 		]
 	]

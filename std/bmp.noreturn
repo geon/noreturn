@@ -69,7 +69,7 @@ String define appendBMP [ out picture Image |
 		frame for columns [ { start out picture } x |
 			let index start
 			index + x
-			out push picture.pixels.index
+			out push picture.pixels[index]
 		]
 		frame for pad [ { out } byte | out push 0 ]
 	]

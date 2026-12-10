@@ -5,12 +5,12 @@ Array define quicksort [ items first Int last Int |
 	let several Bool < first last
 	frame if several [ { items first last } |
 		let pivotIndex last
-		let pivot items.pivotIndex
+		let pivot items[pivotIndex]
 		# Everything before boundary is smaller than the pivot.
 		let boundary first
 		let before Range from first until last
 		frame for before [ { items pivot boundary } index |
-			let smaller Bool < items.index pivot
+			let smaller Bool < items[index] pivot
 			frame if smaller [ { items boundary index } |
 				items swap boundary index
 				boundary + 1

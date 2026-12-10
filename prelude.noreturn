@@ -73,7 +73,7 @@ Array format [ text items |
 		unless more [ stop ]
 		let later Bool > index 0
 		if later [ text appendString ", " ]
-		text append items.index
+		text append items[index]
 		index + 1
 	]
 	text appendString "]"
@@ -108,7 +108,7 @@ Array define map [ items change Block |
 	loop [
 		let more Bool < index items.length
 		unless more [ stop ]
-		items.index do change
+		items[index] do change
 		index + 1
 	]
 ]
@@ -121,7 +121,7 @@ Array define filter [ items test Block |
 	loop [
 		let more Bool < index items.length
 		unless more [ stop ]
-		let element items.index
+		let element items[index]
 		let keep Bool
 		keep do test element
 		if keep [
@@ -222,7 +222,7 @@ Int define indexOfFrom [ position text String needle String start Int |
 			unless more [ stop ]
 			let index start
 			index + offset
-			same == text.index needle.offset
+			same == text[index] needle[offset]
 			unless same [ stop ]
 			offset + 1
 		]
@@ -242,7 +242,7 @@ String define slice [ part text String from Int until Int |
 	loop [
 		let more Bool < from until
 		unless more [ stop ]
-		part push text.from
+		part push text[from]
 		from + 1
 	]
 ]
@@ -295,7 +295,7 @@ String define trim [ text |
 	loop [
 		let more Bool < start end
 		unless more [ stop ]
-		let space Bool isSpace text.start
+		let space Bool isSpace text[start]
 		unless space [ stop ]
 		start + 1
 	]
@@ -304,7 +304,7 @@ String define trim [ text |
 		unless more [ stop ]
 		let last end
 		last - 1
-		let space Bool isSpace text.last
+		let space Bool isSpace text[last]
 		unless space [ stop ]
 		end - 1
 	]
@@ -323,7 +323,7 @@ String define trim [ text |
 Int define parse [ number text String |
 	let index 0
 	let negative Bool > text.length 0
-	if negative [ negative == text.0 45 ]
+	if negative [ negative == text[0] 45 ]
 	if negative [ index := 1 ]
 	let ok Bool < index text.length
 	# The number read so far, negated: an Int has room for one more below 0 than above.
@@ -331,7 +331,7 @@ Int define parse [ number text String |
 	loop [
 		let more Bool < index text.length
 		unless more [ stop ]
-		let digit Int := text.index      # an Int: below '0' goes negative
+		let digit Int := text[index]      # an Int: below '0' goes negative
 		digit - 48
 		let wrong Bool < digit 0
 		let high Bool > digit 9

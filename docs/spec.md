@@ -38,7 +38,13 @@ A comparison is a message to a Bool, which becomes its result:
     isPoint is value Point      value's class is exactly Point
 
 `ok && valid` reads valid only if ok is true, and `ok || valid` only if ok is
-false, so `fits && board.free.index` doesn't read the array when fits is false.
+false, so `fits && board.free[index]` doesn't read the array when fits is false.
+
+A path reads or changes what is inside a value: `point.x` is a field,
+`cells[index]` an element, `cells.length` the length. An index is an Int
+literal, a variable or a path, and may be a copy of Int: `cells[3]`,
+`cells[order[0]]`, `board.cells[move.square]`. `cells.3` and `cells.index` are
+errors: a step after a dot is always a name.
 
 Every value is of exactly one class, and every class is made from one primitive.
 
@@ -158,10 +164,7 @@ Inside the `for` block, `frame` is that block's own frame: `method`,
 it, `pass.method.count`. A frame is never copied: it goes where a receiver
 goes, or as an argument that is only read, but not both in one message.
 `let saved frame` and `let other pass.method` are errors, and a path through
-a frame reads or changes the variable it ends at. An index
-in a path is a variable of the block it is written in, so one from an outer
-frame is read into a local first: `let row pass.row`, then
-`pass.board.cells.row`.
+a frame reads or changes the variable it ends at.
 
 A block may destructure its receiver instead of naming it: `{ a b }` in the
 receiver's place names the receiver's variables (a frame's) or fields (a

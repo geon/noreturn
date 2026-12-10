@@ -14,9 +14,9 @@ let changed hello
 changed put 0 72
 changed push 33
 changed swap 1 4
-let first hello.0
+let first hello[0]
 let index 4
-let fifth hello.index
+let fifth hello[index]
 let sum 0
 frame for hello [ top byte | top.sum + byte ]
 let upper hello
@@ -52,11 +52,11 @@ send stdout line
 let wrapped "abc"
 let comma Byte fromInt 300  # 300 - 256: 44
 wrapped put 0 comma
-wrapped.1 - 98              # 0, then - 1: 255
-wrapped.1 - 1
-wrapped.2 + 256             # unchanged
+wrapped[1] - 98              # 0, then - 1: 255
+wrapped[1] - 1
+wrapped[2] + 256             # unchanged
 let big 9223372036854775807
 big + 1
 line := ""
-line append wrapped.0 append " " append wrapped.1 append " " append wrapped.2 append " " append big
+line append wrapped[0] append " " append wrapped[1] append " " append wrapped[2] append " " append big
 send stdout line

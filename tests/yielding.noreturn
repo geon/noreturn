@@ -64,10 +64,10 @@ Counter define tick [ counter |
 let ticks Numbers run Counters [ counters |
 	counters push Counter
 	counters push Counter
-	counters.0 tick
-	counters.1 tick
-	counters.0 tick
-	let total counters.0.count * 10 + counters.1.count
+	counters[0] tick
+	counters[1] tick
+	counters[0] tick
+	let total counters[0].count * 10 + counters[1].count
 	yield total
 	frame for counters [ pass counter | yield counter.name.length ]
 ]

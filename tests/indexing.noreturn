@@ -1,0 +1,42 @@
+# indexing.noreturn: array[n], where n is a literal, a variable, a path, a
+# name a block destructured, or a copy of Int; indexes nest, and a field may
+# follow one. Reading and writing through each.
+
+import "stdio" stdout
+
+let Ints Array of Int
+let Point Record
+	field x Int
+	field y Int
+let Points Array of Point
+let Row Int
+
+let values Ints
+values push 10 push 20 push 30
+let order Ints
+order push 2 push 0 push 1
+let points Points
+points push Point push Point
+
+let at 1
+values[at] + 1                         # a variable
+values[order[0]] + 2                   # an index read through another
+points[order[2]].x := 5                # a field after an index
+
+let positions Point
+positions.y := 2
+values[positions.y] * 10          # a path
+
+let row Row
+row := 0
+values[row] := 1                       # a copy of Int
+
+let total 0
+frame for order [ { total values } index |
+	total + values[index]              # a destructured name
+	frame if true [ { values index } | values[index] + 0 ]
+]
+
+let line String
+line append values append " " append points append " " append total
+send stdout line

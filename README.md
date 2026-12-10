@@ -26,13 +26,13 @@ Arithmetic and logic are messages named after their C operators: `+`, `-`, `*`, 
 
 ## Paths
 
-`items.index` is element `index` of `items`. `items.length` is its length. `point.x` is field `x` of the record `point`. Paths go as deep as the values do: `points.index.x`.
+`items[index]` is element `index` of `items`. `items.length` is its length. `point.x` is field `x` of the record `point`. Paths go as deep as the values do: `points[index].x`. An index is a number, a variable or a path of its own: `items[0]`, `items[order[0]]`, `items[range.first]`.
 
 A path can be a receiver. The message changes what is inside the local, and nothing else:
 
 ```
-ps.0.x + 1        # x of the first Point in ps
-ps.i translate 1 2
+ps[0].x + 1       # x of the first Point in ps
+ps[i] translate 1 2
 ```
 
 Every value behaves as a copy, so this changes `ps` and no other copy of it. It happens in place: a container is copied only if something else holds it too.
@@ -44,7 +44,7 @@ A value never changes its class. The first `let` fixes a local's class, and `:=`
 ```
 let count 0
 count := 5
-flags.index := false
+flags[index] := false
 ```
 
 Capitalized names are classes. A program makes its own at the top level, by copying `Array` and giving it an element class:
@@ -108,7 +108,7 @@ An Object can be closed to a list of classes: `let Shape Object of Circle Square
 A message to an Object, a path through one (`message.x`) or an Object where a class is wanted is a compile error, so every message is checked before the program runs. To change a value in a box, take it out, change it, and put it back:
 
 ```
-frame match things.0
+frame match things[0]
 	Point [ pass point |
 		point.x + 1
 		pass.things put 0 point
@@ -192,12 +192,12 @@ name slice header 0 colon         # the bytes from 0 up to, not including, colon
 name toLowerCase                  # ASCII letters
 value trim                        # drop spaces, tabs and line ends from both ends
 size parse value                  # the Int (or Float) value spells; unchanged if it isn't one
-space isSpace text.0              # a space, a tab, a carriage return or a newline
+space isSpace text[0]             # a space, a tab, a carriage return or a newline
 ```
 
 These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is taken out with `match` before it is passed. `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
-A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text.0`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte is a class of its own, 0 to 255, for variables and fields too. It goes wherever an Int does, losing nothing, but an Int becomes a Byte only explicitly: `let low Byte fromInt 300` keeps the low 8 bits, 44, and `fromFloat` drops the fraction first. An Int literal from 0 to 255 is stored as it is (`text.0 := 72`); `text push 300` is a compile error, as is pushing any Int variable. Arithmetic on a Byte wraps modulo 256: a byte holding 0 becomes 255 after `- 1`. So reading a byte gives a Byte: to do arithmetic that may go below 0 or above 255, take it as an Int: `let digit Int := text.index`. A String can't be copied into a class of its own yet.
+A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text[0]`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte is a class of its own, 0 to 255, for variables and fields too. It goes wherever an Int does, losing nothing, but an Int becomes a Byte only explicitly: `let low Byte fromInt 300` keeps the low 8 bits, 44, and `fromFloat` drops the fraction first. An Int literal from 0 to 255 is stored as it is (`text[0] := 72`); `text push 300` is a compile error, as is pushing any Int variable. Arithmetic on a Byte wraps modulo 256: a byte holding 0 becomes 255 after `- 1`. So reading a byte gives a Byte: to do arithmetic that may go below 0 or above 255, take it as an Int: `let digit Int := text[index]`. A String can't be copied into a class of its own yet.
 
 ## Formatting
 
@@ -303,7 +303,7 @@ frame for items [ method item |
 
 ### Frames
 
-`frame` is the current frame: the variables of the running method, block or file, as a value whose fields are those variables. A block given a frame as its receiver changes those variables through it, `pass.count + 1`, and a block inside it reaches one frame further out, `pass.method.count`. A frame is never copied: it goes where a receiver goes, or as an argument that is only read, and `let saved frame` is an error. An index in a path is a variable of the block it is written in, so one from an outer frame is read into a local first: `let row pass.row`, then `pass.board.cells.row`.
+`frame` is the current frame: the variables of the running method, block or file, as a value whose fields are those variables. A block given a frame as its receiver changes those variables through it, `pass.count + 1`, and a block inside it reaches one frame further out, `pass.method.count`. A frame is never copied: it goes where a receiver goes, or as an argument that is only read, and `let saved frame` is an error.
 
 A block can destructure its receiver instead of naming it: `{ count limit }` in the receiver's place gives the block those variables of the frame (or fields of a record) by name, and `{ * }` gives it all of them. Changing one changes the receiver's. A nested block destructures the names its enclosing block destructured too, so no `pass.method` chains build up:
 

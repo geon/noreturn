@@ -26,7 +26,7 @@ player opponent
 
 # Operators read across copies: an Int times a Cell times a Player.
 let worth 3
-let other board.1
+let other board[1]
 worth * other * player
 
 let distance Meters

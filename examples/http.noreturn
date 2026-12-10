@@ -46,7 +46,7 @@ let room RoomAddress run Nil [ _ |
 Response define route [ response request Request |
 	let parts Strings
 	parts split request.path "?"
-	let path parts.0
+	let path parts[0]
 	let root Bool == path "/"
 	frame ifElse root [ { response } |
 		let page String
@@ -75,11 +75,11 @@ Response define route [ response request Request |
 		let hasQuery Bool == parts.length 2
 		frame if hasQuery [ { parts after } |
 			let query Strings
-			query split parts.1 "="
+			query split parts[1] "="
 			let pair Bool == query.length 2
 			frame if pair [ { query after } |
-				let isAfter Bool == query.0 "after"
-				frame if isAfter [ { after query } | after parse query.1 ]
+				let isAfter Bool == query[0] "after"
+				frame if isAfter [ { after query } | after parse query[1] ]
 			]
 		]
 		let messages Strings
@@ -89,7 +89,7 @@ Response define route [ response request Request |
 		frame if ahead [ { after } | after := 0 ]
 		response.body append messages.length
 		let newer Range from after until messages.length
-		frame for newer [ { response messages } index | response.body append "\n" append messages.index ]
+		frame for newer [ { response messages } index | response.body append "\n" append messages[index] ]
 	] [ { response request } |
 		response.status := 404
 		response.body append "nothing at " append request.path append "\n"

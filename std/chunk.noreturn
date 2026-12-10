@@ -19,7 +19,7 @@ Array define chunk [ pieces source Item width Int |
 		let end start + width min source.length
 		let piece Item
 		let indexes Range from start until end
-		frame for indexes [ { piece source } index | piece push source.index ]
+		frame for indexes [ { piece source } index | piece push source[index] ]
 		pieces push piece
 	]
 ]

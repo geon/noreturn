@@ -853,9 +853,10 @@ class Frame:
         return c, t
 
     def index(self, g, line):
-        if isinstance(g, int):
-            return f"{g}LL"
-        c, t = self.var(g, line)
+        """An Index, as a C expression."""
+        if g.arg.kind == "int":
+            return f"{g.arg.val}LL"
+        c, t = self.expr(g.arg)
         return c
 
     def path_read(self, root, segs, line):
@@ -873,7 +874,7 @@ class Frame:
                     c, t = f"{arr}_len({c})", "Int"
                 else:
                     c, t = f"{arr}_at({c}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
-            elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
+            elif self.classes.is_record(t) and self.classes.field(t, g):
                 c, t = f"{c}.{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
             elif self.classes.is_generator(t) and g == "done":
                 c, t = f"nr_gen_ended((const NrGen *){c})", "Bool"
@@ -912,7 +913,7 @@ class Frame:
                 p = f"&{c}"
             elif self.classes.is_array(t):
                 p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
-            elif self.classes.is_record(t) and isinstance(g, str) and self.classes.field(t, g):
+            elif self.classes.is_record(t) and self.classes.field(t, g):
                 p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
             elif self.classes.is_generator(t):
                 raise CompileError(line, f"a generator's .{g} is read, not changed")

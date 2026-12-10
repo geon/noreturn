@@ -21,8 +21,8 @@ Oklabs define pushHex [ stops hex Int |
 # from stops.index to the stop after it. After the last stop comes the first.
 Oklab define betweenStops [ color stops Oklabs index Int fraction Float |
 	let next index + 1 % stops.length
-	color := stops.index
-	color mix stops.next fraction
+	color := stops[index]
+	color mix stops[next] fraction
 ]
 
 # `color gradientAt stops position`: color becomes the point position of the

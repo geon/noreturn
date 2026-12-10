@@ -17,7 +17,7 @@ frame unless given [ { stderr process } |
 	send stderr "usage: mandelbrot_pixels output.bmp"
 	process exit 2
 ]
-let path process.arguments.0
+let path process.arguments[0]
 
 let width 800
 let height 600

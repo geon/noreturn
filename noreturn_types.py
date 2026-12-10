@@ -344,7 +344,7 @@ class Classes:
         return isinstance(t, str) and t in self.fields
 
     def source_element(self, t):
-        """The class of what for, collect, fold and find step through in t, or
+        """The class of what for, map, fold and find step through in t, or
         None if t is no source: an array's elements, or a Range's Ints."""
         if self.is_array(t):
             return self.element(t)
@@ -779,7 +779,7 @@ class Checker:
                 t = self.type_of(value, scope)
             if is_block(t):
                 raise CompileError(s.line, f"let {name}: a block is not kept; it goes to do, to a Block "
-                                           "parameter, or to collect, fold and find")
+                                           "parameter, or to map, fold and find")
             if t in self.classes.frames:
                 raise CompileError(s.line, f"let {name}: a frame is never copied; it is given to a message")
             if self.alias(scope, name) is not None:

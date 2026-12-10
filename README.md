@@ -166,8 +166,9 @@ An array understands `push`, `pop` (drop the last element), `put`, `swap` and `f
 To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:
 
 ```
-squares map [ square | square + 1 ]                          # change every element in place
-labels collect squares [ label square | label append square ]  # one new element per source element
+squares update [ square | square + 1 ]                         # change every element in place
+labels map squares [ label square | label append square ]      # the receiver's dropped, then one new element per source element
+all concat more                                                # every element of more pushed onto all
 total fold squares [ sum square | sum + square ]               # the receiver takes in every element
 firstBig find squares [ answer square | answer > square 40 ]   # the first element answering true
 anyBig some frame squares [ answer { limit } square | answer > square limit ]   # true if any element does
@@ -177,11 +178,11 @@ squares each [ square | send stdout square ]                   # on a copy: for 
 
 `find`'s and `some`'s blocks are conditions, like `filter`'s, and both stop at the first match. `some` is given the frame too, which its block gets after its answer: a block sees only its parameters and the top level, so that is how it reads the frame's variables, here `limit`. If there is none, the receiver keeps its value, so `find` can start as "not found", like `-1`, and a new `Bool` for `some` stays `false`. `sum` adds onto what its receiver holds, so it works for Ints and Floats alike: `let halfTotal Float sum halves`.
 
-`collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Strings out. Messages chain on the receiver, so a pipeline reads left to right:
+`map` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Strings out. `update` changes the elements where they are, with no copy. `flatMap` is `map` with an array per element, the arrays joined; like `some`, its block gets the frame after its receiver: `flips flatMap frame offSets [ toward { board } offSet | ... ]`. Messages chain on the receiver, so a pipeline reads left to right:
 
 ```
 let names Strings
-	collect people [ name person | name append person.name ]
+	map people [ name person | name append person.name ]
 	filter [ keep name | keep != name.length 0 ]
 ```
 
@@ -191,10 +192,10 @@ A source is an array or a `Range`: the Ints from `from` up to, but not including
 let ten Range until 10                    # 0 to 9
 let odds Range from 1 until 10 by 2       # 1, 3, 5, 7, 9
 let disks Range from 13 until -1 by -1    # 13 down to 0
-let squares Ints collect ten [ square number | square := number * number ]
+let squares Ints map ten [ square number | square := number * number ]
 ```
 
-All six are prelude methods, written with `do` (see Blocks and methods), and they call the block directly. See `examples/pipelines.noreturn`.
+All of them are prelude methods, written with `do` (see Blocks and methods), and they call the block directly. See `examples/pipelines.noreturn`.
 
 A block can change only its receiver. When a loop has to change several variables as it goes, its receiver is `frame`, the variables around it (see Frames):
 
@@ -225,7 +226,7 @@ space isSpace text[0]             # a space, a tab, a carriage return or a newli
 
 These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is taken out with `match` before it is passed. `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
-A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text[0]`, `push`, `pop`, `put`, `swap`, `map`, `filter`, and `each`, `find`, `fold`, `collect` and `for`. A Byte is a class of its own, 0 to 255, for variables and fields too. It goes wherever an Int does, losing nothing, but an Int becomes a Byte only explicitly: `let low Byte fromInt 300` keeps the low 8 bits, 44, and `fromFloat` drops the fraction first. An Int literal from 0 to 255 is stored as it is (`text[0] := 72`); `text push 300` is a compile error, as is pushing any Int variable. Arithmetic on a Byte wraps modulo 256: a byte holding 0 becomes 255 after `- 1`. So reading a byte gives a Byte: to do arithmetic that may go below 0 or above 255, take it as an Int: `let digit Int := text[index]`. A String can't be copied into a class of its own yet.
+A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text[0]`, `push`, `pop`, `put`, `swap`, `update`, `filter`, and `each`, `map`, `find`, `fold` and `for`. A Byte is a class of its own, 0 to 255, for variables and fields too. It goes wherever an Int does, losing nothing, but an Int becomes a Byte only explicitly: `let low Byte fromInt 300` keeps the low 8 bits, 44, and `fromFloat` drops the fraction first. An Int literal from 0 to 255 is stored as it is (`text[0] := 72`); `text push 300` is a compile error, as is pushing any Int variable. Arithmetic on a Byte wraps modulo 256: a byte holding 0 becomes 255 after `- 1`. So reading a byte gives a Byte: to do arithmetic that may go below 0 or above 255, take it as an Int: `let digit Int := text[index]`. A String can't be copied into a class of its own yet.
 
 ## Formatting
 
@@ -340,7 +341,7 @@ frame for items [ { count limit } item |
 	let small Bool < item limit
 	frame if small [ { count } | count + 1 ]
 ]
-points map [ { x y } | y := x * 2 ]
+points update [ { x y } | y := x * 2 ]
 ```
 
 Any parameter can be destructured, not just the receiver. A block whose receiver is something else gets the frame as a parameter, and destructures that: `while`'s condition (`frame while [ more { walking } | more := walking ] [ ... ]`), and `some`'s block, which gets the frame after its answer. A parameter is named or destructured, not both; a destructured name can't also be a parameter or a `let` of the block (`tests/destructuring.noreturn`).

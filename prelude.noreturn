@@ -102,8 +102,8 @@ Range define each [ range action Block |
 	for element range [ element do action ]
 ]
 
-# `items map [ element | ... ]`: the block changes every element in place.
-Array define map [ items change Block |
+# `items update [ element | ... ]`: the block changes every element in place.
+Array define update [ items change Block |
 	let index 0
 	loop [
 		let more Bool < index items.length
@@ -139,13 +139,43 @@ Array define filter [ items test Block |
 
 # The receiver is the destination; source is an array or a Range.
 
-# `items collect source [ item element | ... ]`: one new item per element,
-# starting as a copy of the prototype, filled in by the block.
-Array define collect [ items source fill Block |
+# `items clear`: every element dropped.
+Array define clear [ items |
+	loop [
+		let more Bool > items.length 0
+		unless more [ stop ]
+		items pop
+	]
+]
+
+# `items map source [ item element | ... ]`: the receiver's elements are
+# dropped; then one new item per element, starting as a copy of the
+# prototype, filled in by the block.
+Array define map [ items source fill Block |
+	items clear
 	for element source [
 		let item Item
 		item do fill element
 		items push item
+	]
+]
+
+# `items concat source`: every element of source pushed onto the receiver, in order.
+Array define concat [ items source |
+	for element source [ items push element ]
+]
+
+# `items flatMap context source [ part context element | ... ]`: the
+# receiver's elements are dropped; then the block fills an empty array, part,
+# for each element, and the parts are joined in order. Like some, the block
+# gets context, usually the frame, after part.
+Array define flatMap [ items context source fill Block |
+	items clear
+	let empty items
+	for element source [
+		let part empty
+		part do fill context element
+		items concat part
 	]
 ]
 
@@ -290,7 +320,7 @@ Array define split [ parts text String separator String |
 
 # `text toLowerCase`: ASCII letters only; other bytes stay.
 String define toLowerCase [ text |
-	text map [ byte |
+	text update [ byte |
 		let upper Bool >= byte 65
 		let letter Bool <= byte 90
 		upper && letter

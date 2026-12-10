@@ -33,9 +33,25 @@ declare `
 		NrString *got = NULL;
 		int ok = 0;
 		if (f) {
-			char buf[65536];
-			size_t n;
-			while ((n = fread(buf, 1, sizeof buf, f)) > 0) nr_str_append(&got, buf, (long)n);
+			/* fread goes straight into got. A regular file gets room for its
+				size and one byte more, so one fread reads it and comes up
+				short. A pipe or a device has no size, and a file may grow
+				while it's read: those go on, the room doubling, until a
+				short read. */
+			struct stat info;
+			int sized = fstat(fileno(f), &info) == 0 && S_ISREG(info.st_mode);
+			NrString_reserve(&got, sized ? (long)info.st_size + 1 : 65536);
+			for (;;) {
+				if (got->len == got->cap) {
+					NrString_reserve(&got, 2 * got->cap);
+				}
+				size_t room = (size_t)(got->cap - got->len);
+				size_t n = fread(got->data + got->len, 1, room, f);
+				got->len += (long)n;
+				if (n < room) {
+					break;
+				}
+			}
 			ok = !ferror(f);
 			fclose(f);
 		}

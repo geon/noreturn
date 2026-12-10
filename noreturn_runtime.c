@@ -4,7 +4,7 @@
  * Every value has the C type of its class, so there are no tagged values here:
  * only what generated code calls. Arrays are generated per element class from
  * NR_ARRAY; an Object is an NrBox. */
-/* arpa/inet.h, netinet/in.h, poll.h and sys/socket.h are for std/network's C text. */
+/* arpa/inet.h, netinet/in.h, poll.h and sys/socket.h are for std/network's C text, sys/stat.h for std/files'. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* Every helper: a program that never calls one is no warning. */

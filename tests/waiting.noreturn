@@ -64,14 +64,14 @@ let line String
 line append "2 to the 10th: " append total
 send stdout line
 
-# A block given to map waits: each element, a place in the array, is
+# A block given to update waits: each element, a place in the array, is
 # replaced by the doubler's answer.
 let Ints Array of Int
 let numbers Ints
 numbers push 1
 numbers push 2
 numbers push 3
-numbers map [ number | call doubler number number ]
+numbers update [ number | call doubler number number ]
 let line String
 line append "mapped: " append numbers
 send stdout line

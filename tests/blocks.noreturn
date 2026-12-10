@@ -1,4 +1,4 @@
-# blocks.noreturn: each, map, collect, fold, find and filter over Ranges and
+# blocks.noreturn: each, update, map, fold, find and filter over Ranges and
 # arrays. A block sees its parameters and the file's top-level values. Messages run
 # left to right: subtotal + i * j adds i, then multiplies by j.
 
@@ -12,11 +12,11 @@ let Point Record
 	field tags Ints
 let Points Array of Point
 let ten Range until 10
-let squares Ints collect ten [ square number | square := number * number ]
+let squares Ints map ten [ square number | square := number * number ]
 let limit 30
 let small squares
 small filter [ keep square | keep < square limit ]
-small map [ square | square + limit ]
+small update [ square | square + limit ]
 let sum 0
 sum fold squares [ total square | total + square ]
 let big 0
@@ -26,10 +26,10 @@ none find squares [ answer square | answer > square 1000 ]
 let origin Point
 origin.x := 3
 origin.tags push 1
-let points Points collect ten [ point index | point := origin; point.y := index; point.tags push index ]
+let points Points map ten [ point index | point := origin; point.y := index; point.tags push index ]
 points filter [ keep point | let odd point.y; odd % 2; keep == odd 1 ]
-points map [ point | point.x + origin.x ]
-let ys Ints collect points [ y point | y := point.y + point.tags.length ]
+points update [ point | point.x + origin.x ]
+let ys Ints map points [ y point | y := point.y + point.tags.length ]
 let count 0
 squares each [ square | count + square ]
 let seen 0

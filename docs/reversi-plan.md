@@ -149,7 +149,31 @@ block given to the prelude's `for` or `each` has no chain.
 - The README says `length` is built in on arrays: it is a reserved word the
   compiler resolves as a path, not a field declared anywhere.
 
+### 8. From reviewing the rewrite — done
+
+- `collect` is gone: it kept the receiver's elements, so it was unclear whether
+  they mattered. `items map source [ item element | … ]` now drops them first
+  and builds one item per element, so it can change the class. The old
+  in-place `map` is `update`: it works on the elements where they are, with no
+  copy, which a `map` that may change the class can't do. `items concat source`
+  pushes every element of source; `items clear` drops them all.
+- `items flatMap context source [ part context element | … ]`: like `map`,
+  but the block fills an array per element and the arrays are joined. It gets
+  the frame like `some` does. `allFlipsFrom` tried it and went back to `for`
+  and `concat`, which read better there.
+- `Board place cell position`, cell first.
+- `readFile` reads a regular file in one `fread`, into room for its size; only
+  pipes, devices and growing files go round the loop.
+
 ## Later
+
+- **`while` reads poorly.** `frame while [ more { walking } | more := walking ]`
+  restates a Bool the frame already has (`directionFlipsFrom`, `play`). Left as
+  it is for now. Candidates: `frame while walking [ … ]`, reading the receiver's
+  variable before each pass (needs compiler support: arguments are copies), or
+  walking a ray of `Coord`s declaratively instead of looping.
+- **The built-in `append` formats.** `text append value` writes value by its
+  class's format, which the name doesn't say; it may want a rename.
 
 - **Class patterns and method type variables.** `chunk`'s `source Item` works
   only because the receiver is an array of arrays, so `Item` is itself an

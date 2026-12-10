@@ -34,7 +34,7 @@ Image define size [ picture width Int height Int |
 	let count width
 	count * height
 	let all Range until count
-	pixels collect all [ pixel index | pixel := 0 ]
+	pixels map all [ pixel index | pixel := 0 ]
 	picture.width := width
 	picture.height := height
 	picture.pixels := pixels

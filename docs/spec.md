@@ -89,7 +89,7 @@ only by copying one at the top level:
 A copy keeps its parent's primitive, fields, prototype, methods and format, and
 may add methods, a format, fields (a Record) and bindings (`of`). A copy is a
 class of its own: its values never go where its parent's are expected. To
-convert between two classes, copy the parts: `mine collect theirs [ item element | item := element ]`.
+convert between two classes, copy the parts: `mine map theirs [ item element | item := element ]`.
 
 Copies of Int, Float, Byte and Bool are the exception, since a number has no
 parts to copy:
@@ -209,7 +209,7 @@ parameters, or also a parameter, or declared by a `let` in the block, is an
 error. A destructured name hides a top-level value of the same name.
 
 A block passed directly to a message takes its parameter classes from that
-message: `doubles collect numbers [ double number | double := number * 2 ]`.
+message: `doubles map numbers [ double number | double := number * 2 ]`.
 Declared classes must agree with it.
 
 A method takes a block with a parameter declared `Block`, and runs it with
@@ -291,7 +291,7 @@ lists the calls that gave it that class, innermost first:
 An error in a block a call gives the method is the block's own, and has no
 such list. In a method's body, a class
 parameter of its receiver's class means its binding. With these, `each`,
-`map`, `filter`, `collect`, `fold` and `find` are prelude methods; `fold` and
+`update`, `map`, `filter`, `fold` and `find` are prelude methods; `fold` and
 `find` are defined on `Object`, which every class inherits from, so every
 class understands them.
 

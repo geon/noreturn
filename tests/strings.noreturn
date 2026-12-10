@@ -1,5 +1,5 @@
 # strings.noreturn: a String is an Array of Byte. Its elements read as Ints;
-# push, put, map and collect check that what they store is 0 to 255. Copy on
+# push, put, update and map check that what they store is 0 to 255. Copy on
 # write, Strings in an array, a literal passed to a method, an Array of Byte
 # of the program's own, and a Byte out of range, which ends the program.
 
@@ -20,7 +20,7 @@ let fifth hello[index]
 let sum 0
 frame for hello [ top byte | top.sum + byte ]
 let upper hello
-upper map [ byte |
+upper update [ byte |
 	let lower Bool >= byte 97
 	frame if lower [ block | block.byte - 32 ]
 ]
@@ -28,7 +28,7 @@ let letters hello
 letters filter [ keep byte | keep != byte 32 ]
 let codes Range from 48 until 58
 let digits String
-digits collect codes [ digit code | digit fromInt code ]
+digits map codes [ digit code | digit fromInt code ]
 let popped "abc"
 popped pop
 let words Strings
@@ -37,7 +37,8 @@ words add "two"
 words push hello
 let raw Bytes
 raw push 1 push 255
-raw collect codes [ value code | value fromInt code - 48 ]
+let fromCodes Bytes map codes [ value code | value fromInt code - 48 ]
+raw concat fromCodes
 let line String
 line append hello append " | " append changed append " | " append upper append " | " append letters
 send stdout line

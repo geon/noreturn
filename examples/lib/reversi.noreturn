@@ -27,7 +27,7 @@ Cell define at [ cell board Board position Coord |
 	let index Int fromCoord position
 	cell := board[index]
 ]
-Board define place [ board position Coord cell Cell |
+Board define place [ board cell Cell position Coord |
 	let index Int fromCoord position
 	board[index] := cell
 ]
@@ -45,10 +45,11 @@ let offSets Coords := [
 ]
 
 Bool define onBoard [ inside position Coord |
+	let left Bool >= position.x 0
 	let right Bool < position.x 8
 	let top Bool >= position.y 0
 	let bottom Bool < position.y 8
-	inside >= position.x 0 && right && top && bottom
+	inside := left && right && top && bottom
 ]
 
 Bool define stepIsLegal [ legal position Coord offSet Coord |
@@ -64,24 +65,27 @@ Coords define directionFlipsFrom [ flips board Board player Player position Coor
 	let opponent player opponent
 	let current position
 	let walking Bool stepIsLegal current offSet
-	let closed false
-	frame while [ more { walking } | more := walking ] [ { board player opponent offSet current walking closed flips } |
+	frame while [ more { walking } | more := walking ] [ { board opponent offSet current walking flips } |
 		current + offSet
 		let cell Cell at board current
-		closed == cell player
-		let theirs Bool == cell opponent
-		frame if theirs [ { flips current } | flips push current ]
-		walking := theirs
-		frame if theirs [ { walking current offSet } | walking stepIsLegal current offSet ]
+		walking == cell opponent
+		frame if walking [ { flips current offSet walking } |
+			flips push current
+			walking stepIsLegal current offSet
+		]
 	]
+	# The row is closed if the walk stopped on one of player's pieces. If it
+	# never started, current is position, which is empty.
+	let last Cell at board current
+	let closed Bool == last player
 	frame unless closed [ { flips } | flips := Coords ]
 ]
 
 Coords define allFlipsFrom [ flips board Board player Player position Coord |
 	flips := Coords
 	frame for offSets [ { flips board player position } offSet |
-		let toward Coords directionFlipsFrom board player position offSet
-		flips collect toward [ flip coord | flip := coord ]
+		let directionFlips Coords directionFlipsFrom board player position offSet
+		flips concat directionFlips
 	]
 ]
 
@@ -172,8 +176,8 @@ GameStatePlaying define makeMove [ gameState position Coord |
 	entry.player := gameState.player
 	entry.legalMoves := gameState.legalMoves
 	let piece Cell fromInt gameState.player
-	gameState.board place position piece
-	frame for entry.flips [ { gameState piece } flip | gameState.board place flip piece ]
+	gameState.board place piece position
+	frame for entry.flips [ { gameState piece } flip | gameState.board place piece flip ]
 	gameState.history push entry
 	gameState switchPlayer
 ]
@@ -182,10 +186,10 @@ GameStatePlaying define undoMove [ gameState |
 	let last gameState.history.length - 1
 	let entry gameState.history[last]
 	gameState.history pop
-	gameState.board place entry.position 0
+	gameState.board place 0 entry.position
 	let theirs Cell fromInt entry.player
 	theirs * -1
-	frame for entry.flips [ { gameState theirs } flip | gameState.board place flip theirs ]
+	frame for entry.flips [ { gameState theirs } flip | gameState.board place theirs flip ]
 	gameState.player := entry.player
 	gameState.legalMoves := entry.legalMoves
 ]

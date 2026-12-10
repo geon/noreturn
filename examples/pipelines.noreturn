@@ -1,9 +1,9 @@
-# pipelines.noreturn: map, collect, fold and find, instead of counting loops.
+# pipelines.noreturn: update, map, fold and find, instead of counting loops.
 #
 # The receiver is the destination, the source is an argument, and the block
 # works on one element:
-#     items map [ element | ... ]              change every element in place
-#     items collect source [ item element | ... ]   one new item per element
+#     items update [ element | ... ]                change every element in place
+#     items map source [ item element | ... ]       one new item per element
 #     total fold source [ total element | ... ]     take in every element
 #     found find source [ answer element | ... ]    the first element answering true
 # A source is an array or a Range.
@@ -18,7 +18,7 @@ let Point Record
 let Points Array of Point
 
 let digits Range until 10                   # 0 to 9
-let squares Ints collect digits [ square digit | square := digit * digit ]
+let squares Ints map digits [ square digit | square := digit * digit ]
 let line String
 line append "squares " append squares
 send stdout line
@@ -26,9 +26,9 @@ send stdout line
 # Messages chain on the receiver, so a pipeline reads left to right.
 let limit 50
 let small Ints
-	collect squares [ item square | item := square ]
+	map squares [ item square | item := square ]
 	filter [ keep square | keep < square limit ]
-	map [ square | square + 1000 ]
+	update [ square | square + 1000 ]
 let line String
 line append "small squares, plus 1000 " append small
 send stdout line
@@ -45,14 +45,14 @@ send stdout line
 # sum adds each element onto the receiver: Ints, or Floats.
 let total Int sum squares
 let Floats Array of Float
-let halves Floats collect squares [ half square | half fromInt square; half / 2.0 ]
+let halves Floats map squares [ half square | half fromInt square; half / 2.0 ]
 let halfTotal Float sum halves
 line := ""
 line append "sum again " append total append ", halved " append halfTotal
 send stdout line
 
-# collect can change the class: Ints in, Strings out.
-let labels Strings collect squares [ label square | label append "#" append square ]
+# map can change the class: Ints in, Strings out.
+let labels Strings map squares [ label square | label append "#" append square ]
 let line String
 line append "labels " append labels
 send stdout line
@@ -66,14 +66,14 @@ joined fold labels [ text label |
 send stdout joined
 
 # Records: build them, change them in place, read a field out of each.
-let diagonal Points collect digits [ point digit |
+let diagonal Points map digits [ point digit |
 	point.x := digit
 	point.y := digit * 2
 ]
 diagonal
 	filter [ keep point | keep < point.x 4 ]
-	map [ point | point.y + 100 ]
-let ys Ints collect diagonal [ y point | y := point.y ]
+	update [ point | point.y + 100 ]
+let ys Ints map diagonal [ y point | y := point.y ]
 let line String
 line append "diagonal " append diagonal append ", ys " append ys
 send stdout line
@@ -99,8 +99,8 @@ send stdout line
 # Ranges start anywhere and step by anything; an empty one steps through nothing.
 let odds Range from 1 until 10 by 2
 let countdown Range from 3 until 0 by -1
-let oddList Ints collect odds [ item odd | item := odd ]
-let downList Ints collect countdown [ item number | item := number ]
+let oddList Ints map odds [ item odd | item := odd ]
+let downList Ints map countdown [ item number | item := number ]
 let line String
 line append "odds " append oddList append ", countdown " append downList
 send stdout line
@@ -108,7 +108,7 @@ let teens Range from 13 until 20
 let count 0
 count fold teens [ total teen | total + 1 ]
 let nothing Range from 5 until 5
-let none Ints collect nothing [ item number | item := number ]
+let none Ints map nothing [ item number | item := number ]
 let line String
 line append "teens " append count append ", empty range gives " append none
 send stdout line

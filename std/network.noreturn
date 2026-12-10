@@ -188,10 +188,10 @@ ConnectionState define handle [ connection message ConnectionInbox sender Addres
 			connection.watching := 0        # the watch that fired is gone
 			connection take
 		]
-		String [ { connection } text | connection.outgoing append text ]
-		Int [ { connection sender } want | connection pull sender want ]
-		Attach [ { connection sender } attach | connection attachTo sender ]
-		Close [ { connection } close | connection.closing := true ]
+		String [ { connection message } | connection.outgoing append message ]
+		Int [ { connection sender message } | connection pull sender message ]
+		Attach [ { connection sender } | connection attachTo sender ]
+		Close [ { connection } | connection.closing := true ]
 ]
 
 # `connection handleClosing message`: once it is closing, only writing what is

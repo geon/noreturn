@@ -31,12 +31,12 @@ send stdout line
 
 let number 0
 frame match shapes[0]
-	Int [ top held | top.number := held ]
-	else [ top | ]
+	Int [ { number shapes } | number := shapes[0] ]
+	else [ _ | ]
 let text String
 frame match shapes[1]
-	String [ top word | top.text := word ]
-	else [ top | ]
+	String [ { text shapes } | text := shapes[1] ]
+	else [ _ | ]
 let wide Wide
 wide := shapes[3]                        # wider: holds all a Shape may hold
 let firstIsThree Bool == shapes[0] 3

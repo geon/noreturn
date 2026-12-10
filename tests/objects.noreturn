@@ -1,8 +1,9 @@
 # objects.noreturn: Object, the one dynamic class. A box holds a value with
 # its class. Values of several classes are boxed into an array; `is` tests
 # the exact class; append and == see the class a box holds. Nothing else
-# reaches into a box: match takes the value out, and a changed value is put
-# back. A copy of an array of boxes shares them until one changes. A method
+# reaches into a box: in a match case, the value is the case's class, and
+# changes in its box. A copy of an array of boxes shares them until one
+# changes. A method
 # takes an Object parameter. == on records, arrays, Strings and Objects.
 
 import "stdio" stdout
@@ -28,13 +29,13 @@ things keep 2.5
 # its own, so the Point case doesn't take it.
 let copy things
 let indexes Range until things.length
-frame for indexes [ top index |
-	frame match top.things[index]
-		Int [ pass number | number + 1; pass.top.things put pass.index number ]
-		String [ pass text | text append "!"; pass.top.things put pass.index text ]
-		Point [ pass moved | moved.x + 11; moved.y + 2; pass.top.things put pass.index moved ]
-		Ints [ pass list | list push 8; list[0] + 100; pass.top.things put pass.index list ]
-		else [ pass | ]
+frame for indexes [ { things } index |
+	frame match things[index]
+		Int [ { things index } | things[index] + 1 ]
+		String [ { things index } | things[index] append "!" ]
+		Point [ { things index } | things[index].x + 11; things[index].y + 2 ]
+		Ints [ { things index } | things[index] push 8; things[index][0] + 100 ]
+		else [ _ | ]
 ]
 
 let isPoint Bool is things[2] Point

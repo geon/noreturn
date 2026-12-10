@@ -559,6 +559,11 @@ class Emitter:
         self.class_id(cls)
         return f"nr_unbox_{cls}"
 
+    def boxref(self, cls, line):
+        """The function making a box of cls unique, and pointing to its value."""
+        self.box(cls, line)
+        return f"nr_boxref_{self.plain(cls)}"
+
     def gen_append_case(self, cls):
         """How nr_append_Object writes a box of cls: by cls's format."""
         frame = Frame(self, "nr_append_Object", Scope(), None, [], [])
@@ -604,6 +609,11 @@ class Emitter:
             self.functions.append((proto, [proto + " {", f"    NrBox *b = nr_box_new(NR_CLS_{cls}, sizeof({ct}));",
                                            f"    {v} = v;" + (f" {fn}_retain(v);" if fn else ""),
                                            "    return b;", "}"]))
+            proto = f"NR_FN {ct} *nr_boxref_{cls}(NrBox **p)"
+            self.functions.append((proto, [proto + " {", "    if (NR_RC((*p)->rc) > 1) {",
+                                           f"        NrBox *b = nr_box_{cls}(*({ct} *)NR_PAYLOAD(*p));",
+                                           "        nr_Object_release(*p);", "        *p = b;", "    }",
+                                           f"    return ({ct} *)NR_PAYLOAD(*p);", "}"]))
             proto = f"NR_FN {ct} nr_unbox_{cls}(NrBox *b, const char *fmt)"
             self.functions.append((proto, [proto + " {", f"    if (nr_class_of(b) != NR_CLS_{cls}) "
                                                          "nr_fail(fmt, nr_class_name(nr_class_of(b)));",
@@ -859,29 +869,43 @@ class Frame:
         c, t = self.expr(g.arg)
         return c
 
+    def narrowing(self, segs):
+        """Where a match narrowed the path segs: {position: class}, the class
+        the box at segs[position] holds."""
+        found = self.em.checker.narrowed.get(id(segs))
+        return found[1] if found is not None and found[0] is segs else {}
+
     def path_read(self, root, segs, line):
         c, t = self.var(root, line)
-        return self.path_read_from(c, t, segs, line)
+        return self.path_read_from(c, t, segs, line, self.narrowing(segs))
 
-    def path_read_from(self, c, t, segs, line):
-        """(C expression, class) of the value segs name in c, of class t."""
-        for g in segs:
-            if t in self.classes.frames:
-                c, t = self.frame_member(c, t, g)
-            elif self.classes.is_array(t):
-                arr = self.em.array(t)
-                if g == "length":
-                    c, t = f"{arr}_len({c})", "Int"
-                else:
-                    c, t = f"{arr}_at({c}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
-            elif self.classes.is_record(t) and self.classes.field(t, g):
-                c, t = f"{c}.{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
-            elif self.classes.is_generator(t) and g == "done":
-                c, t = f"nr_gen_ended((const NrGen *){c})", "Bool"
-            elif self.classes.is_generator(t) and g == "yielded":
-                c, t = f"nr_G_{t}_yielded({c})", self.em.plain(self.classes.generator_of(t)[0])
+    def path_read_from(self, c, t, segs, line, narrow=None):
+        """(C expression, class) of the value segs name in c, of class t; a box
+        narrowed is read as the value it holds, right after its header."""
+        for k, g in enumerate(segs):
+            c, t = self.step_read(c, t, g, line)
+            if narrow and k in narrow:
+                t = self.em.plain(narrow[k])
+                c = f"(*({self.em.ctype(t, line)} *)NR_PAYLOAD({c}))"
+        return c, t
+
+    def step_read(self, c, t, g, line):
+        if t in self.classes.frames:
+            c, t = self.frame_member(c, t, g)
+        elif self.classes.is_array(t):
+            arr = self.em.array(t)
+            if g == "length":
+                c, t = f"{arr}_len({c})", "Int"
             else:
-                raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
+                c, t = f"{arr}_at({c}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
+        elif self.classes.is_record(t) and self.classes.field(t, g):
+            c, t = f"{c}.{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
+        elif self.classes.is_generator(t) and g == "done":
+            c, t = f"nr_gen_ended((const NrGen *){c})", "Bool"
+        elif self.classes.is_generator(t) and g == "yielded":
+            c, t = f"nr_G_{t}_yielded({c})", self.em.plain(self.classes.generator_of(t)[0])
+        else:
+            raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
 
     def frame_member(self, c, t, name):
@@ -899,26 +923,34 @@ class Frame:
 
     def path_ref(self, root, segs, line):
         c, t = self.var(root, line)
-        return self.path_ref_from(self.place(c), t, segs, line)
+        return self.path_ref_from(self.place(c), t, segs, line, self.narrowing(segs))
 
-    def path_ref_from(self, p, t, segs, line):
+    def path_ref_from(self, p, t, segs, line, narrow=None):
         """(C pointer to the place segs name from the place p of class t, made
-        unique, and its class)."""
-        for g in segs:
-            if t in self.classes.frames:
-                scope = self.classes.frames[t]
-                if g != scope.receiver_name and self.em.plain(scope.vars[g]) in self.classes.frames:
-                    raise CompileError(line, f"{g} is a frame given to read: a path through it can't change it")
-                c, t = self.frame_member(f"(*{p})", t, g)
-                p = f"&{c}"
-            elif self.classes.is_array(t):
-                p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
-            elif self.classes.is_record(t) and self.classes.field(t, g):
-                p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
-            elif self.classes.is_generator(t):
-                raise CompileError(line, f"a generator's .{g} is read, not changed")
-            else:
-                raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
+        unique, and its class). A box narrowed is made unique too, and the
+        pointer goes to the value it holds."""
+        for k, g in enumerate(segs):
+            p, t = self.step_ref(p, t, g, line)
+            if narrow and k in narrow:
+                t = self.em.plain(narrow[k])
+                p = f"{self.em.boxref(t, line)}({p})"
+        return p, t
+
+    def step_ref(self, p, t, g, line):
+        if t in self.classes.frames:
+            scope = self.classes.frames[t]
+            if g != scope.receiver_name and self.em.plain(scope.vars[g]) in self.classes.frames:
+                raise CompileError(line, f"{g} is a frame given to read: a path through it can't change it")
+            c, t = self.frame_member(f"(*{p})", t, g)
+            p = f"&{c}"
+        elif self.classes.is_array(t):
+            p, t = f"{self.em.array(t)}_ref({p}, {self.index(g, line)})", self.em.plain(self.classes.element(t))
+        elif self.classes.is_record(t) and self.classes.field(t, g):
+            p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
+        elif self.classes.is_generator(t):
+            raise CompileError(line, f"a generator's .{g} is read, not changed")
+        else:
+            raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
         return p, t
 
     # -- statements
@@ -975,10 +1007,13 @@ class Frame:
         through an array's element: a pointer to the element, held across a
         yield, would point into a buffer a copy of the generator shares."""
         _, t = self.var(root, line)
+        narrow = self.narrowing(segs)
         through = False
-        for g in segs:
+        for k, g in enumerate(segs):
             through = through or self.classes.is_array(t)
-            _, t = self.path_read_from("x", t, [g], line)
+            _, t = self.step_read("x", t, g, line)
+            if k in narrow:
+                t = self.em.plain(narrow[k])
         if not through or (m.name in BUILTINS and m.name not in OPERATORS):
             return False
         found = self.callee(t, m)
@@ -1138,15 +1173,12 @@ class Frame:
 
     def gen_match_message(self, p, m, depth):
         """receiver match value, then cases: an if chain on the box's class,
-        each case's block called on the receiver with the value, unboxed. The
-        box is held until the case is done."""
+        each case's block called on the receiver. A case reads and changes the
+        value through its path, in the box."""
         subject, cases = m.args[0], m.args[1:]
         c, t = self.expr(subject)
         self.emit("{", depth)
-        box = self.decl("NrBox *", c, depth + 1)
-        self.emit(f"nr_Object_retain({box});", depth + 1)
-        self.own(box, "nr_Object")
-        cls_of = self.decl("int", f"nr_class_of({box})", depth + 1)
+        cls_of = self.decl("int", f"nr_class_of({c})", depth + 1)
         for k in range(0, len(cases), 2):
             case, block = cases[k], cases[k + 1]
             child = self.em.block_frame(("Block", block, self.scope), block.line)
@@ -1155,14 +1187,10 @@ class Frame:
                 self.invoke(child.fn, [p], child.waits, m.line, depth + 2)
                 continue
             self.emit(f"{'} else ' if k else ''}if ({cls_of} == {self.em.class_id(case.val)}) {{", depth + 1)
-            given = [p]
             if case.val != "Nil":
-                vt = self.em.plain(case.val)
-                v = self.convert(box, t, vt, f"match: expected {self.em.display(vt)}, got %s", depth + 2, [])
-                given.append(f"&{v}" if self.classes.is_record(vt) else v)
-            self.invoke(child.fn, given, child.waits, m.line, depth + 2)
+                self.em.boxref(case.val, m.line)
+            self.invoke(child.fn, [p], child.waits, m.line, depth + 2)
         self.emit("}", depth + 1)
-        self.emit(f"nr_Object_release({box});", depth + 1)
         self.emit("}", depth)
 
     def send(self, p, t, m, args, depth):

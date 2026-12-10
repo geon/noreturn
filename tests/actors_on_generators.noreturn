@@ -70,21 +70,20 @@ let fake Fake run Request [ request connection Connection |
 let input Strings
 input push "POST /say HTTP/1.1" push "Host: example" push "Content-Length: 5" push "" push "hello"
 let next 0
-frame while [ more top | more == top.fake.done false ] [ top |
+frame while [ more top | more == top.fake.done false ] [ { fake next input line } |
 	let answer Received
-	frame match top.fake.yielded
-		Wait [ case wait |
-			let index case.top.next
-			case.answer.message := case.top.input[index]
-			case.top.next + 1
+	frame match fake.yielded
+		Wait [ { answer next input } |
+			answer.message := input[next]
+			next + 1
 		]
-		Request [ case request |
-			case.top.line := ""
-			case.top.line append request.method append " " append request.path append " "
-			case.top.line append request.headers.length append " headers, body " append request.body
-			send stdout case.top.line
+		Request [ { fake line } |
+			line := ""
+			line append fake.yielded.method append " " append fake.yielded.path append " "
+			line append fake.yielded.headers.length append " headers, body " append fake.yielded.body
+			send stdout line
 		]
-	top.fake step answer
+	fake step answer
 ]
 
 # A send in a generator is a yield too: it passes out to the actor, which

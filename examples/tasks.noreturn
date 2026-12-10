@@ -45,9 +45,9 @@ let spinner Address run Nil [ _ |
 	frame while [ more actor | more := actor.spinning ] [ { spinning } |
 		receive message sender
 		frame match message
-			Address [ pass self | send self self ]
-			String [ { spinning } word |
-				send stdout word
+			Address [ { message } | send message message ]
+			String [ { spinning message } |
+				send stdout message
 				spinning := false
 			]
 			else [ pass | ]

@@ -56,8 +56,8 @@ things push score push count
 let kinds String
 frame for things [ { kinds } thing |
 	frame match thing
-		Player [ { kinds } boxed | kinds append "Player " ]
-		Int [ { kinds } boxed | kinds append "Int " ]
+		Player [ { kinds } | kinds append "Player " ]
+		Int [ { kinds } | kinds append "Int " ]
 		else [ _ | ]
 ]
 

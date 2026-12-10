@@ -18,13 +18,13 @@ let counter Counter run Nil [ _ |
 	frame while [ more actor | more := actor.counting ] [ actor |
 		receive message
 		frame match message
-			Int [ pass amount | pass.actor.total + amount ]
-			String [ pass label |
+			Int [ { actor message } | actor.total + message ]
+			String [ { actor message } |
 				let line String
-				line append label append pass.actor.total
+				line append message append actor.total
 				send stdout line
 			]
-			Nil [ pass | pass.actor.counting := false ]
+			Nil [ { actor } | actor.counting := false ]
 	]
 ]
 send counter 2

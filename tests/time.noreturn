@@ -33,9 +33,9 @@ let answer Received
 answer.message := 1000000090500000000
 timed step answer
 frame match timed.yielded
-	Int [ top seconds |
-		top.line := ""
-		top.line append "seconds since the start, at a time the test chose: " append seconds
-		send stdout top.line
+	Int [ { line timed } |
+		line := ""
+		line append "seconds since the start, at a time the test chose: " append timed.yielded
+		send stdout line
 	]
-	Wait [ top wait | send stdout "the clock wasn't asked" ]
+	Wait [ _ | send stdout "the clock wasn't asked" ]

@@ -20,6 +20,7 @@ from noreturn_emit import changed_names
 STORES = {":=": (0,), "push": (0,), "put": (1,)}
 LITERAL_NAMES = ("true", "false", "nil")
 ANY_INDEX = "[]"
+BOXED = "<box>"  # the step from a box to the value a match case narrowed it to
 
 
 class Share:
@@ -130,8 +131,10 @@ class Walk:
             if key is None:
                 return None
             cls, name = home.vars[root], root
+        found = self.checker.narrowed.get(id(segs))
+        narrow = found[1] if found is not None and found[0] is segs else {}
         classes, steps, framed = [cls], [], False
-        for g in segs:
+        for k, g in enumerate(segs):
             if cls in self.classes.frames:  # through a frame: the variable itself, changed in place
                 home, framed = self.classes.frames[cls], True
                 if g not in home.vars:
@@ -140,6 +143,10 @@ class Walk:
                 cls = home.vars[g]
                 name = g if g != DESTRUCTURED else name
                 classes, steps = [cls], []
+                if k in narrow:  # a match case's: the value in the box, a level inside it
+                    cls = narrow[k]
+                    steps.append(BOXED)
+                    classes.append(cls)
                 continue
             if self.classes.is_array(cls) and g != "length":
                 cls = self.classes.element(cls)
@@ -150,6 +157,10 @@ class Walk:
             else:
                 return None  # .length, .yielded, .done: read, never changed
             classes.append(cls)
+            if k in narrow:
+                cls = narrow[k]
+                steps.append(BOXED)
+                classes.append(cls)
         if key is None:
             return None
         return Place(key, name, home, classes, steps, captured=not framed and home is not scope)

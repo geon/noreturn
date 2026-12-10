@@ -70,7 +70,7 @@ Request define readFrom [ request connection Connection |
 	let first Answer
 	call connection 0 first
 	frame match first
-		String [ { request } text | request readRequestLine text ]
+		String [ { request first } | request readRequestLine first ]
 		Nil [ method | ]
 
 	# Headers, one per line, up to an empty line.
@@ -79,11 +79,11 @@ Request define readFrom [ request connection Connection |
 		let line Answer
 		call connection 0 line
 		frame match line
-			String [ { reading request } text |
-				let blank Bool == text.length 0
+			String [ { reading request line } |
+				let blank Bool == line.length 0
 				frame ifElse blank
 					[ { reading } | reading := false ]
-					[ { request text } | request.headers pushLine text ]
+					[ { request line } | request.headers pushLine line ]
 			]
 			Nil [ { reading request } |
 				reading := false
@@ -102,7 +102,7 @@ Request define readFrom [ request connection Connection |
 			let body Answer
 			call connection size body
 			frame match body
-				String [ { request } text | request.body := text ]
+				String [ { request body } | request.body := body ]
 				Nil [ { request } | request.complete := false ]
 		]
 	]

@@ -21,7 +21,7 @@ let Input Record
 Input define ask [ input size Int |
 	yield size reply
 	frame match reply
-		String [ { input } text | input.text := text ]
+		String [ { input reply } | input.text := reply ]
 		Nil [ { input } | input.ended := true ]
 ]
 
@@ -77,16 +77,16 @@ let position 0
 frame while [ more top | more == top.requests.done false ] [ { requests position input } |
 	let want requests.yielded
 	frame match want
-		Int [ { requests position input } size |
+		Int [ { requests position input want } |
 			let answer Answer
 			let from position
 			let lineEnd -1
 			lineEnd indexOfFrom input "\r\n" from
 			let until lineEnd
 			let skip 2
-			let sized Bool > size 0
-			frame if sized [ { until from size skip } |
-				until := from + size
+			let sized Bool > want 0
+			frame if sized [ { until from want skip } |
+				until := from + want
 				skip := 0
 			]
 			let ended Bool < until 0
@@ -100,12 +100,12 @@ frame while [ more top | more == top.requests.done false ] [ { requests position
 			]
 			requests step answer
 		]
-		Request [ { requests } request |
+		Request [ { requests want } |
 			let type String
-			type headerFrom request "content-type"
+			type headerFrom want "content-type"
 			let line String
-			line append request.method append " " append request.path append " " append request.headers.length append " headers"
-			line append ", type " append type append ", body " append request.body
+			line append want.method append " " append want.path append " " append want.headers.length append " headers"
+			line append ", type " append type append ", body " append want.body
 			send stdout line
 			requests step nil
 		]

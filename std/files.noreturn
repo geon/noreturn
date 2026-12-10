@@ -79,9 +79,9 @@ let files Files run Nil [ _ |
 	frame loop [ actor |
 		receive message sender
 		frame match message
-			ReadFile [ { sender } read |
+			ReadFile [ { sender message } |
 				let job Reading
-				job.request := read
+				job.request := message
 				job.requester := sender
 				let reader Address run job [ job |
 					let path job.request.path
@@ -93,9 +93,9 @@ let files Files run Nil [ _ |
 						[ { job } | send job.requester nil ]
 				]
 			]
-			WriteFile [ { sender } write |
+			WriteFile [ { sender message } |
 				let job Writing
-				job.request := write
+				job.request := message
 				job.requester := sender
 				let writer Address run job [ job |
 					let path job.request.path

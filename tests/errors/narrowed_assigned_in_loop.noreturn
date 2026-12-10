@@ -1,0 +1,14 @@
+# The loop reads shape as an Int, then replaces it with a String: the next
+# time round, the read would see the String.
+let Shape Object of Int String Nil
+let shape Shape
+shape := 1
+let times Range until 3
+frame match shape
+	Int [ { shape times } |
+		frame for times [ { shape } index |
+			shape + 1
+			shape := "many"
+		]
+	]
+	else [ _ | ]

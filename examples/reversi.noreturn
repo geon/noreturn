@@ -55,15 +55,15 @@ Console define humanTurn [ console |
 	let answer Line
 	call stdin 0 answer
 	frame match answer
-		String [ method text |
+		String [ { console answer } |
 			let index -1
-			index parseSquare text
-			let legal Bool isMove method.console.game index
+			index parseSquare answer
+			let legal Bool isMove console.game index
 			frame ifElse legal
-				[ case | case.method.console move case.index ]
-				[ case | send stdout "that isn't a legal move: type a square marked *, such as d3" ]
+				[ { console index } | console move index ]
+				[ _ | send stdout "that isn't a legal move: type a square marked *, such as d3" ]
 		]
-		Nil [ method | method.console.playing := false ]
+		Nil [ { console } | console.playing := false ]
 ]
 
 # `console computerTurn`: the computer picks a move and plays it.

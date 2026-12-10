@@ -409,6 +409,19 @@ def use_key(t):
     return block_key(t) if is_block(t) else t
 
 
+
+class Narrowing:
+    """A match case's: in the case, the path steps (a variable of the frame
+    class frame, and the steps after it) holds cls. It ends at the path's
+    first :=; reads and that end note the loops they are inside."""
+
+    def __init__(self, frame, steps, cls, outside):
+        self.frame, self.steps, self.cls = frame, steps, cls
+        self.outside = outside  # how many loops are around the match itself
+        self.active = True
+        self.reads = []      # per narrowed read, the loops being checked
+        self.ended_in = None
+
 class Checker:
     def __init__(self, modules, closed):
         """modules: each with .stmts, in the order they run (dependencies first).
@@ -456,6 +469,13 @@ class Checker:
         # How many loop and for bodies enclose the statement being checked:
         # where stop may go.
         self.loops = 0
+        # The match cases being checked: each narrows its matched path.
+        self.narrowings = []
+        # The loops being checked, innermost last: what a narrowed read is inside.
+        self.repeating = []
+        # Paths a match narrowed: id(segments) -> (segments, {position: class}),
+        # the class the box at segments[position] holds there.
+        self.narrowed = {}
         # The classes code appends: the back end compiles their formats.
         # Not recorded while a format is checked once for all its class's copies.
         # class -> (its format block, the scope it was checked in for the class):
@@ -722,7 +742,13 @@ class Checker:
                 raise self.unknown(s.target[1], scope, s.line)
         else:
             _, root, segs = s.target
-            t = self.path_type(root, segs, scope, s.line)
+            first = s.words[0] if s.words else s.msgs[0] if s.msgs else None
+            assigning = first is not None and getattr(first, "val", getattr(first, "name", None)) == ":="
+            t = self.path_type(root, segs, scope, s.line, assigning)
+            for n in self.narrowings:
+                if n.ended_in is not None and not n.active and not getattr(n, "reported", False):
+                    n.reported = True
+                    self.check_loop_end(n, s.line)
         root = s.target[1]
         if root not in ("frame", scope.receiver_name) and scope.lookup(root) in self.classes.frames:
             raise CompileError(s.line, f"{root} is a frame given as an argument: it is read, not changed; "
@@ -732,6 +758,16 @@ class Checker:
             self.check_msg(t, m, scope)
             if position > 0:
                 self.check_reads_receiver(s, m, s.msgs[position - 1])
+
+    def check_loop_end(self, n, line):
+        """A := that ends a narrowing in a loop: the loop runs again, so a read
+        of the path before it, in that loop, would see whatever := put
+        there."""
+        for loop in n.ended_in:
+            if any(loop in read for read in n.reads):
+                raise CompileError(line, f":=: the loop around this read the matched value as {n.cls} "
+                                         "before; the next time round, it may be another class. Match "
+                                         "again inside the loop")
 
     def check_reads_receiver(self, s, m, before):
         """Past the first message of a chain, an argument may not read the
@@ -902,50 +938,81 @@ class Checker:
                                      "of a class it is bound in")
         return found
 
-    def path_type(self, root, segs, scope, line):
+    def path_type(self, root, segs, scope, line, assigning=False):
+        """The class of the value root.segs names. Where it walks a path a
+        match case narrowed, the box there is the case's class; unless
+        assigning replaces exactly that box, which ends the narrowing."""
         t = self.frame_class(scope) if root == "frame" else scope.lookup(root)
         if t is None:
             raise self.unknown(root, scope, line)
+        following = []  # [narrowing, steps matched so far]
         k = 0
         while k < len(segs):
             g = segs[k]
             k += 1
-            if isinstance(g, Index) and not self.classes.is_array(t):
-                self.opaque(t, line, str(g))
-                raise CompileError(line, f"{g}: only an array is indexed, not {name_of(t)}")
-            if t in self.classes.frames:  # a variable of that frame
-                found = self.classes.frames[t].vars.get(g)
-                if found is None:
-                    # One its block destructured: the path goes on through that block's receiver.
-                    through = self.reach(t, g)
-                    if through is None:
-                        raise CompileError(line, f"the frame has no variable '{g}'")
-                    segs[k - 1:k] = through
-                    k -= 1
+            before = t
+            t = self.step_type(t, g, segs, k, root, scope, line)
+            if t is None:  # a destructured name, put back as the path it stands for
+                t = before
+                k -= 1
+                continue
+            following += [[n, 0] for n in self.narrowings if n.active and n.frame == before]
+            recorded = self.narrowed.get(id(segs))
+            if recorded is not None and recorded[0] is segs and k - 1 in recorded[1]:
+                t = recorded[1][k - 1]  # typed again, after its match was checked
+            still = []
+            for n, matched in following:
+                if str(n.steps[matched]) != str(g):
                     continue
-                t = found
-            elif self.classes.is_array(t):
-                if g == "length":
-                    t = "Int"
-                    continue
-                if not isinstance(g, Index):
-                    before = "".join(str(x) if isinstance(x, Index) else f".{x}"
-                                     for x in segs[:k - 1] if x != DESTRUCTURED)
-                    shown = (root if root != DESTRUCTURED else "") + before
-                    shown = shown.lstrip(".")
-                    raise CompileError(line, f"an index goes in brackets: {shown}[{g}], not {shown}.{g}")
-                self.expect_reads("Int", self.type_of(g.arg, scope), line, f"index {g}")
-                t = self.classes.element(t)
-            elif self.classes.is_record(t):
-                f = self.classes.field(t, g)
-                if f is None:
-                    raise CompileError(line, f"{t} has no field '{g}'")
-                t = f[1]
-            elif self.classes.is_generator(t) and g in ("yielded", "done"):
-                t = self.classes.generator_of(t)[0] if g == "yielded" else "Bool"
-            else:
-                self.opaque(t, line, f".{g}")
-                raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
+                if matched + 1 < len(n.steps):
+                    still.append([n, matched + 1])
+                elif assigning and k == len(segs):
+                    n.active = False
+                    n.ended_in = self.repeating[n.outside:]
+                else:
+                    t = n.cls
+                    n.reads.append(list(self.repeating))
+                    self.narrowed.setdefault(id(segs), (segs, {}))[1][k - 1] = n.cls
+            following = still
+        return t
+
+    def step_type(self, t, g, segs, k, root, scope, line):
+        """The class one step g, at segs[k - 1], leads to from t; None where g
+        was a destructured name, replaced in segs by its path."""
+        if isinstance(g, Index) and not self.classes.is_array(t):
+            self.opaque(t, line, str(g))
+            raise CompileError(line, f"{g}: only an array is indexed, not {name_of(t)}")
+        if t in self.classes.frames:  # a variable of that frame
+            found = self.classes.frames[t].vars.get(g)
+            if found is None:
+                # One its block destructured: the path goes on through that block's receiver.
+                through = self.reach(t, g)
+                if through is None:
+                    raise CompileError(line, f"the frame has no variable '{g}'")
+                segs[k - 1:k] = through
+                return None
+            t = found
+        elif self.classes.is_array(t):
+            if g == "length":
+                return "Int"
+            if not isinstance(g, Index):
+                before = "".join(str(x) if isinstance(x, Index) else f".{x}"
+                                 for x in segs[:k - 1] if x != DESTRUCTURED)
+                shown = (root if root != DESTRUCTURED else "") + before
+                shown = shown.lstrip(".")
+                raise CompileError(line, f"an index goes in brackets: {shown}[{g}], not {shown}.{g}")
+            self.expect_reads("Int", self.type_of(g.arg, scope), line, f"index {g}")
+            t = self.classes.element(t)
+        elif self.classes.is_record(t):
+            f = self.classes.field(t, g)
+            if f is None:
+                raise CompileError(line, f"{t} has no field '{g}'")
+            t = f[1]
+        elif self.classes.is_generator(t) and g in ("yielded", "done"):
+            t = self.classes.generator_of(t)[0] if g == "yielded" else "Bool"
+        else:
+            self.opaque(t, line, f".{g}")
+            raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
         return t
 
     # -- blocks with parameters
@@ -1081,7 +1148,13 @@ class Checker:
     def check_body(self, a, scope, loop=False):
         """A body: statements of this scope. In a loop's body, stop ends the loop."""
         self.loops += loop
-        self.check_stmts(a.val[1], scope)
+        if loop:
+            self.repeating.append(object())
+        try:
+            self.check_stmts(a.val[1], scope)
+        finally:
+            if loop:
+                self.repeating.pop()
         self.loops -= loop
 
     def check_control(self, m, scope):
@@ -1302,6 +1375,9 @@ class Checker:
         subject = self.type_of(m.args[0], scope)
         if not self.classes.dynamic(subject):
             raise CompileError(m.line, f"match: this is always {name_of(subject)}; match takes an Object")
+        # The path matched, from a variable of this frame: what a case narrows.
+        a = m.args[0]
+        steps = [a.val] if a.kind == "name" else [a.val[0]] + list(a.val[1]) if a.kind == "path" else None
         cases = m.args[1:]
         if not cases:
             raise CompileError(m.line, "match: expected cases, as in: frame match value  Int [ pass number | ... ]  "
@@ -1314,7 +1390,12 @@ class Checker:
                 raise CompileError(case.line, f"match: expected a class or else, got {case.val!r}")
             if block is None or block.kind != "block" or block.val[0] is None:
                 raise CompileError(case.line, f"match: expected a block after {case.val}: "
-                                              f"{case.val} [ pass value | ... ]")
+                                              f"{case.val} [ {{ value }} | ... ]")
+            if len(block.val[0]) > 1:
+                matched = a.val if a.kind == "name" else "value"
+                raise CompileError(block.line, f"match: a case's block takes the frame only; in it, "
+                                               f"{matched} is {case.val}, and changes in place: "
+                                               f"{case.val} [ {{ {matched} }} | ... ]")
             if case.val == "else":
                 if has_else:
                     raise CompileError(case.line, "match: one else at most")
@@ -1331,8 +1412,15 @@ class Checker:
             if self.classes.dynamic(cls) or not self.classes.has_prototype(cls):
                 raise CompileError(case.line, f"match: no value is exactly {name_of(cls)}")
             seen.append(cls)
-            given = [t] if cls == "Nil" else [t, cls]
-            self.check_function(("Block", block, scope), given, case.line, f"match's {cls} case")
+            narrowing = None
+            if cls != "Nil" and steps is not None:
+                narrowing = Narrowing(self.frame_class(scope), steps, cls, len(self.repeating))
+                self.narrowings.append(narrowing)
+            try:
+                self.check_function(("Block", block, scope), [t], case.line, f"match's {cls} case")
+            finally:
+                if narrowing is not None:
+                    self.narrowings.remove(narrowing)
         if subject == OBJECT:
             if not has_else:
                 raise CompileError(m.line, "match: an Object can be any class; add an else [ pass | ... ]")
@@ -1419,7 +1507,14 @@ class Checker:
             # cell fromInt player: between copies of one primitive
             self.expect_reads(CONVERSIONS[name], args[0], line, name)
         elif name == "do":  # x do f a b: the block runs on x, with a and b
-            self.check_function(args[0], [t] + args[1:], line, "do")
+            repeats = self.loops > 0  # inside a loop of the method running it
+            if repeats:
+                self.repeating.append(object())
+            try:
+                self.check_function(args[0], [t] + args[1:], line, "do")
+            finally:
+                if repeats:
+                    self.repeating.pop()
         elif name == "run" and self.classes.is_generator(t):
             # The block runs on a copy of the value, with the arguments after it;
             # its yields go to this generator.

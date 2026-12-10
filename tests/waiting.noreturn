@@ -100,8 +100,8 @@ let Counter Record
 Int define tally [ count |
 	receive more
 	frame match more
-		Int [ method amount | method.count + amount ]
-		else [ method | ]
+		Int [ { count more } | count + more ]
+		else [ _ | ]
 ]
 let counter Address run Nil [ _ |
 	let state Counter

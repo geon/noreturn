@@ -30,7 +30,9 @@ parameters, `for` variables and an actor's state.
   `frame if small [ { count } | count + 1 ]`, or `{ * }` when it uses many.
   One that needs the receiver as a whole names it for whose frame it is:
   `method`, `top` (the file's), `actor` (a run block's), `pass` (a loop's
-  block), `branch` (an `if`'s), `case` (a match case's), `format`.
+  block), `branch` (an `if`'s), `format`. A match case destructures the
+  matched variable, which is of the case's class there; a block that uses
+  nothing of its receiver names it `_`.
 - Classes are capitalized, an array class is the plural of its element
   (`let Points Array of Point`), and values are camelCase.
 

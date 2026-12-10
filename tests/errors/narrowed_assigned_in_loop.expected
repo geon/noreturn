@@ -1,0 +1,1 @@
+tests/errors/narrowed_assigned_in_loop.noreturn: line 11: :=: the loop around this read the matched value as Int before; the next time round, it may be another class. Match again inside the loop

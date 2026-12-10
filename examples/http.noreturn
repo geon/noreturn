@@ -29,13 +29,13 @@ let room RoomAddress run Nil [ _ |
 	frame loop [ { state } |
 		receive message sender
 		frame match message
-			String [ { state } text |
-				state.messages push text
+			String [ { state message } |
+				state.messages push message
 				frame for state.waiting [ { state } reader | send reader state.messages ]
 				state.waiting := Addresses
 			]
-			Int [ { state sender } after |
-				let behind Bool != after state.messages.length
+			Int [ { state sender message } |
+				let behind Bool != message state.messages.length
 				frame ifElse behind
 					[ { sender state } | send sender state.messages ]
 					[ { state sender } | state.waiting push sender ]
@@ -101,8 +101,8 @@ let server Listener run Nil [ _ |
 	frame loop [ actor |
 		receive message
 		frame match message
-			Connection [ pass connection |
-				let session Address run connection [ connection |
+			Connection [ { message } |
+				let session Address run message [ connection |
 					let request Request
 					request readFrom connection
 					let response Response

@@ -1,0 +1,1 @@
+tests/errors/match_case_takes_value.noreturn: line 5: match: a case's block takes the frame only; in it, shape is Int, and changes in place: Int [ { shape } | ... ]

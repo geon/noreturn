@@ -98,12 +98,18 @@ copy; the copy hints mark those. Compile errors are tested in
   the caller must hold the path narrowed to `GameStatePlaying`; the body starts
   narrowed; it may still assign any member. This is what made the TypeScript
   safe: you can only move in a game that is being played.
-- **`match` narrows the matched path in place.** No copy parameter: in a case,
+- **`match` narrows the matched path in place** — done (`tests/narrowing.noreturn`,
+  and every match in the repository rewritten). No copy parameter: in a case,
   the matched path is that case's class, and writes through it change the real
   value (copy-on-write if the box is shared). Narrowing lasts until the path's
   first assignment in text order; an assignment in a loop body ends it for the
   whole body; passing the narrowed path where the union is expected (such as
   the receiver of a union method) counts as an assignment. No typestate.
+  As built: a box is made unique before a write through it (`nr_boxref_X`),
+  and the match no longer holds the box during the case. Narrowing is
+  recorded per path in the source, so the emitter, the language server and
+  the copy hints see it too. A `do` inside a method's loop counts as a loop,
+  so `frame for`, `frame while` and the prelude's loops are covered.
 - **What all members share is reachable on the union.** A field every member
   has (from a common parent, such as `GameStateBase`'s `board` and `player`)
   is a path on the union; a message every member understands is sent to the

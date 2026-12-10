@@ -1,8 +1,8 @@
-# match.noreturn: match on a value's class. Each case takes the value as its
-# class; a closed Object's cases cover its classes, or an else takes the rest,
-# and an Object's need an else. A stop in a case leaves the loop around the
-# match. A case may change the value it matched. Ends with a box holding a
-# class its closed Object doesn't take, caught where it comes in.
+# match.noreturn: match on a value's class. In each case, the matched path is
+# of the case's class; a closed Object's cases cover its classes, or an else
+# takes the rest, and an Object's need an else. A stop in a case leaves the
+# loop around the match. A case may replace the value it matched. Ends with a
+# box holding a class its closed Object doesn't take, caught where it comes in.
 
 import "stdio" stdout
 
@@ -13,10 +13,10 @@ let Things Array of Object
 
 String define describe [ text shape Shape |
 	frame match shape
-		Int [ method number | method.text append "the Int " append number ]
-		Point [ method point | method.text append "a Point at " append point.x append "," append point.y ]
-		String [ method word | method.text append "the String " append word ]
-		Nil [ method | method.text append "nothing" ]
+		Int [ { text shape } | text append "the Int " append shape ]
+		Point [ { text shape } | text append "a Point at " append shape.x append "," append shape.y ]
+		String [ { text shape } | text append "the String " append shape ]
+		Nil [ { text } | text append "nothing" ]
 ]
 
 let point Point
@@ -33,11 +33,11 @@ frame for shapes [ top shape |
 # Only some cases, with else; counting ends at the first String.
 let count 0
 let counting true
-frame for shapes [ top shape |
-	frame if top.counting [ pass |
-		frame match pass.shape
-			String [ case word | case.pass.top.counting := false ]
-			else [ case | case.pass.top.count + 1 ]
+frame for shapes [ { counting count } shape |
+	frame if counting [ { shape counting count } |
+		frame match shape
+			String [ { counting } | counting := false ]
+			else [ { count } | count + 1 ]
 	]
 ]
 let line String
@@ -47,26 +47,27 @@ send stdout line
 # An Object: else is required.
 let things Things
 things push 1.5 push point push "x" push true
-frame for things [ top thing |
+frame for things [ _ thing |
 	let said String
 	frame match thing
-		Float [ pass number | pass.said append "Float " append number ]
-		Bool [ pass flag | pass.said append "Bool " append flag ]
-		else [ pass | pass.said append "something else: " append pass.thing ]
-	send top.stdout said
+		Float [ { said thing } | said append "Float " append thing ]
+		Bool [ { said thing } | said append "Bool " append thing ]
+		else [ { said thing } | said append "something else: " append thing ]
+	send stdout said
 ]
 
-# The case changes the value it matched; its variable kept a copy.
+# The case replaces the value it matched: from there on, it is a Shape again.
 let mine Shape
 mine := "first"
 frame match mine
-	String [ top first |
-		top.mine := 2
+	String [ { mine } |
 		let both String
-		both append first append " then " append top.mine
-		send top.stdout both
+		both append mine append " then "
+		mine := 2
+		both append mine
+		send stdout both
 	]
-	else [ top | ]
+	else [ _ | ]
 
 # A message received into a Shape is checked as it comes in.
 let echo Address run Nil [ _ | receive message sender; send sender 1.5 ]

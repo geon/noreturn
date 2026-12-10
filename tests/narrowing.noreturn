@@ -1,0 +1,44 @@
+# narrowing.noreturn: in a match case, the matched path is the case's class,
+# and changes through it change the value in its box. A box another variable
+# shares is copied first. The narrowing ends at the path's first :=.
+
+import "stdio" stdout
+
+let Point Record field x Int field y Int
+let Shape Object of Int Point String Nil
+let Shapes Array of Shape
+
+let point Point
+point.x := 3
+point.y := 4
+let shape Shape
+shape := point
+let kept shape                          # shares shape's box
+frame match shape
+	Point [ { shape } |
+		shape.x + 10
+		frame if true [ { shape } | shape.y * 2 ]   # a block inside the case
+	]
+	else [ _ | ]
+
+let count Shape
+count := 5
+frame match count
+	Int [ { count } |
+		count + 1
+		count := "six"                  # another class: the narrowing ends
+	]
+	else [ _ | ]
+
+let shapes Shapes
+shapes push 1 push point push "word"
+frame match shapes[1]
+	Point [ { shapes } | shapes[1].y := 9 ]
+	else [ _ | ]
+frame match shapes[2]
+	String [ { shapes } | shapes[2] append "s" ]
+	else [ _ | ]
+
+let line String
+line append shape append " " append kept append " " append count append " " append shapes
+send stdout line

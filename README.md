@@ -93,28 +93,27 @@ let Entry Pair of String Int        # set takes a String and an Int
 
 Every class holds a prototype: `0` for `Int`, `0.0` for `Float`, `false` for `Bool`, empty for `String`, and `of` gives an array class an empty array. A class without one is abstract and can't be used as a value. `Object`, `Record` and `Array` are abstract; an array of anything is `Array of Object`. So is a record with a field of an abstract class, and a class with an unbound parameter. `Address`'s prototype is nowhere; `run` binds an address to a new actor.
 
-The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked and compiled once for each class it is used on, so each version knows the classes it works with, and a call whose receiver's class is known calls its version directly. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, whose class is known only at run time. An Object is opaque: it can be stored, sent, appended and compared, and nothing else. `match` is the only way to the value inside, with a case per class, each taking a copy of the value as its class:
+The compiler checks classes before the program runs. A method declares the classes of its parameters, and every call must pass exactly those classes. Its body is checked and compiled once for each class it is used on, so each version knows the classes it works with, and a call whose receiver's class is known calls its version directly. `Object` is the exception: messages, received values and the elements of an `Array of Object` are `Object`s, whose class is known only at run time. An Object is opaque: it can be stored, sent, appended and compared, and nothing else. `match` is the only way to the value inside, with a case per class. In a case, the matched variable or path is of the case's class:
 
 ```
 receive message
 frame match message
-	Address [ pass joiner | pass.members push joiner ]
-	String [ pass said | frame for pass.members [ case member | send member case.said ] ]
-	else [ pass | ]                 # an Object can be anything: its match needs an else
+	Address [ { members message } | members push message ]
+	String [ { members message } | frame for members [ { message } member | send member message ] ]
+	else [ _ | ]                    # an Object can be anything: its match needs an else
 ```
 
 An Object can be closed to a list of classes: `let Shape Object of Circle Square Nil` holds only those, so storing anything else is a compile error, and a `match` on it must cover each of them, or have an `else`. Covering each, `Nil` included, is the safer of the two: a class added to the list later is then a compile error at every match that doesn't handle it. So where the classes a value can be are known, such as the answer to a `call` or the messages an actor takes (`Address of Shape`), declare them, rather than taking a plain Object and an `else`. The list is a set, sorted, so two lists with the same members are the same class. `isPoint is value Point` tests a value's exact class.
 
-A message to an Object, a path through one (`message.x`) or an Object where a class is wanted is a compile error, so every message is checked before the program runs. To change a value in a box, take it out, change it, and put it back:
+A message to an Object, a path through one (`message.x`) or an Object where a class is wanted is a compile error outside a match case, so every message is checked before the program runs. In a case, a change goes into the value in its box, copied first if another variable shares the box:
 
 ```
 frame match things[0]
-	Point [ pass point |
-		point.x + 1
-		pass.things put 0 point
-	]
-	else [ pass | ]
+	Point [ { things } | things[0].x + 1 ]
+	else [ _ | ]
 ```
+
+The narrowing lasts until the path is replaced with `:=`, which may put any class there. A loop that reads the path as the case's class and then replaces it is a compile error: the next time round, the read would see the new class.
 
 The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
 
@@ -289,7 +288,7 @@ frame unless done [ pass | ... ]
 frame while [ more pass | ... ] [ pass | ... ]   # the first block sets more; the second runs while it is true
 frame for numbers [ pass number | ... ]          # number is each element in turn
 frame loop [ pass | ... ]                        # for good: an actor serving messages
-frame match shape  Circle [ pass circle | ... ]  else [ pass | ... ]
+frame match shape  Circle [ { shape } | ... ]  else [ _ | ... ]   # shape is a Circle in its case
 ```
 
 A condition is any Bool: a variable, a field, `true`. A comparison is a message to a Bool, which becomes its result: `small < count 10` sets `small`. The same goes for `>`, `<=`, `>=`, `==`, `!=`, and `is`, which tests a class: `isPoint is v Point`. `==` and `!=` compare what two values of the same class hold: records, arrays and Strings element by element. A `Bool` used as a value is `false`, so a condition is usually one line before its statement:
@@ -399,10 +398,10 @@ let room Room run Nil [ _ |
 	let members AddressArray
 	frame loop [ actor |
 		receive message           # a RoomMessage
-		actor match message
-			Address [ actor joiner | actor.members push joiner ]
-			String [ actor said | frame for actor.members [ case member | send member case.said ] ]
-			Leave [ actor gone | ... ]
+		frame match message
+			Address [ { members message } | members push message ]
+			String [ { members message } | frame for members [ { message } member | send member message ] ]
+			Leave [ { members message } | ... ]
 	]
 ]
 send room 2.5                     # compile error: room takes RoomMessage, not Float

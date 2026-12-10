@@ -135,14 +135,17 @@ class RecordingChecker(Checker):
                 found = found.parent
             cls = found.vars[root] if found else None
         col += len(root)  # where the next step starts: a . or a [
-        for segment in segments:
+        found = self.narrowed.get(id(segments))
+        narrow = found[1] if found is not None and found[0] is segments else {}
+        for k, segment in enumerate(segments):
             if cls in self.classes.frames and segment == DESTRUCTURED:  # not in the text
                 cls = self.classes.frames[cls].vars.get(segment)
+                cls = narrow.get(k, cls)
                 continue
             if isinstance(segment, Index):  # what it reads is noted where the checker reads it
                 if not self.classes.is_array(cls):
                     return
-                cls = self.classes.element(cls)
+                cls = narrow.get(k, self.classes.element(cls))
                 col += len(segment.text)
                 continue
             col += 1
@@ -160,6 +163,7 @@ class RecordingChecker(Checker):
                 cls = field[1]
             else:
                 return
+            cls = narrow.get(k, cls)  # a match case's: the class in the box
             col += len(segment)
 
     def note_class_statement(self, s):

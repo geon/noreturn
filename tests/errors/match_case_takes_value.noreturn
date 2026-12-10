@@ -1,0 +1,6 @@
+# A case's block no longer takes the value: the matched path is narrowed.
+let Shape Object of Int String Nil
+let shape Shape
+frame match shape
+	Int [ pass number | ]
+	else [ pass | ]

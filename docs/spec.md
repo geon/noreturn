@@ -156,7 +156,7 @@ is its receiver, the one value it may change. Every pair of brackets is a
 block: there are no bodies, and a block without parameters is an error.
 
 A frame holds one running method's, block's or file's variables: its
-parameters, its `let`s, and what `receive`, `call` and `match` bind. `frame`
+parameters, its `let`s, and what `receive` and `call` bind. `frame`
 is the current one. A frame is a value whose fields are its variables, so a
 block that is given a frame as its receiver changes that frame's variables:
 
@@ -227,18 +227,26 @@ count | count + 1 ]`. A condition is a Bool, set beforehand:
 `let small Bool < number limit`. The source of `for` is an Array, a String or
 a Range.
 
-`match` takes an Object or a closed Object and runs the first case naming its
-class exactly, on its receiver, with a copy of the value as that class:
+`match` takes an Object or a closed Object, a variable or a path, and runs the
+first case naming its class exactly, on its receiver:
 
     frame match shape
-        Circle [ pass circle | ... ]
-        Nil [ pass | ... ]
-        else [ pass | ... ]                      any other class
+        Circle [ { shape } | ... ]               shape is a Circle here
+        Nil [ _ | ... ]
+        else [ _ | ... ]                         any other class
 
 A closed Object's cases cover every class it holds, unless an `else` takes
 the rest; an Object can be any class, so its match needs an `else`. A case
 for a class the value can't hold, a repeated case and an `else` that never
-runs are compile errors.
+runs are compile errors. A case's block takes the frame only.
+
+In a case, the matched path is of the case's class, wherever the case's
+blocks reach it: it reads as that class, takes that class's messages, and
+changes in place, in the box. A box another variable shares is copied first.
+The narrowing ends at the path's first `:=`, which may put any member there.
+In a loop inside the case, a read of the path as the case's class followed by
+its `:=` is a compile error: the next time round, the read would see what
+`:=` put there.
 
 Messages between actors are statements:
 
@@ -286,13 +294,12 @@ opaque: it is used only as a whole.
 - A box can be stored, sent, received, appended (by the format of the class it
   holds) and compared with `==` and `!=`.
 - `isPoint is value Point` tests the box's class, exactly.
-- `match value` takes a copy of the value out, as the class it holds. That is the
-  only way to it: a message to a box, a path through one (`value.x`), or a box
-  where a class is wanted is a compile error. A changed value goes back with
-  `:=`, `put` or `push`.
+- In a `match` case, the matched path is the class its box holds. That is the
+  only way to the value: elsewhere, a message to a box, a path through one
+  (`value.x`), or a box where a class is wanted is a compile error.
 - `Array of Object` holds boxes; any other array holds its elements unboxed.
-- A box changes class only by being replaced; nothing changes a value inside
-  one, so copies share it. `:=` keeps an Object's class, except where it
+- A box changes class only by being replaced. A match case changes the value
+  inside it in place, copying the box first if it is shared. `:=` keeps an Object's class, except where it
   still holds nil: a field that starts as nil takes any class, as `let` does.
 
 ### Closed Objects

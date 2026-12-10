@@ -42,8 +42,8 @@ let server Listener run Nil [ _ |
 	frame loop [ actor |
 		receive message
 		frame match message
-			Connection [ pass connection |
-				let session Address run connection [ connection |
+			Connection [ { message } |
+				let session Address run message [ connection |
 					let request Request
 					request readFrom connection
 					let response Response

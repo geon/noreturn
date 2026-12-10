@@ -558,7 +558,11 @@ The examples, tests and libraries follow the style in `docs/style.md`.
 
 ## Editors
 
-`noreturn_lsp.py` is a language server, over standard input and output: go to definition, find references and hover for values, classes, class parameters, fields and methods, and the first compile error as a diagnostic. It takes `-I` like the compiler. Each open file is checked as the main file of a program, with what it imports, so references reach into the files it imports but not into the files that import it. A name in a method has a class per class the method is checked for, and hover shows each. A method no call reaches, whose parameters take their classes from the call, is resolved by scope alone.
+`noreturn_lsp.py` is a language server, over standard input and output: go to definition, find references and hover for values, classes, class parameters, fields and methods, and the first compile error as a diagnostic. It takes `-I` like the compiler. Each open file is checked as the main file of a program, with what it imports, so references reach into the files it imports but not into the files that import it. A name in a method has a class per class the method is checked for, and hover shows each. A method no call reaches, whose parameters take their classes from the call, is resolved by scope alone. It lists a file's top level (classes, fields, methods, values) and finds a method by name, or as `Class.name`, across the workspace.
+
+It also marks each change that may copy what it changes, as an information diagnostic saying where the value was shared: `b push 2` after `let b a` copies, since `a` holds the buffer too and nothing is moved on its last use. So do a change to a parameter (arguments are borrowed), a change to an array a loop is stepping through, and a for over a generator (it steps its own copy). Changing before sharing, or sharing later, avoids the copy. A literal's copy isn't marked: its bytes go into a buffer either way. `tests/copy_hints.noreturn` shows each case.
+
+`editors/claude` is a Claude Code plugin that runs it (see its README).
 
 `editors/vscode` is a VS Code extension that runs it:
 

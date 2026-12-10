@@ -137,13 +137,15 @@ has no `evaluate`, sent in `BestMover getMove` (line 40), with `Foo` given at
 - Editor: coloring called methods, through semantic tokens from the language
   server, since the grammar can't tell a message from a variable; the grammar
   also doesn't know `[ { a } x |` yet. (From `todo.md`.) Finding a module's
-  exports is done: document and workspace symbols. Next, before step 4: copy
-  hints, below.
-- Copy hints: the language server marks each change that may copy its value,
-  because the value may be shared there (after `let b a`, `:=`, `push`, `put`,
-  a field store, `send`, `yield`, or a read into a local, with no move on last
-  use; or a method changing a borrowed parameter). An information diagnostic
-  names where it was shared, so the code can be reordered to avoid the copy.
+  exports is done: document and workspace symbols.
+- Copy hints — done: the language server marks each change that may copy
+  (`noreturn_copies.py`, `tests/copy_hints.noreturn`). Checked against a
+  runtime that counts the buffers it copies, per line: every copy in the tests
+  and examples is marked, at its line or at the call that leads to it, except
+  a literal's (left out: unavoidable), one through a generator's frame in
+  `tests/yielding.noreturn`, and `original bump original` (step 4 makes that
+  an error). Some marks are cautious: a method called on a shared record is
+  taken to change it.
 - Object and array literals, such as `let coord Coord := { x: 1, y: 2 }`, which
   would let `offSets`, `weights` and `startBoard` be written as in TypeScript.
   (From `todo.md`.)

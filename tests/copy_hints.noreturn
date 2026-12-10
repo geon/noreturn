@@ -1,0 +1,64 @@
+# copy_hints.noreturn: where a change copies what it changes, for the language
+# server's hints (tests/lsp_test.py checks that it marks exactly the lines
+# marked "copies" here). The program itself runs as any test does.
+
+import "stdio" stdout
+
+let Ints Array of Int
+let Grid Array of Ints
+let Bag Record
+	field items Ints
+
+Ints define grow [ items extra Ints |
+	extra push 1                    # copies: extra is the caller's, borrowed
+	items push extra[0]
+]
+Ints define keep [ items other Ints | items := other ]
+Bag define add [ bag item Int | bag.items push item ]
+
+let a Ints
+a push 1
+let b a
+b push 2                            # copies: a holds it too
+a push 3                            # b has its own now
+
+let grid Grid
+let row Ints
+row push 1
+grid push row
+row push 2                          # copies: grid holds it too
+grid[0] push 3                      # row has its own now
+
+let fresh Ints
+fresh push 1
+let other Ints
+other push 5
+fresh grow other
+let kept Ints
+kept keep fresh                     # keep stores its argument
+fresh push 2                        # copies: kept holds it too
+
+let bag Bag
+bag add 1
+let saved bag
+saved.items[0] := 4                 # copies: bag holds what is inside
+bag.items := Ints                   # replaced: nothing of saved's is left in bag
+bag add 2
+
+let e Ints
+e push 0
+frame for grid [ { e } line |
+	let before e
+	e push 1                        # copies: before holds it, each time round
+]
+e push 1                            # before is gone
+
+frame for a [ { a } number |
+	a push number                   # copies: the loop holds a until it ends
+]
+a push 4
+
+let line String
+line append a append " " append b append " " append grid append " " append fresh append " "
+line append saved.items append " " append bag.items append " " append e
+send stdout line

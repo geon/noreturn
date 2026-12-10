@@ -5,7 +5,8 @@ then gets the compiler's diagnostics after each edit, and can ask for a
 symbol's definition, its references, its class on hover, a file's top level
 (its classes, fields, methods and values), and where a method is defined
 anywhere in the workspace (`Point.translate`, `fromInt`), instead of reading
-the checker or grepping.
+the checker or grepping. Among the diagnostics are copy hints: each change
+that may copy what it changes, and where that value was shared.
 
 ## Use
 

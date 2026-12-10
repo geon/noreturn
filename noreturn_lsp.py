@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import noreturnc  # noqa: E402
 from noreturnc import BUILTIN_CLASSES, BUILTINS, DESTRUCTURED, LITERALS, CompileError, Compiler, Index  # noqa: E402
 from noreturn_types import OBJECT, Checker, is_block, name_of  # noqa: E402
+import noreturn_copies  # noqa: E402
 
 PRELUDE_PATH = os.path.join(os.path.dirname(os.path.abspath(noreturnc.__file__)), "prelude.noreturn")
 WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
@@ -58,6 +59,7 @@ class RecordingChecker(Checker):
         self.value_scopes = {}   # value symbol -> [(scope, name)]: where its class is
         self.declared = {}       # value symbol -> its declared class, where no check gave it one
         self.kept = []           # every scope recorded, so that no id is reused
+        self.stmt_scopes = {}    # id of a statement -> the scope it was first checked in
 
     def note(self, line, col, symbol, is_definition=False, length=None):
         if line is not None and col is not None and symbol is not None:
@@ -230,6 +232,9 @@ class RecordingChecker(Checker):
             return
         elif s.let:
             self.bind(scope, s.let[0], s.line, s.let_col)
+        if id(s) not in self.stmt_scopes:
+            self.kept.append(scope)
+            self.stmt_scopes[id(s)] = (scope, s)
         try:
             super().check_stmt(s, scope)
         finally:  # after the checker has made a destructured name a path
@@ -513,6 +518,7 @@ class Analysis:
         self.checker = checker
         self.read_lines = read_lines  # path -> its lines
         self.by_file = {}             # path -> {(line, col): Occurrence}
+        self.hints = None             # path -> its copy hints, once asked for
         self.definitions = {}         # symbol -> [(path, line, col, length)]
         for line, col, length, symbol, is_definition in checker.occurrences:
             if symbol[0] == "unresolved":
@@ -535,6 +541,24 @@ class Analysis:
                 place = (path, row, col, length)
                 if place not in self.definitions.setdefault(symbol, []):
                     self.definitions[symbol].append(place)
+
+    def copy_hints(self):
+        """{path: [(row, col, length, message)]}: each change that may copy."""
+        if self.hints is None:
+            self.hints = {}
+            try:
+                found = noreturn_copies.copy_hints(self.checker)
+            except Exception:  # a hint is never worth losing the rest of the server over
+                traceback.print_exc(file=sys.stderr)
+                found = []
+            for line, col, message in found:
+                path = self.path_of(getattr(line, "file", None))
+                row = int(line) - 1
+                lines = self.read_lines(path)
+                if row < len(lines):
+                    length = word_length(lines[row], col) or 1
+                    self.hints.setdefault(path, []).append((row, col, length, message))
+        return self.hints
 
     def path_of(self, label):
         """The file a Loc's label names."""
@@ -882,13 +906,27 @@ class Server:
         self.stale.discard(path)
         if result is not None:
             self.analyses[path] = result
-        self.publish(path, error)
+        self.publish(path, error, result.copy_hints() if result is not None and not error else {})
         return self.analyses.get(path)
 
-    def publish(self, path, error):
-        """The error, in the file it is in; earlier ones of this program cleared."""
+    def publish(self, path, error, hints=None):
+        """The error, in the file it is in, and where a change may copy, in the
+        files that are open; earlier ones of this program cleared."""
         by_file = {reported: [] for reported in self.reported.get(path, ())}
         by_file.setdefault(path, [])
+        for where, found in (hints or {}).items():
+            if where != path and where not in self.open_files:
+                continue
+            lines = self.text_of(where).split("\n")
+            for row, col, length, message in found:
+                text = lines[row] if row < len(lines) else ""
+                by_file.setdefault(where, []).append({
+                    "range": {"start": {"line": row, "character": utf16_col(text, col)},
+                              "end": {"line": row, "character": utf16_col(text, col + length)}},
+                    "severity": 3,
+                    "source": "noreturn copies",
+                    "message": message,
+                })
         if error:
             where, row, message = error
             lines = self.open_files.get(where)

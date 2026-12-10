@@ -157,6 +157,19 @@ check("an operator method, and the prelude",
        if x["location"]["uri"].endswith("prelude.noreturn")],
       [("Float", "fromInt"), ("Byte", "fromInt")])
 
+COPIES = os.path.join(ROOT, "tests", "copy_hints.noreturn")
+copies = open(COPIES).read()
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": Path(COPIES).as_uri(), "languageId": "noreturn", "version": 1,
+                                  "text": copies}}})
+hints = notification("textDocument/publishDiagnostics")["diagnostics"]
+check("a hint on each change that copies, and nowhere else",
+      sorted(d["range"]["start"]["line"] + 1 for d in hints if d["source"] == "noreturn copies"),
+      [n for n, text in enumerate(copies.split("\n"), 1) if "# copies" in text])
+check("a hint says where the value was shared",
+      next(d["message"] for d in hints if d["range"]["start"]["line"] + 1 == 22),
+      "may copy b: a holds it too (line 21)")
+
 request("shutdown", None)
 send({"method": "exit"})
 server.wait(timeout=5)

@@ -1,5 +1,6 @@
 """lsp_test.py: drives noreturn_lsp.py over stdio, on examples/modules.noreturn
-and an edited copy of it: definitions, references, hover and diagnostics."""
+and an edited copy of it: definitions, references, hover, diagnostics and
+symbols."""
 import json
 import os
 import subprocess
@@ -141,6 +142,20 @@ check("a name { * } gives", definition_line(38, "count"), [("tests/destructuring
 check("a destructured field", definition_line(45, "y", 1), [("tests/destructuring.noreturn", 11)])
 hover = request("textDocument/hover", in_destructuring(28, "found", 1))
 check("hover on a destructured name", hover["contents"]["value"].split("\n")[1], "found Bool")
+
+geometry_symbols = request("textDocument/documentSymbol", {"textDocument": {"uri": Path(GEOMETRY).as_uri()}})
+check("a module's top level: classes, fields, methods, formats, values",
+      [(x["name"], x["kind"], x.get("containerName"), x["location"]["range"]["start"]["line"] + 1)
+       for x in geometry_symbols][:8],
+      [("Point", 5, None, 3), ("x", 8, "Point", 4), ("y", 8, "Point", 5), ("Points", 5, None, 6),
+       ("translate", 6, "Point", 8), ("format", 6, "Point", 14), ("origin", 13, None, 16), ("unit", 13, None, 17)])
+check("a symbol across the workspace, by Class.name",
+      places(x["location"] for x in request("workspace/symbol", {"query": "point.translate"})),
+      [("examples/lib/geometry.noreturn", 8), ("examples/records.noreturn", 18)])
+check("an operator method, and the prelude",
+      [(x["containerName"], x["name"]) for x in request("workspace/symbol", {"query": "fromInt"})
+       if x["location"]["uri"].endswith("prelude.noreturn")],
+      [("Float", "fromInt"), ("Byte", "fromInt")])
 
 request("shutdown", None)
 send({"method": "exit"})

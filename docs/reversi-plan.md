@@ -134,8 +134,16 @@ has no `evaluate`, sent in `BestMover getMove` (line 40), with `Foo` given at
   `.yielded` becomes `.value`. Separate from reversi.
 - **Built-in `==` on records**, comparing fields, if defining it per record
   turns out to be common.
-- Editor: syntax highlighting of called methods, of variables copied instead
-  of changed in place; finding a module's exports. (From `todo.md`.)
+- Editor: coloring called methods, through semantic tokens from the language
+  server, since the grammar can't tell a message from a variable; the grammar
+  also doesn't know `[ { a } x |` yet. (From `todo.md`.) Finding a module's
+  exports is done: document and workspace symbols. Next, before step 4: copy
+  hints, below.
+- Copy hints: the language server marks each change that may copy its value,
+  because the value may be shared there (after `let b a`, `:=`, `push`, `put`,
+  a field store, `send`, `yield`, or a read into a local, with no move on last
+  use; or a method changing a borrowed parameter). An information diagnostic
+  names where it was shared, so the code can be reordered to avoid the copy.
 - Object and array literals, such as `let coord Coord := { x: 1, y: 2 }`, which
   would let `offSets`, `weights` and `startBoard` be written as in TypeScript.
   (From `todo.md`.)

@@ -441,6 +441,48 @@ class RecordingChecker(Checker):
 
 # ---------------------------------------------------------------- the index
 
+# ---------------------------------------------------------------- symbols
+
+# LSP SymbolKind numbers.
+CLASS_KIND, METHOD_KIND, FIELD_KIND, VARIABLE_KIND = 5, 6, 8, 13
+
+
+def symbols_of(text):
+    """What a file declares at its top level, from its tokens alone, so a file
+    that doesn't compile still has them: (name, kind, row, col, container).
+    Its classes and their fields, the methods and formats it defines on any
+    class, and its top-level values."""
+    try:
+        toks = noreturnc.lex(text)
+    except CompileError:
+        return []
+    found, k = [], 0
+    while k < len(toks) and toks[k].kind != "eof":
+        start = k
+        k += 1
+        while toks[k].kind != "eof" and not (toks[k].first and toks[k].col == 0):
+            k += 1
+        stmt = toks[start:k]
+        head = stmt[0]
+        if head.kind == "name" and head.val == "let" and len(stmt) > 1 and stmt[1].kind == "name":
+            name = stmt[1]
+            if not name.val[0].isupper():
+                found.append((name.val, VARIABLE_KIND, name.line - 1, name.col, None))
+                continue
+            found.append((name.val, CLASS_KIND, name.line - 1, name.col, None))
+            for j in range(2, len(stmt) - 1):
+                if stmt[j].kind == "name" and stmt[j].val == "field" and stmt[j + 1].kind == "name":
+                    field = stmt[j + 1]
+                    found.append((field.val, FIELD_KIND, field.line - 1, field.col, name.val))
+        elif head.kind == "name" and head.val[0].isupper() and len(stmt) > 1 and stmt[1].kind == "name":
+            if stmt[1].val == "define" and len(stmt) > 2 and stmt[2].kind in ("name", "op"):
+                method = stmt[2]
+                found.append((method.val, METHOD_KIND, method.line - 1, method.col, head.val))
+            elif stmt[1].val == "format":
+                found.append(("format", METHOD_KIND, stmt[1].line - 1, stmt[1].col, head.val))
+    return found
+
+
 def word_length(text, col):
     m = WORD_RE.match(text, col)
     return m.end() - col if m else None
@@ -733,6 +775,7 @@ class Server:
     def __init__(self, lib_dirs=()):
         self.lib_dirs = list(lib_dirs)
         self.open_files = {}   # path -> text
+        self.roots = []        # the workspace's folders, searched for symbols
         self.analyses = {}     # path -> Analysis, for open files
         self.stale = set()     # open files whose analysis predates a change
         self.reported = {}     # path analyzed -> files it reported a diagnostic in
@@ -782,12 +825,18 @@ class Server:
     # -- lifecycle
 
     def on_initialize(self, params):
+        folders = [uri_to_path(f["uri"]) for f in params.get("workspaceFolders") or ()]
+        if not folders and params.get("rootUri"):
+            folders = [uri_to_path(params["rootUri"])]
+        self.roots = folders
         return {
             "capabilities": {
                 "textDocumentSync": {"openClose": True, "change": 1},
                 "definitionProvider": True,
                 "referencesProvider": True,
                 "hoverProvider": True,
+                "documentSymbolProvider": True,
+                "workspaceSymbolProvider": True,
             },
             "serverInfo": {"name": "noreturn"},
         }
@@ -914,6 +963,60 @@ class Server:
         path = uri_to_path(params["textDocument"]["uri"])
         return {"contents": {"kind": "markdown", "value": text},
                 "range": self.location(analysis, path, occurrence.row, occurrence.col, occurrence.length)["range"]}
+
+
+    # -- symbols
+
+    def text_of(self, path):
+        if path in self.open_files:
+            return self.open_files[path]
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def symbol_information(self, path, text, symbol):
+        name, kind, row, col, container = symbol
+        line = text.split("\n")[row]
+        start = utf16_col(line, col)
+        information = {"name": name, "kind": kind, "location": {
+            "uri": path_to_uri(path),
+            "range": {"start": {"line": row, "character": start},
+                      "end": {"line": row, "character": utf16_col(line, col + len(name))}}}}
+        if container:
+            information["containerName"] = container
+        return information
+
+    def on_textDocument_documentSymbol(self, params):
+        path = uri_to_path(params["textDocument"]["uri"])
+        text = self.text_of(path)
+        return [self.symbol_information(path, text, symbol) for symbol in symbols_of(text)]
+
+    def workspace_files(self):
+        """Every .noreturn file in the workspace, and the prelude."""
+        files = {PRELUDE_PATH}
+        for root in self.roots:
+            for folder, subfolders, names in os.walk(root):
+                subfolders[:] = [d for d in subfolders if not d.startswith(".")
+                                 and d not in ("build", "node_modules")]
+                files.update(os.path.abspath(os.path.join(folder, n)) for n in names if n.endswith(".noreturn"))
+        files.update(self.open_files)
+        return sorted(files)
+
+    def on_workspace_symbol(self, params):
+        """Symbols whose name contains the query, ignoring case; a class's own
+        name or a method's Class.name both match."""
+        query = (params.get("query") or "").lower()
+        found = []
+        for path in self.workspace_files():
+            try:
+                text = self.text_of(path)
+            except OSError:
+                continue
+            for symbol in symbols_of(text):
+                name, container = symbol[0], symbol[4]
+                full = f"{container}.{name}" if container else name
+                if query in full.lower():
+                    found.append(self.symbol_information(path, text, symbol))
+        return found
 
 
 def main(argv):

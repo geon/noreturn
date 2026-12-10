@@ -107,6 +107,9 @@ hover = request("textDocument/hover", at(text, 17, "path"))
 check("hover on a value", hover["contents"]["value"], "```noreturn\npath Points\n```")
 hover = request("textDocument/hover", at(text, 12, "Board"))
 check("hover on a class", hover["contents"]["value"].split("\n")[1], "let Board Record")
+hover = request("textDocument/hover", at(text, 17, "push"))
+check("hover on a built-in message: its signature for the receiver, and that it is built in",
+      hover["contents"]["value"], "```noreturn\nPoints push element Point\n```\n\nBuilt in: adds element at the end.")
 
 broken = text.replace("corner translate 3 4", "corner translate 3 true")
 send({"method": "textDocument/didChange",

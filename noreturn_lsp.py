@@ -18,6 +18,7 @@ What it means is a symbol:
     ("param", class, name)        a class parameter, and the class that declares it
     ("field", class, name)        a record field, and the class that declares it
     ("method", class, name)       a method, and the class that defines it
+    ("builtin", class, name)      a built-in message, and the class it is sent to
 
 A method is checked once per class it is used on, so one name in it may mean
 a value of several classes, or the methods of several. A method no call
@@ -35,7 +36,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import noreturnc  # noqa: E402
-from noreturnc import BUILTIN_CLASSES, BUILTINS, is_hidden, LITERALS, CompileError, Compiler, Index  # noqa: E402
+from noreturnc import BUILTIN_CLASSES, BUILTINS, is_hidden, LITERALS, OPERATORS, PRIMITIVE_BASES, \
+    CompileError, Compiler, Index  # noqa: E402
 from noreturn_types import OBJECT, Checker, is_block, name_of  # noqa: E402
 import noreturn_copies  # noqa: E402
 
@@ -280,18 +282,24 @@ class RecordingChecker(Checker):
         super().check_control(m, scope)
 
     def check_msg(self, t, m, scope):
+        defined = False
         if isinstance(t, str) and t in self.classes.closed:
             if (t, m.name) in self.classes.methods:  # the union's own
                 self.note(m.line, m.col, ("method", t, m.name), length=len(m.name))
+                defined = True
             elif self.classes.shared_method(t, m.name):  # each class's, whichever the box holds
                 for member in self.classes.closed[t]:
                     owner = self.owner(member, m.name, self.classes.methods)
                     if owner:
                         self.note(m.line, m.col, ("method", owner, m.name), length=len(m.name))
+                        defined = True
         elif isinstance(t, str) and not self.classes.dynamic(t):
             owner = self.owner(t, m.name, self.classes.methods)
             if owner:
                 self.note(m.line, m.col, ("method", owner, m.name), length=len(m.name))
+                defined = True
+        if not defined and (m.name in BUILTINS or m.name in OPERATORS):
+            self.note(m.line, m.col, ("builtin", name_of(t), m.name), length=len(m.name))
         if m.name == "is" and len(m.args) > 1:
             self.use_class(m.args[1].val, m.args[1].line, m.args[1].col, scope.receiver_class())
         super().check_msg(t, m, scope)
@@ -450,6 +458,7 @@ class RecordingChecker(Checker):
                     self.note(word.line, word.col, ("method", owner, word.val), length=len(word.val))
                     k += len(self.classes.methods[(owner, word.val)].val[0])
                 elif word.val in BUILTINS and word.val != "do":
+                    self.note(word.line, word.col, ("builtin", receiver, word.val), length=len(word.val))
                     k += 1 + BUILTINS[word.val]
                 else:
                     return
@@ -631,6 +640,8 @@ class Analysis:
             _, owner, name = symbol
             declared = dict(self.checker.classes.fields.get(owner, ()))
             return self.code(f"{owner}.{name} {declared.get(name, '?')}"), None
+        if kind == "builtin":
+            return self.describe_builtin(symbol[1], symbol[2])
         if kind == "method":
             _, owner, name = symbol
             block = self.checker.classes.methods.get((owner, name))
@@ -641,6 +652,47 @@ class Analysis:
             params = [p + (f" {c}" if c else "") for p, c in zip(block.val[0], block.param_classes)]
             return self.code(f"{owner} define {name} [ {' '.join(params)} | ... ]"), None
         return None, None
+
+    COMPARISONS = {"<": "is less than", ">": "is greater than", "<=": "is at most", ">=": "is at least",
+                   "==": "equals", "!=": "differs from"}
+
+    def describe_builtin(self, cls, name):
+        """A built-in message's signature, sent to cls, and what it does."""
+        classes = self.checker.classes
+        base = cls
+        while base in classes.parent and base not in PRIMITIVE_BASES:
+            base = classes.parent[base]
+        element = name_of(classes.element(cls)) if classes.is_array(cls) else "Object"
+        signatures = {
+            ":=": (f"{cls} := value {cls}", "replaces the value, keeping its class"),
+            "+": (f"{cls} + other {base}", "adds other"),
+            "-": (f"{cls} - other {base}", "subtracts other"),
+            "*": (f"{cls} * other {base}", "multiplies by other"),
+            "/": (f"{cls} / other {base}", "divides by other"),
+            "%": (f"{cls} % other {base}", "becomes the remainder of dividing by other"),
+            "!": ("Bool !", "negates it"),
+            "&&": ("Bool && other Bool", "stays true only if other is true"),
+            "||": ("Bool || other Bool", "becomes true if other is"),
+            "push": (f"{cls} push element {element}", "adds element at the end"),
+            "pop": (f"{cls} pop", "drops the last element"),
+            "put": (f"{cls} put index Int element {element}", "replaces the element at index"),
+            "swap": (f"{cls} swap i Int j Int", "swaps the elements at i and j"),
+            "concat": (f"{cls} concat other {cls}", "pushes every element of other, in order"),
+            "clear": (f"{cls} clear", "drops every element"),
+            "is": ("Bool is value Class", "sets the answer to whether value is of Class"),
+            "append": ("String append value", "appends value, as its class's format writes it"),
+            "appendFields": ("String appendFields record", "appends each field of record, as its class's "
+                                                            "format writes it"),
+            "run": (f"{cls} run value block", "starts an actor that runs block once, on a copy of value"),
+            "do": (f"{cls} do block arguments", "runs block on the receiver, with the rest of the statement "
+                                                "as its arguments"),
+        }
+        for op, phrase in self.COMPARISONS.items():
+            signatures[op] = (f"Bool {op} left right", f"sets the answer to whether left {phrase} right")
+        if name not in signatures:
+            return None, None
+        signature, does = signatures[name]
+        return self.code(signature), f"Built in: {does}."
 
     def written_name(self, symbol):
         """The class name a method's define is written with: a closed Object

@@ -317,7 +317,16 @@ reads as `Object of Circle Nil Square`.
   its members. Nothing else goes into it, except a message that `receive` or
   `call` puts into a variable of its class: that is checked as it comes in.
 - It is abstract unless `Nil` is a member; then its prototype is nil.
-- It has no fields, methods or format of its own: messages go to its classes.
+- It has no fields or format of its own. It has methods of its own, whose
+  receiver is the box: they may replace it with any of its classes.
+- A method's receiver may be declared narrower, as one of the classes:
+  `State define move [ state Playing | ... ]`. The body starts with the
+  receiver narrowed, as in a match case, and may still replace it. It is
+  called only where the receiver is narrowed to that class: in its match
+  case, or in another method that takes it so.
+- Sent to a narrowed path, a message its class doesn't understand goes to the
+  union's method of that name. That ends the narrowing, as `:=` does: the
+  method may have replaced the value.
 
 ## Generators
 

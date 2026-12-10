@@ -1,0 +1,58 @@
+# union_methods.noreturn: a closed Object has methods of its own, whose
+# receiver is the box: they may replace it with any of its classes. A
+# receiver declared narrower than the union starts as that class, and is
+# called only where the receiver is narrowed to it, as in a match case.
+
+import "stdio" stdout
+
+let Base Record
+	field moves Int
+	field player Int 1
+let Playing Base field left Int
+let Over Base field winner Int
+let State Object of Playing Over Nil
+
+# Any state: a new game, of three moves.
+State define restart [ state |
+	let fresh Playing
+	fresh.left := 3
+	state := fresh
+]
+
+# Only a game being played: the last move ends it.
+State define move [ state Playing |
+	state.moves + 1
+	state.left - 1
+	let last Bool == state.left 0
+	frame if last [ { state } |
+		let over Over
+		over.moves := state.moves
+		over.winner := state.player
+		state := over
+	]
+	# state may be an Over now: from here, it is a State again.
+]
+
+let state State
+state restart
+let turns Range until 5
+let said String
+frame for turns [ { state said } turn |
+	frame match state
+		Playing [ { state said } |
+			said append state.left append " "
+			state move
+		]
+		Over [ { said } | said append "over " ]
+		Nil [ _ | ]
+]
+said append state
+send stdout said
+
+# An Over can be restarted: restart takes any state.
+frame match state
+	Over [ { state } | state restart ]
+	else [ _ | ]
+said := ""
+said append state
+send stdout said

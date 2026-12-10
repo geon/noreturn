@@ -860,6 +860,10 @@ class Frame:
         c, t = self.var(name, line)
         if t == "Nil":  # holds nothing: read as nil itself
             return "NULL", t
+        narrow = self.narrowing(a)
+        if -1 in narrow:
+            t = self.em.plain(narrow[-1])
+            c = self.unboxed(c, t, line)
         return c, t
 
     def index(self, g, line):
@@ -869,15 +873,24 @@ class Frame:
         c, t = self.expr(g.arg)
         return c
 
-    def narrowing(self, segs):
-        """Where a match narrowed the path segs: {position: class}, the class
-        the box at segs[position] holds."""
-        found = self.em.checker.narrowed.get(id(segs))
-        return found[1] if found is not None and found[0] is segs else {}
+    def narrowing(self, node):
+        """Where the path node (its segments, an argument or a statement's
+        target) is narrowed: {position: class}, the class the box at that
+        segment holds; -1 is its root variable."""
+        found = self.em.checker.narrowed.get(id(node))
+        return found[1] if found is not None and found[0] is node else {}
+
+    def unboxed(self, c, cls, line):
+        """The value a box c, narrowed to cls, holds: right after its header."""
+        return f"(*({self.em.ctype(cls, line)} *)NR_PAYLOAD({c}))"
 
     def path_read(self, root, segs, line):
         c, t = self.var(root, line)
-        return self.path_read_from(c, t, segs, line, self.narrowing(segs))
+        narrow = self.narrowing(segs)
+        if -1 in narrow:
+            t = self.em.plain(narrow[-1])
+            c = self.unboxed(c, t, line)
+        return self.path_read_from(c, t, segs, line, narrow)
 
     def path_read_from(self, c, t, segs, line, narrow=None):
         """(C expression, class) of the value segs name in c, of class t; a box
@@ -886,7 +899,7 @@ class Frame:
             c, t = self.step_read(c, t, g, line)
             if narrow and k in narrow:
                 t = self.em.plain(narrow[k])
-                c = f"(*({self.em.ctype(t, line)} *)NR_PAYLOAD({c}))"
+                c = self.unboxed(c, t, line)
         return c, t
 
     def step_read(self, c, t, g, line):
@@ -921,9 +934,14 @@ class Frame:
             return f"(*({c}).pv_{name})", vt
         return f"({c}).v_{name}", vt
 
-    def path_ref(self, root, segs, line):
+    def path_ref(self, root, segs, line, node=None):
         c, t = self.var(root, line)
-        return self.path_ref_from(self.place(c), t, segs, line, self.narrowing(segs))
+        narrow = self.narrowing(segs if node is None else node)
+        p = self.place(c)
+        if -1 in narrow:
+            t = self.em.plain(narrow[-1])
+            p = f"{self.em.boxref(t, line)}({p})"
+        return self.path_ref_from(p, t, segs, line, narrow)
 
     def path_ref_from(self, p, t, segs, line, narrow=None):
         """(C pointer to the place segs name from the place p of class t, made
@@ -980,9 +998,9 @@ class Frame:
             c, t = self.var(name, s.line)
             self.store(c, t, value, name, depth)
         if kind == "var":
-            c, t = self.var(s.target[1], s.line)
+            p, t = self.path_ref(s.target[1], [], s.line, s.target)
             for m in s.msgs:
-                self.gen_send(self.place(c), t, m, depth)
+                self.gen_send(p, t, m, depth)
         else:
             _, root, segs = s.target
             for m in s.msgs:
@@ -1008,6 +1026,7 @@ class Frame:
         yield, would point into a buffer a copy of the generator shares."""
         _, t = self.var(root, line)
         narrow = self.narrowing(segs)
+        t = self.em.plain(narrow[-1]) if -1 in narrow else t
         through = False
         for k, g in enumerate(segs):
             through = through or self.classes.is_array(t)

@@ -122,8 +122,9 @@ class Walk:
             return None, None
         return self.checker.value_symbols.get((id(found), name), ("scope", id(found), name)), found
 
-    def place(self, scope, root, segs):
-        """The Place a path names, or None."""
+    def place(self, scope, root, segs, node=None):
+        """The Place a path names, or None; node is what its narrowing is
+        recorded under, if not segs."""
         if root == "frame":
             cls, key, name, home = self.checker.frame_class(scope), None, "frame", scope
         else:
@@ -131,9 +132,14 @@ class Walk:
             if key is None:
                 return None
             cls, name = home.vars[root], root
-        found = self.checker.narrowed.get(id(segs))
-        narrow = found[1] if found is not None and found[0] is segs else {}
+        node = segs if node is None else node
+        found = self.checker.narrowed.get(id(node))
+        narrow = found[1] if found is not None and found[0] is node else {}
         classes, steps, framed = [cls], [], False
+        if -1 in narrow:  # the variable itself: its box, then the value in it
+            cls = narrow[-1]
+            steps.append(BOXED)
+            classes.append(cls)
         for k, g in enumerate(segs):
             if cls in self.classes.frames:  # through a frame: the variable itself, changed in place
                 home, framed = self.classes.frames[cls], True
@@ -169,7 +175,7 @@ class Walk:
         if a.kind == "path":
             return self.place(scope, a.val[0], a.val[1])
         if a.kind == "name" and a.val not in LITERAL_NAMES and not a.val[0].isupper():
-            return self.place(scope, a.val, [])
+            return self.place(scope, a.val, [], a)
         return None
 
     # -- what methods do with their parameters, by name
@@ -420,7 +426,8 @@ class Walk:
                 self.forget(state, [target.key])
                 self.assign(state, scope, target, value, s.line)
             col = s.let_col
-        place = self.place(scope, s.target[1], s.target[2] if kind == "path" else [])
+        place = self.place(scope, s.target[1], s.target[2] if kind == "path" else [],
+                           None if kind == "path" else s.target)
         for m in s.msgs:
             if m.name is None:  # never split into messages: never checked
                 return

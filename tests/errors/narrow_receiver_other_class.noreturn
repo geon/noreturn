@@ -1,0 +1,9 @@
+# In the Over case, state is an Over, and move takes a Playing.
+let Playing Record field left Int
+let Over Record field winner Int
+let State Object of Playing Over Nil
+State define move [ state Playing | state.left - 1 ]
+let state State
+frame match state
+	Over [ { state } | state move ]
+	else [ _ | ]

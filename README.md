@@ -115,6 +115,20 @@ frame match things[0]
 
 The narrowing lasts until the path is replaced with `:=`, which may put any class there. A loop that reads the path as the case's class and then replaces it is a compile error: the next time round, the read would see the new class.
 
+A closed Object has methods of its own, whose receiver is the box, so they may replace it with another of its classes. A receiver declared as one of the classes starts narrowed to it, and the method is called only where the receiver is that class, so a move is only made in a game that is being played:
+
+```
+let State Object of Playing Over Nil
+State define move [ state Playing |
+	state.left - 1
+	let last Bool == state.left 0
+	frame if last [ { state } | let over Over; over.winner := state.player; state := over ]
+]
+frame match state
+	Playing [ { state } | state move ]      # after it, state may be an Over: a State again
+	else [ _ | ]
+```
+
 The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
 
 Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `while` and `for` are C loops calling their blocks directly, and a method is one C function per class it is used on.

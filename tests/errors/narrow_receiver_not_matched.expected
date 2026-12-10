@@ -1,0 +1,1 @@
+tests/errors/narrow_receiver_not_matched.noreturn: line 7: move takes its receiver as Playing, and here it is any of Nil Over Playing; call it in a match case: Playing [ { ... } | ... move ... ]

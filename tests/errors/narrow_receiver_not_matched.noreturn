@@ -1,0 +1,7 @@
+# move takes a State that is Playing; state may be any of State's classes.
+let Playing Record field left Int
+let Over Record field winner Int
+let State Object of Playing Over Nil
+State define move [ state Playing | state.left - 1 ]
+let state State
+state move

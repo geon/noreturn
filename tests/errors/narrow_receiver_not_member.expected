@@ -1,0 +1,1 @@
+tests/errors/narrow_receiver_not_member.noreturn: line 5: state: a receiver declared narrower than its union is one of its classes (Nil Over Playing), not Int

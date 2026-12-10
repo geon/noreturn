@@ -110,11 +110,11 @@ class Classes:
             if s.target[0] != "class":
                 continue
             cls = s.target[1]
-            if cls in self.closed or (cls == OBJECT and any(m.name != "define" for m in s.msgs)):
-                if s.let:
-                    continue  # its let made it a closed Object, gathered already
-                raise CompileError(s.line, f"a closed Object has no methods or format of its own; "
-                                           f"its classes have theirs")
+            if cls in self.closed and s.let:
+                continue  # its let made it a closed Object, gathered already
+            if (cls in self.closed and any(m.name != "define" for m in s.msgs)) or (
+                    cls == OBJECT and any(m.name != "define" for m in s.msgs)):
+                raise CompileError(s.line, f"a closed Object has no format of its own; its classes have theirs")
             if s.let:
                 parent = s.let[1].val
                 if parent in self.fields:
@@ -203,9 +203,13 @@ class Classes:
                     if block.kind != "block" or not block.val[0]:
                         raise CompileError(m.line, "define needs a block whose first parameter is the receiver")
                     params, declared = block.val[0], block.param_classes
-                    if declared[0]:
+                    if declared[0] and cls not in self.closed:
                         raise CompileError(m.line, f"{params[0]} is the receiver: its class is {cls}, "
                                                    "so it isn't declared")
+                    if declared[0] and declared[0] not in self.closed[cls]:
+                        raise CompileError(m.line, f"{params[0]}: a receiver declared narrower than its union is "
+                                                   f"one of its classes ({' '.join(self.closed[cls])}), "
+                                                   f"not {declared[0]}")
                     for p, c in zip(params[1:], declared[1:]):
                         if c and c not in self.parent and not self.is_param(cls, c) and c != "Block":
                             raise CompileError(m.line, f"{m.args[0].val}: {c} is not a parameter of {cls}")
@@ -382,6 +386,8 @@ class Classes:
         return ""
 
     def find_method(self, cls, name):
+        if cls in self.closed:  # its own methods only: Object's take a value of any class
+            return self.methods.get((cls, name))
         c = cls
         while c:
             if (c, name) in self.methods:
@@ -411,16 +417,19 @@ def use_key(t):
 
 
 class Narrowing:
-    """A match case's: in the case, the path steps (a variable of the frame
-    class frame, and the steps after it) holds cls. It ends at the path's
-    first :=; reads and that end note the loops they are inside."""
+    """A match case's, or a method's whose receiver is declared narrower than
+    its union: the path steps (a variable of the scope home, and the steps
+    after it) holds cls, whether read there or through home's frame. It ends
+    where the path is replaced: by :=, or by a method of the union, which may
+    replace it. Reads and that end note the loops they are inside."""
 
-    def __init__(self, frame, steps, cls, outside):
-        self.frame, self.steps, self.cls = frame, steps, cls
-        self.outside = outside  # how many loops are around the match itself
+    def __init__(self, home, steps, cls, outside):
+        self.home, self.steps, self.cls = home, steps, cls
+        self.outside = outside  # how many loops are around where it starts
         self.active = True
         self.reads = []      # per narrowed read, the loops being checked
         self.ended_in = None
+        self.ended_by = None  # the message that replaced it
 
 class Checker:
     def __init__(self, modules, closed):
@@ -736,36 +745,50 @@ class Checker:
                 rest = s.target[2] if kind == "path" else []
                 s.target = ("path", found[0], found[1:] + rest)
                 kind = "path"
+        first = s.words[0] if s.words else s.msgs[0] if s.msgs else None
+        word = None if first is None else getattr(first, "val", getattr(first, "name", None))
+        through_union = []
+
+        def replacing(member, union):
+            """Whether the statement replaces the narrowed value: := does, and so
+            does a method of its union, which takes the box."""
+            if word == ":=":
+                return True
+            if self.classes.find_method(member, word) is not None or word in BUILTINS:
+                return False
+            if union in self.classes.closed and self.classes.find_method(union, word) is not None:
+                through_union.append(member)
+                return True
+            return False
+
         if kind == "var":
-            t = self.frame_class(scope) if s.target[1] == "frame" else scope.lookup(s.target[1])
-            if t is None:
-                raise self.unknown(s.target[1], scope, s.line)
+            t = self.path_type(s.target[1], [], scope, s.line, replacing, key=s.target)
         else:
             _, root, segs = s.target
-            first = s.words[0] if s.words else s.msgs[0] if s.msgs else None
-            assigning = first is not None and getattr(first, "val", getattr(first, "name", None)) == ":="
-            t = self.path_type(root, segs, scope, s.line, assigning)
-            for n in self.narrowings:
-                if n.ended_in is not None and not n.active and not getattr(n, "reported", False):
-                    n.reported = True
-                    self.check_loop_end(n, s.line)
+            t = self.path_type(root, segs, scope, s.line, replacing)
+        for n in self.narrowings:
+            if n.ended_in is not None and not n.active and n.ended_by is None:
+                n.ended_by = word
+                self.check_loop_end(n, s.line)
         root = s.target[1]
         if root not in ("frame", scope.receiver_name) and scope.lookup(root) in self.classes.frames:
             raise CompileError(s.line, f"{root} is a frame given as an argument: it is read, not changed; "
                                        "a frame is changed by the block it is the receiver of")
         self.split_chain(s, t)
+        if through_union and s.msgs:
+            s.msgs[0].narrowed_from = through_union[0]  # the receiver was narrowed to it
         for position, m in enumerate(s.msgs):
             self.check_msg(t, m, scope)
             if position > 0:
                 self.check_reads_receiver(s, m, s.msgs[position - 1])
 
     def check_loop_end(self, n, line):
-        """A := that ends a narrowing in a loop: the loop runs again, so a read
-        of the path before it, in that loop, would see whatever := put
-        there."""
+        """A replacement that ends a narrowing in a loop: the loop runs again,
+        so a read of the path before it, in that loop, would see whatever
+        replaced it."""
         for loop in n.ended_in:
             if any(loop in read for read in n.reads):
-                raise CompileError(line, f":=: the loop around this read the matched value as {n.cls} "
+                raise CompileError(line, f"{n.ended_by}: the loop around this read the value as {n.cls} "
                                          "before; the next time round, it may be another class. Match "
                                          "again inside the loop")
 
@@ -841,7 +864,7 @@ class Checker:
 
     def arity(self, t, name, line):
         """How many arguments the message name takes, sent to a value of class t."""
-        if isinstance(t, str) and not self.classes.dynamic(t):
+        if isinstance(t, str) and (not self.classes.dynamic(t) or t in self.classes.closed):
             block = self.classes.find_method(t, name)
             if block is not None:
                 return len(block.val[0]) - 1
@@ -889,10 +912,7 @@ class Checker:
         if found is not None:  # from now on a path through the receiver
             a.kind, a.val = "path", (found[0], found[1:])
             return self.path_type(a.val[0], a.val[1], scope, a.line)
-        t = scope.lookup(name)
-        if t is None:
-            raise self.unknown(name, scope, a.line)
-        return t
+        return self.path_type(name, [], scope, a.line, key=a)
 
     # -- destructuring
 
@@ -938,14 +958,45 @@ class Checker:
                                      "of a class it is bound in")
         return found
 
-    def path_type(self, root, segs, scope, line, assigning=False):
-        """The class of the value root.segs names. Where it walks a path a
-        match case narrowed, the box there is the case's class; unless
-        assigning replaces exactly that box, which ends the narrowing."""
-        t = self.frame_class(scope) if root == "frame" else scope.lookup(root)
+    def path_type(self, root, segs, scope, line, replacing=None, key=None):
+        """The class of the value root.segs names. Where it walks a path that
+        is narrowed, the box there is the narrowed class; unless the path ends
+        there and replacing(narrowed class, union) says the statement replaces
+        that box, which ends the narrowing. Narrowing is recorded under key,
+        the node: segs, unless given."""
+        key = segs if key is None else key
+        home = scope
+        while home is not None and root not in home.vars:
+            home = home.parent
+        t = self.frame_class(scope) if root == "frame" else home.vars[root] if home else None
         if t is None:
             raise self.unknown(root, scope, line)
+
+        def narrow(n, position, union):
+            if position == len(segs) - 1 and replacing is not None and replacing(n.cls, union):
+                n.active = False
+                n.ended_in = self.repeating[n.outside:]
+                return union
+            n.reads.append(list(self.repeating))
+            self.narrowed.setdefault(id(key), (key, {}))[1][position] = n.cls
+            return n.cls
+
+        def again(position, union):
+            """As recorded, for a path typed again after it was checked."""
+            recorded = self.narrowed.get(id(key))
+            if recorded is not None and recorded[0] is key and position in recorded[1]:
+                return recorded[1][position]
+            return union
+
         following = []  # [narrowing, steps matched so far]
+        if root != "frame":
+            for n in self.narrowings:
+                if n.active and n.home is home and str(n.steps[0]) == root:
+                    if len(n.steps) == 1:
+                        t = narrow(n, -1, t)
+                    else:
+                        following.append([n, 1])
+            t = again(-1, t)
         k = 0
         while k < len(segs):
             g = segs[k]
@@ -956,23 +1007,18 @@ class Checker:
                 t = before
                 k -= 1
                 continue
-            following += [[n, 0] for n in self.narrowings if n.active and n.frame == before]
-            recorded = self.narrowed.get(id(segs))
-            if recorded is not None and recorded[0] is segs and k - 1 in recorded[1]:
-                t = recorded[1][k - 1]  # typed again, after its match was checked
+            entered = self.classes.frames.get(before)
+            if entered is not None:
+                following += [[n, 0] for n in self.narrowings if n.active and n.home is entered]
+            t = again(k - 1, t)
             still = []
             for n, matched in following:
                 if str(n.steps[matched]) != str(g):
                     continue
                 if matched + 1 < len(n.steps):
                     still.append([n, matched + 1])
-                elif assigning and k == len(segs):
-                    n.active = False
-                    n.ended_in = self.repeating[n.outside:]
                 else:
-                    t = n.cls
-                    n.reads.append(list(self.repeating))
-                    self.narrowed.setdefault(id(segs), (segs, {}))[1][k - 1] = n.cls
+                    t = narrow(n, k - 1, t)
             following = still
         return t
 
@@ -1121,6 +1167,11 @@ class Checker:
         if self.journal is not None:
             self.journal.append((id(block), instance))
         loops, self.loops = self.loops, 0
+        # A receiver declared narrower than its union starts narrowed.
+        narrowing = None
+        if block.param_classes[0]:
+            narrowing = Narrowing(scope, [params[0]], block.param_classes[0], len(self.repeating))
+            self.narrowings.append(narrowing)
         try:
             self.check_stmts(stmts, scope)
         except CompileError as e:
@@ -1129,6 +1180,9 @@ class Checker:
             if e.file == getattr(line, "file", None):
                 raise
             raise type(e)(line, f"{name}: {e.msg} (at {e.file or 'the main file'}, line {int(e.line)})")
+        finally:
+            if narrowing is not None:
+                self.narrowings.remove(narrowing)
         self.loops = loops
         if key == base:
             self.method_yields[base] = scope.yields
@@ -1414,7 +1468,7 @@ class Checker:
             seen.append(cls)
             narrowing = None
             if cls != "Nil" and steps is not None:
-                narrowing = Narrowing(self.frame_class(scope), steps, cls, len(self.repeating))
+                narrowing = Narrowing(scope, steps, cls, len(self.repeating))
                 self.narrowings.append(narrowing)
             try:
                 self.check_function(("Block", block, scope), [t], case.line, f"match's {cls} case")
@@ -1456,7 +1510,8 @@ class Checker:
             if is_block(at) and name in BUILTINS and runs.get(name) != k:
                 raise CompileError(line, f"{name}: a block goes only to do, to a Block parameter, "
                                          "or to run")
-        if name != ":=":
+        own = isinstance(t, str) and t in self.classes.closed and self.classes.find_method(t, name)
+        if name != ":=" and not own:
             self.opaque(t, line, name)
         if name == ":=":
             if self.classes.dynamic(args[0]) and not self.classes.dynamic(t):
@@ -1562,6 +1617,16 @@ class Checker:
         else:
             if not isinstance(t, str):
                 raise CompileError(line, f"{name_of(t)} does not understand '{name}'")
+            if own:
+                # A union's method taking a receiver narrower than the union: the
+                # receiver must be narrowed to that class where it is called.
+                block = self.classes.find_method(t, name)
+                wants = block.param_classes[0]
+                holds = getattr(m, "narrowed_from", None)
+                if wants and holds != wants:
+                    said = holds or f"any of {' '.join(self.classes.closed[t])}"
+                    raise CompileError(line, f"{name} takes its receiver as {wants}, and here it is {said}; "
+                                             f"call it in a match case: {wants} [ {{ ... }} | ... {name} ... ]")
             if self.check_method(name, t, args, line, m.args, scope.generator):
                 self.mark_yields(scope)
 

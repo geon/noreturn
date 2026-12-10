@@ -137,6 +137,7 @@ class RecordingChecker(Checker):
         col += len(root)  # where the next step starts: a . or a [
         found = self.narrowed.get(id(segments))
         narrow = found[1] if found is not None and found[0] is segments else {}
+        cls = narrow.get(-1, cls)
         for k, segment in enumerate(segments):
             if cls in self.classes.frames and segment == DESTRUCTURED:  # not in the text
                 cls = self.classes.frames[cls].vars.get(segment)

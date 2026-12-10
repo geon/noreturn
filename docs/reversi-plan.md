@@ -90,10 +90,14 @@ copy; the copy hints mark those. Compile errors are tested in
 
 ### 5. Closed Objects that work with mutation in place
 
-- **Methods of their own.** A method on a closed Object's class has the box as
-  its receiver, and may assign it another member. (Today a closed Object has
-  no methods.)
-- **A receiver declared narrower than the union.**
+- **Methods of their own** — done, with narrower receivers
+  (`tests/union_methods.noreturn`). A method on a closed Object's class has
+  the box as its receiver, and may assign it another member. Its methods are
+  its own only: Object's prelude methods don't apply to it. A message sent to
+  a narrowed path that its class doesn't understand goes to the union's
+  method, which ends the narrowing like `:=`. Narrowing now also applies to a
+  variable read in its own scope, which a narrowed receiver needs.
+- **A receiver declared narrower than the union** — done.
   `GameState define doMove [ gameState GameStatePlaying position Coord | … ]`:
   the caller must hold the path narrowed to `GameStatePlaying`; the body starts
   narrowed; it may still assign any member. This is what made the TypeScript

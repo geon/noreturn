@@ -1,0 +1,5 @@
+# A receiver declared narrower is one of the union's classes.
+let Playing Record field left Int
+let Over Record field winner Int
+let State Object of Playing Over Nil
+State define move [ state Int | state + 1 ]

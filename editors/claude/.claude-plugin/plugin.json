@@ -1,0 +1,5 @@
+{
+  "name": "noreturn-lsp",
+  "description": "Language server for noreturn (.noreturn files): definitions, references, hover and diagnostics",
+  "version": "0.1.0"
+}

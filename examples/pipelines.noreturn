@@ -42,6 +42,15 @@ let line String
 line append "sum " append sum append ", largest " append largest
 send stdout line
 
+# sum adds each element onto the receiver: Ints, or Floats.
+let total Int sum squares
+let Floats Array of Float
+let halves Floats collect squares [ half square | half fromInt square; half / 2.0 ]
+let halfTotal Float sum halves
+line := ""
+line append "sum again " append total append ", halved " append halfTotal
+send stdout line
+
 # collect can change the class: Ints in, Strings out.
 let labels Strings collect squares [ label square | label append "#" append square ]
 let line String
@@ -77,6 +86,13 @@ let missing -1
 missing find squares [ answer square | answer > square 1000 ]
 let line String
 line append "first square over 40: " append firstBig append ", over 1000: " append missing
+send stdout line
+
+# some: whether any element answers true; it stops at the first that does.
+let anyBig Bool some squares [ answer square | answer > square 40 ]
+let anyHuge Bool some squares [ answer square | answer > square 1000 ]
+line := ""
+line append "a square over 40: " append anyBig append ", over 1000: " append anyHuge
 send stdout line
 
 # Ranges start anywhere and step by anything; an empty one steps through nothing.

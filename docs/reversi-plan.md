@@ -138,7 +138,7 @@ that gave a class to a parameter without one, innermost first
 error is in the method's own body or a block written in it, so an error in a
 block given to the prelude's `for` or `each` has no chain.
 
-### 7. Prelude and README
+### 7. Prelude and README — done
 
 - `Bool define some [ found source test Block | … ]`: true as soon as the block
   answers true for an element, and stops there (JS `Array.some`).

@@ -154,6 +154,12 @@ Object define fold [ total source combine Block |
 	for element source [ total do combine element ]
 ]
 
+# Adds every element onto the receiver, so it sums Ints or Floats alike; it
+# adds to what the receiver held, which starts at 0 in a new variable.
+Object define sum [ total source |
+	for element source [ total + element ]
+]
+
 # ---- Control flow: messages that run blocks on their receiver, usually a
 # frame, written with the primitive statements only the prelude has.
 
@@ -200,6 +206,19 @@ Object define find [ found source test Block |
 		answer do test element
 		if answer [
 			found := element
+			stop
+		]
+	]
+]
+
+# Becomes true at the first element the block answers true for, and looks no
+# further; if none does, it stays as it was (false, in a new variable).
+Bool define some [ found source test Block |
+	for element source [
+		let answer Bool
+		answer do test element
+		if answer [
+			found := true
 			stop
 		]
 	]

@@ -150,7 +150,7 @@ An Int can be written in hexadecimal too: `0xFF`, `-0x10`. A literal that doesn'
 
 ## Arrays and ranges
 
-An array understands `push`, `pop` (drop the last element), `put`, `swap` and `filter`. A `String` has a `length` too: `line.length`.
+An array understands `push`, `pop` (drop the last element), `put`, `swap` and `filter`. `length` is built in: the compiler reads `items.length` as a path step, so it isn't a field declared anywhere, and it can't be assigned. A `String` has a `length` too: `line.length`.
 
 To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:
 
@@ -159,10 +159,12 @@ squares map [ square | square + 1 ]                          # change every elem
 labels collect squares [ label square | label append square ]  # one new element per source element
 total fold squares [ sum square | sum + square ]               # the receiver takes in every element
 firstBig find squares [ answer square | answer > square 40 ]   # the first element answering true
+anyBig some squares [ answer square | answer > square 40 ]     # true if any element answers true
+total sum squares                                              # each element added onto total
 squares each [ square | send stdout square ]                   # on a copy: for sending, not changing
 ```
 
-`find`'s block is a condition, like `filter`'s. The search stops at the first match; if there is none, the receiver keeps its value, so it can start as "not found", like `-1`.
+`find`'s and `some`'s blocks are conditions, like `filter`'s, and both stop at the first match. If there is none, the receiver keeps its value, so `find` can start as "not found", like `-1`, and a new `Bool` for `some` stays `false`. `sum` adds onto what its receiver holds, so it works for Ints and Floats alike: `let halfTotal Float sum halves`.
 
 `collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Strings out. Messages chain on the receiver, so a pipeline reads left to right:
 

@@ -1,0 +1,34 @@
+# A closed Object that holds a record holding the same closed Object: the
+# field names the class its prototype starts holding.
+import "stdio" stdout
+
+let Leaf Record
+	field weight Int 2
+let Deeper Record
+	field weight Int 10
+	field inner Tree Leaf
+let Tree Object of Leaf Deeper
+
+Int define total [ sum tree Tree |
+	frame match tree
+		Leaf [ { sum tree } | sum := tree.weight ]
+		Deeper [ { sum tree } |
+			sum total tree.inner
+			sum + tree.weight
+		]
+]
+
+let first Deeper
+let second Deeper
+first.inner.weight + 5              # the prototype's box is copied first: second's is as it was
+let outer Deeper
+outer.weight := 100
+outer.inner := first
+
+let line String
+let sum 0
+sum total outer
+line append sum append " "
+sum total second
+line append sum append " " append outer
+send stdout line

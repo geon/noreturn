@@ -12,7 +12,7 @@
 import "stdio" stdout stderr stdin
 import "process" process
 import "time" clock
-import "./lib/reversi" Board Player Cell Coord Coords GameState GameStatePlaying GameStateGameOver BestMover
+import "./lib/reversi" Board Player Cell Coord Coords GameState GameStatePlaying GameStateGameOver BestMover MiniMax
 
 let searchDepth 3
 
@@ -137,7 +137,9 @@ let now 0
 call clock 0 now
 let human Human
 let computer Computer
-computer.mover.depth := searchDepth
+let search MiniMax
+search.depth := searchDepth
+computer.mover.evaluator := search
 computer.mover.random seed now
 let black Side := human
 let white Side := computer

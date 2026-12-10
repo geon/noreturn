@@ -1,0 +1,1 @@
+tests/errors/union_default_itself.noreturn: line 4: field inner: Deeper cannot start holding a Deeper: its prototype would never end

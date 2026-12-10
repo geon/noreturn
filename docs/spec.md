@@ -84,6 +84,9 @@ only by copying one at the top level:
         field step Int 1              number or a Bool other than 0 or false
     let Received Record               (the prelude's) an Object field may
         field message Object nil      start as nil, so the record has a prototype
+    let Deeper Record                 a closed Object field may start holding
+        field inner Tree Leaf         one of its classes' prototypes, so a
+    let Tree Object of Leaf Deeper    record may hold the Object holding it
     let Player Int                    a copy of Int: a number that says what it is
 
 A copy keeps its parent's primitive, fields, prototype, methods and format, and
@@ -342,7 +345,12 @@ reads as `Object of Circle Nil Square`.
   its members. Nothing else goes into it, except a message that `receive` or
   `call` puts into a variable of its class: that is checked as it comes in.
 - It is abstract unless `Nil` is a member; then its prototype is nil. An
-  abstract one starts as a value: `let state State := playing`.
+  abstract one starts as a value: `let state State := playing`. A field of
+  one may name the member it starts holding, `field inner Tree Leaf`: the
+  record's prototype holds a box of Leaf's. That member may not be the record
+  itself, or hold it again by its own defaults. This is how a record holds a
+  closed Object it is a member of, as a search holds the evaluator it
+  searches with: tests/recursive_union.
 - It has no fields or format of its own. It has methods of its own, whose
   receiver is the box: they may replace it with any of its classes.
 - A method's receiver may be declared narrower, as one of the classes:
@@ -472,6 +480,7 @@ the library. A literal is a String holding its UTF-8 bytes.
   primitive, with Array a library Record of a Buffer and a length. That needs
   paths, iteration and inlining to work on library classes first.
 - **Recursive classes.** A class that holds an array of itself needs to be named
-  before it is complete.
+  before it is complete. A closed Object holding a record that holds it works
+  already, with a field that names the member it starts holding.
 - **A class parameter bound to a class made inside the generic class** (a Stack
   holding an `Array of Item`) needs class expressions; left out for now.

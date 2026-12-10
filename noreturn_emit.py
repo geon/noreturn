@@ -123,6 +123,7 @@ class Emitter:
         self.method_names = {}
         self.block_frames = {}  # a block's key -> the Frame of its C function
         self.literals = {}  # text -> its static NrString
+        self.box_prototypes = {}  # class -> its static box holding its prototype
         self.top_done = {}  # a module's scope -> its shared values, once its top level is generated
         # The top-level values methods read, or other modules import: members of
         # NrShared. [(member, C type, class)]
@@ -213,9 +214,24 @@ class Emitter:
             return self.prototype(self.classes.field(cls, name)[1], line)
         if d.val == "nil":
             return "NULL"
+        if d.kind == "name" and d.val[0].isupper():  # a class, in the field's closed Object
+            return self.box_prototype(d.val, line)
         if d.kind == "int":
             return int_literal(d.val)
         return repr(d.val) if d.kind == "float" else ("1" if d.val == "true" else "0")
+
+    def box_prototype(self, cls, line):
+        """A box holding cls's prototype, as a C expression: a static box made
+        when compiling, one per class. Its count starts too high for releases
+        to ever free it, and above 1, so a change copies it first."""
+        if cls not in self.box_prototypes:
+            self.box(cls, line)
+            name = self.new_name("nr_proto")
+            self.box_prototypes[cls] = name
+            ct = self.ctype(cls, line)
+            self.globals.append(f"static struct {{ NrBox h; {ct} v; }} {name} = "
+                                f"{{{{1L << 60, NR_CLS_{self.plain(cls)}}}, {self.prototype(cls, line)}}};")
+        return f"((NrBox *)&{self.box_prototypes[cls]})"
 
     def fields(self, cls):
         """A record's [(C member, class)]."""

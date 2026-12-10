@@ -156,7 +156,18 @@ class Classes:
                     if any(n == name for n, _ in self.fields[cls]):
                         raise CompileError(m.line, f"{cls} already has a field '{name}'")
                     self.fields[cls].append((name, fcls))
-                    if len(m.args) > 2:
+                    if len(m.args) > 2 and m.args[2].kind == "name" and m.args[2].val[0].isupper():
+                        # `field evaluator Evaluator Heuristic`: a closed Object that starts
+                        # holding the prototype of one of its classes.
+                        d = m.args[2]
+                        if fcls not in self.closed or d.val not in self.closed[fcls]:
+                            raise CompileError(m.line, f"field {name}: {d.val} can start only a closed Object "
+                                                       f"that holds it, not {fcls}")
+                        if d.val == cls:
+                            raise CompileError(m.line, f"field {name}: {cls} cannot start holding a {cls}: "
+                                                       "its prototype would never end")
+                        self.defaults[(cls, name)] = d
+                    elif len(m.args) > 2:
                         d = m.args[2]
                         given = {"int": "Int", "float": "Float"}.get(d.kind, "Bool")
                         if d.val == "nil" and fcls == OBJECT:
@@ -362,21 +373,32 @@ class Classes:
                 return k, self.resolve(t, c) or OBJECT
         return None
 
-    def has_prototype(self, cls):
+    def has_prototype(self, cls, seen=()):
         """Whether a class used as a value has an instance to copy. Object, Record,
         Array until `of`, records with a field of an abstract class, and the
         classes only syntax creates have none: they are abstract."""
         if self.is_array(cls):
             return cls in self.elem
         if self.is_record(cls):
+            if cls in seen:  # a field's default class holds this one again: it would never end
+                return False
             return (cls != "Record" and not self.unbound(cls)
-                    and all(self.has_prototype(self.resolve(cls, c)) or self.default(cls, n) is not None
+                    and all(self.has_prototype(self.resolve(cls, c), seen + (cls,))
+                            or self.default_has_prototype(cls, n, seen + (cls,))
                             for n, c in self.fields[cls]))
         if cls in self.closed:  # its prototype is nil, if it may hold nil
             return "Nil" in self.closed[cls]
         if self.is_generator(cls):  # an ended generator, once it says what it yields
             return self.generator_of(cls) is not None
         return cls not in (OBJECT, "Block") and cls not in self.frames
+
+    def default_has_prototype(self, cls, name, seen=()):
+        """Whether field name of cls has a default its prototype can hold: a
+        literal, or a class with a prototype of its own."""
+        d = self.default(cls, name)
+        if d is None:
+            return False
+        return not (d.kind == "name" and d.val[0].isupper()) or self.has_prototype(d.val, seen)
 
     def abstract_reason(self, cls):
         """Why a class has no prototype, for error messages."""
@@ -388,7 +410,10 @@ class Classes:
             return f"; bind its parameters with of: let Mine {cls} of {' '.join(self.unbound(cls))}"
         if self.is_record(cls):
             for n, c in self.fields[cls]:
-                if not self.has_prototype(self.resolve(cls, c)) and self.default(cls, n) is None:
+                if not self.has_prototype(self.resolve(cls, c)) and not self.default_has_prototype(cls, n):
+                    d = self.default(cls, n)
+                    if d is not None:
+                        return f"; its field {n} starts holding {d.val}, which has none"
                     return f"; its field {n} holds {c}, which has none"
         return ""
 

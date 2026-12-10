@@ -584,10 +584,13 @@ class Parser:
                     self.local_name(name)
                     args = [Arg("symbol", name.val, name.line, name.col),
                             self.class_arg(self.parse_arg(base, "field"), t.line, param=True)]
-                    # A number, a Bool or nil after the class: the prototype's value.
+                    # A number, a Bool or nil after the class: the prototype's value. A
+                    # class, for a closed Object: the prototype holds that class's.
                     d = self.peek()
                     if self.continues(d, base) and (d.kind in ("int", "float") or d.val in LITERALS):
                         args.append(self.parse_arg(base, "field"))
+                    elif self.continues(d, base) and d.kind == "name" and d.val[0].isupper():
+                        args.append(self.class_arg(self.parse_arg(base, "field"), t.line))
                     msgs.append(Msg("field", args, t.line, t.col))
                     continue
                 if t.val == "format":

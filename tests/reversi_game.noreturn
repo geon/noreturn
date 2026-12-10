@@ -1,33 +1,25 @@
 # A game of examples/lib/reversi.noreturn between seeded move sources of two
 # classes: minimax two moves deep as black, random moves as white.
 import "stdio" stdout
-import "../examples/lib/reversi" GameState GameStatePlaying GameStateGameOver BestMover RandomMover Player
+import "../examples/lib/reversi" GameState GameStatePlaying GameStateGameOver BestMover RandomMover Player MiniMax
 
 let black BestMover
-black.depth := 2
+let search MiniMax
+search.depth := 2
+black.evaluator := search
 black.random seed 1
 let white RandomMover
 white.random seed 2
 
 let opening GameStatePlaying start
 
-# A search makes and takes back its moves on one state: after it, the state
-# is as it was, but for the score in value.
-let probe opening
-frame for opening.legalMoves [ { probe black } move | probe evaluateMove move 3 black.evaluator ]
-probe.value := 0.0
-let restored Bool == probe opening
 let line String
-line append "restored after a search " append restored
-send stdout line
-
 let gameState GameState := opening
 gameState play black white
 
 frame match gameState
 	GameStateGameOver [ { gameState line } |
 		let balance Int pieceBalance gameState.board 1
-		line := ""
 		line append "black's lead " append balance append ", winner " append gameState.winner
 		send stdout line
 	]

@@ -1,0 +1,5 @@
+# A class a field starts holding may not hold the record again: it would never end.
+let Leaf Record
+let Deeper Record
+	field inner Tree Deeper
+let Tree Object of Leaf Deeper

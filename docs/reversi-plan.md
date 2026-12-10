@@ -208,23 +208,31 @@ block given to the prelude's `for` or `each` has no chain.
 Built as below, except:
 
 - **Moves are made in place on `GameStatePlaying`, the record.** `makeMove`
-  places, flips, pushes a history entry and switches the player; `undoMove`
-  pops it. `evaluateMove` and `miniMax` are methods on it too, leaving their
-  score in its `value` field, so a search makes and takes back its moves on one
-  state; it copies the board once, from the state it was given. Within it,
-  game over is "no legal moves". `GameState`'s `doMove` makes the move on the
-  narrowed record and turns it into a `GameStateGameOver` when no one can move.
-  `tests/reversi_game.noreturn` checks a search leaves the state as it was.
+  places, flips and switches the player. A search scores each move on a copy
+  of the state, as TS `doMove` returns a new one: `evaluateMove` reads the
+  state it is given and makes the move on its own. (A first version made and
+  took back its moves on one state, with a history and `undoMove`, but then
+  the state had to be the search's receiver, and its score went in a `value`
+  field on the state. Copying costs about 3% on a self-play game three moves
+  deep.) Within a search, game over is "no legal moves". `GameState`'s
+  `doMove` makes the move on the narrowed record and turns it into a
+  `GameStateGameOver` when no one can move.
 - **`moveIsLegal` stops at the first direction**, with `some`, which gives its
   block the frame: `legal some frame offSets [ answer { board player position }
   offSet | ... ]`. Any block parameter can be destructured now, so `while`
   conditions destructure the frame too.
 - **No `Coord ==`.** The built-in `==` already compares records field by field.
   `Coord -` (TS `subCoord`) isn't needed: the flips are collected, not walked back.
-- **Board evaluators** (TS `EvaluateBoard`) only read the state: `Heuristic`,
-  whose `evaluate` leaves its score in `value`. TS `miniMax(depth, evaluator)`
-  is `gameState miniMax depth evaluator`, and `BestMover` holds the depth and
-  the evaluator.
+- **Board evaluators** (TS `EvaluateBoard`) are one class,
+  `let BoardEvaluator Object of Heuristic MiniMax`, and `score evaluate
+  evaluator gameState` gives the score as TS's function returns it. TS
+  `miniMax(depth, evaluator)` is a `MiniMax` record holding a depth and any
+  `BoardEvaluator`, itself one: a closed Object may now hold a record that
+  holds it, with `field evaluator BoardEvaluator Heuristic` naming what the
+  prototype starts holding. Each move of its search is scored by a `MiniMax`
+  a move less deep, as in TS. `BestMover` holds an evaluator (TS
+  `getBestMove`), so `getMoveMinimax3` is a `BestMover` with a `MiniMax` of
+  depth 3.
 - **The game starts** with `GameStatePlaying start`: `startBoard`, black, and
   `updateLegalMoves`.
 - **`play` chooses the move in an `ifElse` and makes it once after.** A

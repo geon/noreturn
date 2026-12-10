@@ -1,0 +1,6 @@
+# A field of a closed Object starts holding one of its classes.
+let Leaf Record
+let Other Record
+let Deeper Record
+	field inner Tree Other
+let Tree Object of Leaf Deeper

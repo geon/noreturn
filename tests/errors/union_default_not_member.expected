@@ -1,0 +1,1 @@
+tests/errors/union_default_not_member.noreturn: line 5: field inner: Other can start only a closed Object that holds it, not Object of Deeper Leaf

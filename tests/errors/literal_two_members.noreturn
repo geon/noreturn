@@ -1,0 +1,5 @@
+# Both record classes of the closed Object have a field x.
+let Point Record field x Int field y Int
+let Mark Record field x Int
+let Spot Object of Point Mark Nil
+let spot Spot := {x: 1}

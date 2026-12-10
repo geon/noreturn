@@ -1,0 +1,6 @@
+# A literal needs to know its class: a method parameter without one can't say.
+let Ints Array of Int
+let Holder Record field items Ints
+Holder define keep [ holder items | holder.items := items ]
+let holder Holder
+holder keep [1, 2]

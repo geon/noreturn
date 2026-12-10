@@ -55,10 +55,11 @@ line := ""
 line append mixed append "|" append padded append "|" append blank append "|" append tight append "|"
 send stdout line
 
-let texts Strings
-texts push "123" push "-45" push "" push "-" push "+5" push " 5" push "12a" push "007"
-texts push "9223372036854775807" push "9223372036854775808"
-texts push "-9223372036854775808" push "-9223372036854775809"
+let texts Strings := [
+	"123", "-45", "", "-", "+5", " 5", "12a", "007",
+	"9223372036854775807", "9223372036854775808",
+	"-9223372036854775808", "-9223372036854775809",
+]
 line := ""
 frame for texts [ top text |
 	let parsed 99
@@ -67,8 +68,7 @@ frame for texts [ top text |
 ]
 send stdout line
 
-let floats Strings
-floats push "2.5" push "1e3" push "x" push "+1" push "-0.125" push ""
+let floats Strings := ["2.5", "1e3", "x", "+1", "-0.125", ""]
 line := ""
 frame for floats [ top text |
 	let parsedFloat 0.5

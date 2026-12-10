@@ -1,0 +1,49 @@
+# Array and record literals: the class comes from where the literal goes, a
+# variable's with :=, an array's elements with push, or a declared parameter's.
+# Elements and field values are numbers, Strings, names, paths or literals;
+# fields left out keep their prototype's values.
+import "stdio" stdout
+
+let Ints Array of Int
+let Point Record field x Int field y Int
+let Points Array of Point
+let Grid Array of Ints
+let Size Record field width Int field height Int
+let Shape Object of Point Size Nil
+
+let numbers Ints := [1, 2, 3]
+let corner Point := {x: 4, y: 5}
+let origin Point
+let path Points := [
+	origin,
+	corner,
+	{x: 7},
+]
+let grid Grid := [[1, 2], [3], [numbers[0], corner.y]]
+numbers push 9
+path push {y: 8}
+
+Point define moveBy [ point offset Point | point.x + offset.x; point.y + offset.y ]
+corner moveBy {x: 10, y: 20}
+
+# In a method's loop: a new value each time round.
+Points define addSquare [ points size Int |
+	let steps Range until 2
+	frame for steps [ { points size } step |
+		let far size * step
+		points push {x: far, y: far}
+	]
+]
+let squares Points
+squares addSquare 3
+squares addSquare 5
+
+# Into a closed Object: the one record class with those fields.
+let shape Shape := {width: 2}
+
+let line String
+line append numbers append " " append corner append " " append path
+send stdout line
+line := ""
+line append grid append " " append squares append " " append shape
+send stdout line

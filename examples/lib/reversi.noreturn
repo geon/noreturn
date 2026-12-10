@@ -32,24 +32,17 @@ Board define place [ board position Coord cell Cell |
 	board[index] := cell
 ]
 
-Coords define addOffSet [ offSets x Int y Int |
-	let offSet Coord
-	offSet.x := x
-	offSet.y := y
-	offSets push offSet
-]
-
 # The eight directions a row of pieces can run in.
-let offSets Coords
-offSets
-	addOffSet -1 -1
-	addOffSet 0 -1
-	addOffSet 1 -1
-	addOffSet -1 0
-	addOffSet 1 0
-	addOffSet -1 1
-	addOffSet 0 1
-	addOffSet 1 1
+let offSets Coords := [
+	{x: -1, y: -1},
+	{x: 0, y: -1},
+	{x: 1, y: -1},
+	{x: -1, y: 0},
+	{x: 1, y: 0},
+	{x: -1, y: 1},
+	{x: 0, y: 1},
+	{x: 1, y: 1},
+]
 
 Bool define onBoard [ inside position Coord |
 	let right Bool < position.x 8
@@ -207,16 +200,16 @@ GameState define doMove [ gameState GameStatePlaying position Coord |
 	]
 ]
 
-let startBoard Board
-startBoard
-	push 0 push 0 push 0 push 0 push 0 push 0 push 0 push 0
-	push 0 push 0 push 0 push 0 push 0 push 0 push 0 push 0
-	push 0 push 0 push 0 push 0 push 0 push 0 push 0 push 0
-	push 0 push 0 push 0 push -1 push 1 push 0 push 0 push 0
-	push 0 push 0 push 0 push 1 push -1 push 0 push 0 push 0
-	push 0 push 0 push 0 push 0 push 0 push 0 push 0 push 0
-	push 0 push 0 push 0 push 0 push 0 push 0 push 0 push 0
-	push 0 push 0 push 0 push 0 push 0 push 0 push 0 push 0
+let startBoard Board := [
+	0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, -1, 1, 0, 0, 0,
+	0, 0, 0, 1, -1, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0,
+]
 
 # Black, to move from startBoard.
 GameStatePlaying define start [ gameState |
@@ -227,16 +220,16 @@ GameStatePlaying define start [ gameState |
 
 # What a piece on each square is worth to its player: corners most, and the
 # squares next to them less than nothing, since they give the corner away.
-let weights Ints
-weights
-	push 8 push -4 push 6 push 4 push 4 push 6 push -4 push 8
-	push -4 push -4 push 0 push 0 push 0 push 0 push -4 push -4
-	push 6 push 0 push 2 push 2 push 2 push 2 push 0 push 6
-	push 4 push 0 push 2 push 1 push 1 push 2 push 0 push 4
-	push 4 push 0 push 2 push 1 push 1 push 2 push 0 push 4
-	push 6 push 0 push 2 push 2 push 2 push 2 push 0 push 6
-	push -4 push -4 push 0 push 0 push 0 push 0 push -4 push -4
-	push 8 push -4 push 6 push 4 push 4 push 6 push -4 push 8
+let weights Ints := [
+	8, -4, 6, 4, 4, 6, -4, 8,
+	-4, -4, 0, 0, 0, 0, -4, -4,
+	6, 0, 2, 2, 2, 2, 0, 6,
+	4, 0, 2, 1, 1, 2, 0, 4,
+	4, 0, 2, 1, 1, 2, 0, 4,
+	6, 0, 2, 2, 2, 2, 0, 6,
+	-4, -4, 0, 0, 0, 0, -4, -4,
+	8, -4, 6, 4, 4, 6, -4, 8,
+]
 
 # The player's pieces weighted by square, less the opponent's, plus how many
 # more moves the player has. tanh keeps the score in -1 to 1; dividing by 20

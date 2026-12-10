@@ -239,7 +239,7 @@ def lex(src, file=None):
             elif c in OPS:
                 kind, val = "op", c
                 i += 1
-            elif c in "[]{};|":
+            elif c in "[]{};|,:":  # , and : only in array and record literals
                 kind, val = c, c
                 i += 1
             elif c == '"':
@@ -325,7 +325,9 @@ class Msg:
 
 
 class Arg:
-    # kind: int str name path block symbol
+    # kind: int str name path block symbol array record
+    #   array: val = [Arg, ...], the elements: [1, x, {y: 2}]
+    #   record: val = [(field name, Arg, (line, col) of the name), ...]: {x: 1, y: z}
     #   path:  val = (root, [segment, ...]); a segment is a name, or an Index
     #   block: val = (params or None, [Stmt]); param_classes: a class name or
     #          None per parameter, as declared: [ p dx Int dy Int | ... ]
@@ -732,6 +734,74 @@ class Parser:
             raise CompileError(start.line, "a name destructured twice")
         return names
 
+    def starts_record(self, k):
+        """Whether the token at k, a {, opens a record literal: a name and a :
+        follow it. A block's { a b } has no :."""
+        return (self.toks[k].kind == "{" and self.toks[k + 1].kind == "name"
+                and self.toks[k + 2].kind == ":")
+
+    def starts_array(self):
+        """Whether the tokens after a [ are an array literal's: a value, then
+        a comma or the closing ]. A block's first statement can't be a lone value."""
+        first, after = self.toks[self.pos], self.toks[self.pos + 1]
+        if first.kind in ("int", "float", "str", "["):
+            return True
+        if first.kind == "{":
+            return self.starts_record(self.pos)
+        if first.kind in ("name", "path") and after.kind in (",", "]"):
+            return not (first.kind == "name" and first.val in CONTROL)
+        return False
+
+    def parse_literal_value(self):
+        """An element of an array literal or a field's value in a record
+        literal: a number, a String, a name, a path, or a literal. Literals
+        run over as many lines as they need."""
+        t = self.next()
+        if t.kind in ("int", "float", "str", "name", "path"):
+            if t.kind == "name" and t.val[0].isupper():
+                raise CompileError(t.line, f"{t.val}: a class is not a value in a literal")
+            return Arg(t.kind, t.val, t.line, t.col)
+        if t.kind == "[" and self.starts_array():
+            return self.parse_array(t)
+        if t.kind == "{" and self.starts_record(self.pos - 1):
+            return self.parse_record(t)
+        raise CompileError(t.line, f"expected a value in the literal: a number, a String, a name, a path, "
+                                   f"[ ... ] or {{ ... }}, got {t.val!r}")
+
+    def parse_array(self, start):
+        """[a, b, c], after its [. A comma may follow the last element."""
+        elements = []
+        while True:
+            if self.peek().kind == "]":
+                self.next()
+                break
+            elements.append(self.parse_literal_value())
+            if self.peek().kind == ",":
+                self.next()
+            elif self.peek().kind != "]":
+                raise CompileError(self.peek().line, "expected , or ] in the array literal")
+        return Arg("array", elements, start.line, start.col)
+
+    def parse_record(self, start):
+        """{x: 1, y: 2}, after its {. A comma may follow the last field."""
+        fields = []
+        while True:
+            if self.peek().kind == "}":
+                self.next()
+                break
+            name = self.next()
+            if name.kind != "name" or self.peek().kind != ":":
+                raise CompileError(name.line, "expected field: value in the record literal")
+            self.next()
+            if any(field == name.val for field, _, _ in fields):
+                raise CompileError(name.line, f"{{{name.val}: ...}}: the field is given twice")
+            fields.append((name.val, self.parse_literal_value(), (name.line, name.col)))
+            if self.peek().kind == ",":
+                self.next()
+            elif self.peek().kind != "}":
+                raise CompileError(self.peek().line, "expected , or } in the record literal")
+        return Arg("record", fields, start.line, start.col)
+
     def parse_arg(self, base, msg_name):
         t = self.peek()
         if not self.continues(t, base):
@@ -739,6 +809,13 @@ class Parser:
         self.next()
         if t.kind in ("int", "float", "str", "name", "path"):
             return Arg(t.kind, t.val, t.line, t.col)
+        if t.kind == "{" and self.starts_record(self.pos - 1):
+            return self.parse_record(t)
+        if t.kind == "[" and self.starts_array():
+            return self.parse_array(t)
+        if t.kind == "{" and self.peek().kind == "}":
+            raise CompileError(t.line, "{}: an empty value is its class's prototype: write the class, as in "
+                                       "point := Point")
         if t.kind == "[":
             # Parameters, each optionally followed by its class: [ p dx Int dy Int | ... ]
             save, params, classes, class_positions = self.pos, [], [], []

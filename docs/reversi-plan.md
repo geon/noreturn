@@ -173,9 +173,9 @@ block given to the prelude's `for` or `each` has no chain.
   `tests/yielding.noreturn`, and `original bump original`, a method given its
   own receiver. Some marks are cautious: a method called on a shared record is
   taken to change it.
-- Object and array literals, such as `let coord Coord := { x: 1, y: 2 }`, which
-  would let `offSets`, `weights` and `startBoard` be written as in TypeScript.
-  (From `todo.md`.)
+- Object and array literals — done: `let coord Coord := {x: 1, y: 2}`;
+  `offSets`, `weights` and `startBoard` are written as in TypeScript
+  (`tests/literals.noreturn`).
 
 ## Reversi, rewritten — done
 

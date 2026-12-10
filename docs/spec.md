@@ -13,6 +13,15 @@ only its copy.
 Copies are cheap. Arguments are borrowed, and copied only if the method changes
 them; heap data (arrays, boxes) is shared until one copy is changed.
 
+An array literal `[a, b]` or a record literal `{x: a, y: b}` is an argument of
+:=, of an array's push, or of a parameter declared with a class: it is a value
+of that class, the receiver's for :=, the element class for push. Its elements
+and field values are numbers, Strings, names, paths and literals; fields left
+out keep the prototype's values. Into a closed Object, a record literal is the
+one record class of it with all its fields. The checker makes a literal a
+hidden variable, filled in by statements before the one it is in, and let go of
+after it.
+
 ## Primitives
 
 A primitive is a representation the compiler knows: a C layout and the

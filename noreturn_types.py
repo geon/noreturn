@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, DESTRUCTURED, is_hidden, Index, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
+from noreturnc import Arg, Stmt, CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, DESTRUCTURED, is_hidden, Index, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
 
 OBJECT = "Object"
 
@@ -510,6 +510,8 @@ class Checker:
         self.repeating = []
         # Messages sent to a closed Object, matched to its class: by id.
         self.dispatches = set()
+        self.statements = []   # the statement being checked, innermost last: (its list, it)
+        self.literals = 0      # hidden variables made for literals so far
         # Paths a match narrowed: id(segments) -> (segments, {position: class}),
         # the class the box at segments[position] holds there.
         self.narrowed = {}
@@ -733,13 +735,21 @@ class Checker:
         return scope
 
     def check_stmts(self, stmts, scope):
-        for s in stmts:
+        # A literal adds statements around the one it is in: the walk goes on
+        # after that one, wherever it is now.
+        k = 0
+        while k < len(stmts):
+            s = stmts[k]
+            self.statements.append((stmts, s))
             try:
                 self.check_stmt(s, scope)
             except CompileError as e:
                 if getattr(e, "site", None) is None:
                     e.site = scope  # where it failed: a method's body, or a block's
                 raise
+            finally:
+                self.statements.pop()
+            k = next(n for n, other in enumerate(stmts) if other is s) + 1
 
     def check_stmt(self, s, scope):
         kind = s.target[0]
@@ -956,6 +966,81 @@ class Checker:
             a.kind, a.val = "path", (found[0], found[1:])
             return self.path_type(a.val[0], a.val[1], scope, a.line)
         return self.path_type(name, [], scope, a.line, key=a)
+
+    # -- literals
+
+    def literal_class(self, t, name, k, line):
+        """The class a literal given as argument k of message name, to a t, is
+        to be: the receiver's for :=, its element class for push, or the
+        parameter's declared class."""
+        if name == ":=":
+            return t
+        if name == "push" and self.classes.is_array(t):
+            return self.classes.element(t)
+        block = self.classes.find_method(t, name) if isinstance(t, str) else None
+        declared = block.param_classes[k + 1] if block is not None and k + 1 < len(block.param_classes) else None
+        if declared is not None and declared != "Block":
+            return self.classes.resolve(t, declared) or declared
+        raise CompileError(line, f"{name}: a literal needs to know its class: give it with := to a variable "
+                                 "that has one, to push, or to a parameter declared with one")
+
+    def literal(self, a, want, scope):
+        """The literal a, of class want, as a hidden variable: statements that
+        make it go before the statement it is in, checked now, and one after
+        it lets go of the value. Returns the argument naming it."""
+        if want in self.classes.closed:
+            want = self.literal_member(a, want)
+        stmts, current = self.statements[-1]
+        self.literals += 1
+        hidden = f"literal{self.literals}__"
+        line = a.line
+
+        def name(text):
+            return Arg("name", text, line)
+
+        def add(stmt):
+            stmts.insert(next(n for n, other in enumerate(stmts) if other is current), stmt)
+            self.check_stmt(stmt, scope)
+
+        add(Stmt(("var", hidden), (hidden, name(want)), [], line, []))
+        if a.kind == "array":
+            if not self.classes.is_array(want):
+                raise CompileError(line, f"[ ... ]: this is {name_of(want)}, not an array")
+            element = self.classes.element(want)
+            for value in a.val:
+                if value.kind in ("array", "record"):
+                    value = self.literal(value, element, scope)
+                add(Stmt(("var", hidden), None, [], line, [Arg("name", "push", line), value]))
+        else:
+            if not self.classes.is_record(want):
+                raise CompileError(line, f"{{ ... }}: this is {name_of(want)}, not a record")
+            for field, value, (at_line, at_col) in a.val:
+                found = self.classes.field(want, field)
+                if found is None:
+                    raise CompileError(at_line, f"{{{field}: ...}}: {name_of(want)} has no field {field}")
+                if value.kind in ("array", "record"):
+                    value = self.literal(value, found[1], scope)
+                # At the field's name: where the language server notes the field.
+                add(Stmt(("path", hidden, [field]), None, [], at_line, [Arg("op", ":=", at_line), value], at_col))
+        # Once the statement has taken the value, the hidden variable holds it
+        # no longer, so a change to it copies nothing.
+        after = Stmt(("var", hidden), None, [], line, [Arg("op", ":=", line), name(want)])
+        stmts.insert(next(n for n, other in enumerate(stmts) if other is current) + 1, after)
+        return Arg("name", hidden, line)
+
+    def literal_member(self, a, union):
+        """Of a closed Object, the one record class a record literal's fields
+        fit."""
+        if a.kind != "record":
+            raise CompileError(a.line, f"[ ... ]: a literal for {name_of(union)} is a record literal")
+        given = {field for field, _, _ in a.val}
+        fitting = [member for member in self.classes.closed[union] if self.classes.is_record(member)
+                   and given <= {f for f, _ in self.classes.fields.get(member, ())}]
+        if len(fitting) != 1:
+            which = "none does" if not fitting else " and ".join(name_of(m) for m in fitting) + " both do"
+            raise CompileError(a.line, f"{{ ... }}: of {name_of(union)}, a record literal must fit one record "
+                                       f"class with those fields, and {which}")
+        return fitting[0]
 
     # -- destructuring
 
@@ -1577,6 +1662,15 @@ class Checker:
         if name == "match":
             self.check_match_message(t, m, scope)
             return
+        for k, a in enumerate(m.args):
+            if a.kind in ("array", "record"):
+                m.args[k] = self.literal(a, self.literal_class(t, name, k, line), scope)
+                # A statement checked again is split again from its words: it
+                # finds the hidden variable there.
+                words = self.statements[-1][1].words or []
+                for n, word in enumerate(words):
+                    if word is a:
+                        words[n] = m.args[k]
         args = [self.type_of(a, scope) for a in m.args]
         # A frame given as the receiver is reached only through it: the C
         # compiler is told so.

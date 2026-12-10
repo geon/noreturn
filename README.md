@@ -150,6 +150,17 @@ An Int can be written in hexadecimal too: `0xFF`, `-0x10`. A literal that doesn'
 
 ## Arrays and ranges
 
+Array and record literals are written as formats write values:
+
+```
+let numbers Ints := [1, 2, 3]
+let corner Point := {x: 4, y: 5}
+let path Points := [origin, corner, {x: 7}]    # y left out: 0, as in a new Point
+path push {y: 8}
+```
+
+A literal takes its class from where it goes: the variable's with `:=`, the array's elements with `push`, or the parameter's, if the method declares one; anywhere else it is an error. Elements and field values are numbers, Strings, names, paths and literals, not expressions. A record literal going into a closed Object is the one record class of it that has those fields. A literal may run over several lines, and a comma may follow its last element. An empty one is written as its class: `numbers := Ints`.
+
 An array understands `push`, `pop` (drop the last element), `put`, `swap` and `filter`. `length` is built in: the compiler reads `items.length` as a path step, so it isn't a field declared anywhere, and it can't be assigned. A `String` has a `length` too: `line.length`.
 
 To work through an array, the receiver is the destination, the source is an argument, and a block works on one element:

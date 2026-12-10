@@ -11,18 +11,7 @@ let IntArray Array of Int
 
 # ---- a small array ----
 
-let numbers IntArray
-numbers
-	push 33
-	push 7
-	push 21
-	push -4
-	push 15
-	push 0
-	push 98
-	push 7
-	push 42
-	push 1
+let numbers IntArray := [33, 7, 21, -4, 15, 0, 98, 7, 42, 1]
 
 let original numbers            # a copy; sorting numbers leaves it unchanged
 let last numbers.length - 1

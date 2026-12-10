@@ -467,10 +467,7 @@ BigInt define shiftRight [ number count Int |
 let Pieces Array of Int
 let pieceSize 1000000000
 # The places a piece below 10^9 is padded with zeros up to, highest first.
-let padding Pieces
-padding
-	push 100000000 push 10000000 push 1000000 push 100000
-	push 10000 push 1000 push 100 push 10
+let padding Pieces := [100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10]
 
 BigInt format [ text number |
 	frame if number.negative [ { text } | text appendString "-" ]

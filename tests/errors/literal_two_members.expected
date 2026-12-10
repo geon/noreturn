@@ -1,0 +1,1 @@
+tests/errors/literal_two_members.noreturn: line 5: { ... }: of Object of Mark Nil Point, a record literal must fit one record class with those fields, and Mark and Point both do

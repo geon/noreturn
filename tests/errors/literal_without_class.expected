@@ -1,0 +1,1 @@
+tests/errors/literal_without_class.noreturn: line 6: keep: a literal needs to know its class: give it with := to a variable that has one, to push, or to a parameter declared with one

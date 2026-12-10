@@ -264,7 +264,16 @@ as it writes others in C: `if`, `ifElse`, `unless`, `loop`, `stop` and `for`
 statements, whose bodies are statements of the method around them.
 
 A method parameter without a class is typed by use, like a block's: the
-method is compiled once per class it is given. In a method's body, a class
+method is compiled once per class it is given. A class that lacks what the
+method sends it fails in the method's body; the error says so there, then
+lists the calls that gave it that class, innermost first:
+
+    line 9: Plain does not understand 'evaluate'
+      in Mover getMove, given evaluator Plain, called at line 15
+      in Int play, given evaluator Plain, called at line 22
+
+An error in a block a call gives the method is the block's own, and has no
+such list. In a method's body, a class
 parameter of its receiver's class means its binding. With these, `each`,
 `map`, `filter`, `collect`, `fold` and `find` are prelude methods; `fold` and
 `find` are defined on `Object`, which every class inherits from, so every

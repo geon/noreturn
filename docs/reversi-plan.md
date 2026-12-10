@@ -123,7 +123,7 @@ copy; the copy hints mark those. Compile errors are tested in
 - **A union method whose name a member's method also has is a compile error** — done,
   reported at the union's `define`. Shadowing silently is how surprises start.
 
-### 6. Duck-typing errors say where the class came from
+### 6. Duck-typing errors say where the class came from — done
 
 A parameter without a class is typed by use: a method is compiled per class it
 is given, so any class with the methods it sends works (static duck typing).
@@ -131,6 +131,12 @@ When one doesn't, the error is reported inside the method, far from the
 decision. Report the chain instead, like C++'s "required from here": "`Foo`
 has no `evaluate`, sent in `BestMover getMove` (line 40), with `Foo` given at
 `play` (line 120)". Declared interfaces can come later if this isn't enough.
+
+As built: the error stays at the failing line, followed by one line per call
+that gave a class to a parameter without one, innermost first
+(`tests/errors/typed_by_use_chain.noreturn`). A call adds a line only when the
+error is in the method's own body or a block written in it, so an error in a
+block given to the prelude's `for` or `each` has no chain.
 
 ### 7. Prelude and README
 

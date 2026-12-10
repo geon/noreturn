@@ -260,7 +260,7 @@ Array define quicksort [ items first Int last Int |
 numbers filter [ keep n | keep < n limit ]
 ```
 
-A method declares its parameters' classes, but not the receiver's, which is the class the method is defined on. A parameter without a class takes whatever class it is given: the method is compiled once for each, like a template. The prelude's `fold` steps through any source:
+A method declares its parameters' classes, but not the receiver's, which is the class the method is defined on. A parameter without a class takes whatever class it is given: the method is compiled once for each, like a template. A class without what the method needs is an error in the method's body, followed by the calls that gave it that class, as C++ lists where a template was required from. The prelude's `fold` steps through any source:
 
 ```
 Object define fold [ total source f Block |

@@ -1,0 +1,22 @@
+# Plain has no evaluate: the error says which calls gave getMove a Plain.
+let Doubler Record field total Int
+Doubler define evaluate [ doubler value Int | doubler.total := value * 2 ]
+let Plain Record field total Int
+
+let Mover Record field score Int
+Mover define getMove [ mover evaluator value Int |
+	let trying evaluator
+	trying evaluate value
+	mover.score := trying.total
+]
+
+Int define play [ count evaluator |
+	let mover Mover
+	mover getMove evaluator count
+	count := mover.score
+]
+
+let good 3
+good play Doubler
+let bad 3
+bad play Plain

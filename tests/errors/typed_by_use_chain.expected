@@ -1,0 +1,3 @@
+tests/errors/typed_by_use_chain.noreturn: line 9: Plain does not understand 'evaluate'
+  in Mover getMove, given evaluator Plain, called at line 15
+  in Int play, given evaluator Plain, called at line 22

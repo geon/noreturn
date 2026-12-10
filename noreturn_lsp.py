@@ -784,18 +784,23 @@ def analyze(path, open_files, lib_dirs=()):
 
 
 def located(error, compiler, main_path):
-    """(path, row, message) of a compile error."""
-    if error.file is None:
-        path = main_path
-    elif error.file == "prelude.noreturn":
-        path = PRELUDE_PATH
-    else:
-        path = os.path.normpath(os.path.join(compiler.base, error.file))
-    message = error.msg
-    for mangled, name in getattr(compiler, "display", {}).items():
-        if mangled != name:
-            message = re.sub(rf"\b{re.escape(mangled)}\b", name, message)
-    return path, max(int(error.line) - 1, 0), message
+    """(path, row, message, calls) of a compile error; calls are the
+    (path, row, what) of each call that gave a class that failed."""
+    def path_of(file):
+        if file is None:
+            return main_path
+        if file == "prelude.noreturn":
+            return PRELUDE_PATH
+        return os.path.normpath(os.path.join(compiler.base, file))
+
+    def shown(text):
+        for mangled, name in getattr(compiler, "display", {}).items():
+            if mangled != name:
+                text = re.sub(rf"\b{re.escape(mangled)}\b", name, text)
+        return text
+    calls = [(path_of(getattr(line, "file", None)), max(int(line) - 1, 0), shown(what))
+             for what, line in error.chain]
+    return path_of(error.file), max(int(error.line) - 1, 0), shown(error.full()), calls
 
 
 # ---------------------------------------------------------------- the protocol
@@ -955,7 +960,7 @@ class Server:
                     "message": message,
                 })
         if error:
-            where, row, message = error
+            where, row, message, calls = error
             lines = self.open_files.get(where)
             if lines is None:
                 try:
@@ -971,6 +976,13 @@ class Server:
                 "severity": 1,
                 "source": "noreturn",
                 "message": message,
+                # The calls that gave the class that failed: each one a click away.
+                "relatedInformation": [
+                    {"location": {"uri": path_to_uri(call_path),
+                                  "range": {"start": {"line": call_row, "character": 0},
+                                            "end": {"line": call_row, "character": 0}}},
+                     "message": what}
+                    for call_path, call_row, what in calls],
             })
         self.reported[path] = {where for where, found in by_file.items() if found}
         for where, diagnostics in by_file.items():

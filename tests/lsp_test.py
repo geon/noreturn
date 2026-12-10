@@ -197,6 +197,16 @@ check("hover on a union's method: the union by its name, the receiver's class",
       request("textDocument/hover", union(44, "move"))["contents"]["value"].split("\n")[1],
       "State define move [ state Playing | ... ]")
 
+CHAIN = os.path.join(ROOT, "tests", "errors", "typed_by_use_chain.noreturn")
+send({"method": "textDocument/didOpen",
+      "params": {"textDocument": {"uri": Path(CHAIN).as_uri(), "languageId": "noreturn", "version": 1,
+                                  "text": open(CHAIN).read()}}})
+failed = notification("textDocument/publishDiagnostics")["diagnostics"][0]
+check("a class given by a call: each call that gave it, a related location",
+      [(info["location"]["range"]["start"]["line"] + 1, info["message"]) for info in failed["relatedInformation"]],
+      [(15, "in Mover getMove, given evaluator Plain, called at line 15"),
+       (22, "in Int play, given evaluator Plain, called at line 22")])
+
 request("shutdown", None)
 send({"method": "exit"})
 server.wait(timeout=5)

@@ -734,7 +734,12 @@ class Checker:
 
     def check_stmts(self, stmts, scope):
         for s in stmts:
-            self.check_stmt(s, scope)
+            try:
+                self.check_stmt(s, scope)
+            except CompileError as e:
+                if getattr(e, "site", None) is None:
+                    e.site = scope  # where it failed: a method's body, or a block's
+                raise
 
     def check_stmt(self, s, scope):
         kind = s.target[0]
@@ -1222,11 +1227,25 @@ class Checker:
         try:
             self.check_stmts(stmts, scope)
         except CompileError as e:
+            # Checked for classes the call gave it: the call says where they came from.
+            untyped = [(p, got) for p, want, got in zip(params[1:], declared, arg_types) if want is None]
+            # Not in a block the caller wrote and gave it: there, the error is the caller's own.
+            site = getattr(e, "site", None)
+            while site is not None and site is not scope:
+                site = site.creator
+            if (untyped or given) and site is scope:
+                where = getattr(line, "file", None)
+                said = ", ".join(f"{p} {name_of(got)}" for p, got in untyped)
+                e.chain.append((f"in {name_of(cls)} {name}{', given ' + said if said else ''}, called at "
+                                f"{where + ', ' if where else ''}line {int(line)}", line))
+            e.site = None  # from here, the statement making this call is where it failed
             # A method of another file, failing for what this call gives it: the
             # call is where to look, and the method's line says why.
             if e.file == getattr(line, "file", None):
                 raise
-            raise type(e)(line, f"{name}: {e.msg} (at {e.file or 'the main file'}, line {int(e.line)})")
+            moved = type(e)(line, f"{name}: {e.msg} (at {e.file or 'the main file'}, line {int(e.line)})")
+            moved.chain = e.chain
+            raise moved
         finally:
             if narrowing is not None:
                 self.narrowings.remove(narrowing)

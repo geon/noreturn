@@ -126,7 +126,17 @@ class CompileError(Exception):
         self.file = getattr(line, "file", None)  # None: the file being compiled
         self.line = line
         self.msg = msg
+        # Where the classes that failed came from: a method checked for what its
+        # call gave it says so, innermost first: (what it says, the call's line).
+        self.chain = []
         super().__init__(f"line {line}: {msg}")
+
+    def __str__(self):
+        return f"line {self.line}: {self.full()}"
+
+    def full(self):
+        """The message, with the calls that led to it."""
+        return self.msg + "".join(f"\n  {step}" for step, _ in self.chain)
 
 
 # ---------------------------------------------------------------- lexer

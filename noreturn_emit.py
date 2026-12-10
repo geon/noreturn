@@ -321,7 +321,9 @@ class Emitter:
                     defined[key] = True
                     for cls, given, scope in self.checker.method_instances.get(id(m.args[1]), []):
                         # A version for an abstract class is never called: no value has its class.
-                        if self.classes.has_prototype(cls) or cls in self.classes.frames:
+                        # A closed Object without Nil has no prototype, but holds the value it starts as.
+                        if self.classes.has_prototype(cls) or cls in self.classes.frames \
+                                or cls in self.classes.closed:
                             fn = f"nr_m_{cls}_{OPERATOR_NAMES.get(m.args[0].val, m.args[0].val)}"
                             generator = self.yields_to(scope)
                             if given or generator:
@@ -1269,13 +1271,14 @@ class Frame:
         name, line = m.name, m.line
         if id(m) in self.em.checker.dispatches and t in self.classes.closed:
             # Every class of the closed Object t has the method: the value in
-            # the box gets it, the box made unique first.
-            self.emit(f"switch (nr_class_of(*{p})) {{", depth)
-            for member in self.classes.closed[t]:
-                self.emit(f"case {self.em.class_id(member)}: {{", depth)
+            # the box gets it, the box made unique first. An if chain, not a
+            # switch: a method that waits resumes at a case label of the
+            # frame's own switch, which a switch around it would take.
+            for n, member in enumerate(self.classes.closed[t]):
+                opening = "if" if n == 0 else "} else if"
+                self.emit(f"{opening} (nr_class_of(*{p}) == {self.em.class_id(member)}) {{", depth)
                 r = self.decl(f"{self.em.ctype(member, line)} *", f"{self.em.boxref(member, line)}({p})", depth + 1)
                 self.send_now(r, self.em.plain(member), m, args, depth + 1)
-                self.emit("break; }", depth + 1)
             self.emit("}", depth)
             return
         x = p[1:] if p.startswith("&") else f"(*{p})"

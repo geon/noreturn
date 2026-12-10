@@ -1,4 +1,4 @@
-# reversi.noreturn: reversi (Othello) on the console, against the computer.
+# Reversi (Othello) on the console, against the computer.
 #
 #     build/examples/reversi              you play black (X), and move first
 #     build/examples/reversi white        you play white (O)
@@ -7,120 +7,178 @@
 # Type a square, such as d3, to move there: the board marks where you may
 # with *. The computer looks searchDepth moves ahead, with minimax over a
 # heuristic, and picks among its moves at random, the better ones likelier.
-# It is seeded from the clock, so every game differs. The game and the computer player are in lib/reversi.noreturn,
-# which does no input or output, so another front end, such as a web
-# server, can drive them the same way: a Game per session, play for the
-# player's moves and a Computer's chooseMove for the computer's.
+# It is seeded from the clock, so every game differs.
 
 import "stdio" stdout stderr stdin
 import "process" process
 import "time" clock
-import "./lib/reversi" Game Computer
+import "./lib/reversi" Board Player Cell Coord Coords GameState GameStatePlaying GameStateGameOver BestMover
 
 let searchDepth 3
 
 let Line Object of String Nil
+let Square Object of Coord Nil
 
-let Console Record
-	field game Game
-	field computer Computer
-	field human Int 1          # the side you play: 1 black, -1 white, 0 neither
-	field playing Bool true    # false once the game is over or the input has ended
-
-# `console move index`: the player moves at index, and the console says so,
-# and that the opponent passes if it can't move.
-Console define move [ console index Int |
-	let mover console.game.player
-	console.game play index
-	let line String
-	line appendSide mover append " plays " appendSquare index
-	send stdout line
-	let again Bool == console.game.player mover
-	let going Bool > console.game.moves.length 0
-	again && going
-	frame if again [ method |
-		let opponent method.mover * -1
-		let line String
-		line appendSide opponent append " can't move, and passes"
-		send stdout line
+# The square text names, a column from a to h and a row from 1 to 8, such as
+# "d3"; nil if it names none.
+Square define parseSquare [ square text String |
+	square := nil
+	text trim toLowerCase
+	let named Bool == text.length 2
+	frame if named [ { square text } |
+		let position Coord
+		position.x := text[0]
+		position.x - 97
+		position.y := text[1]
+		position.y - 49
+		let inside Bool onBoard position
+		frame if inside [ { square position } | square := position ]
 	]
 ]
 
-# `console humanTurn`: shows you the board and reads your move. One that
-# isn't legal is asked again; the end of the input ends the game.
-Console define humanTurn [ console |
-	let prompt String
-	prompt append "\n" append console.game append "\nyour move, " appendSide console.game.player append ":"
-	send stdout prompt
-	let answer Line
-	call stdin 0 answer
-	frame match answer
-		String [ { console answer } |
-			let index -1
-			index parseSquare answer
-			let legal Bool isMove console.game index
-			frame ifElse legal
-				[ { console index } | console move index ]
-				[ _ | send stdout "that isn't a legal move: type a square marked *, such as d3" ]
+String define appendSquare [ text position Coord |
+	let column Byte fromInt position.x + 97
+	let row position.y + 1
+	text push column append row
+]
+
+String define appendSide [ text player Player |
+	let black Bool == player 1
+	frame ifElse black [ { text } | text append "X" ] [ { text } | text append "O" ]
+]
+
+# X and O for the players' pieces, * where the player may move, and . if the
+# square is empty.
+String define squareMark [ mark board Board legalMoves Coords position Coord |
+	mark := "."
+	let legal Bool some frame legalMoves [ answer { position } move | answer == move position ]
+	frame if legal [ { mark } | mark := "*" ]
+	let cell Cell at board position
+	let taken Bool != cell 0
+	frame if taken [ { mark cell } |
+		let piece Player fromInt cell
+		mark := "" appendSide piece
+	]
+]
+
+String define appendBoard [ text board Board legalMoves Coords |
+	text append "  a b c d e f g h"
+	let rows Range until 8
+	frame for rows [ { text board legalMoves } y |
+		let number y + 1
+		text append "\n" append number
+		let columns Range until 8
+		frame for columns [ { text board legalMoves y } x |
+			let position Coord
+			position.x := x
+			position.y := y
+			let mark String squareMark board legalMoves position
+			text append " " append mark
 		]
-		Nil [ { console } | console.playing := false ]
-]
-
-# `console computerTurn`: the computer picks a move and plays it.
-Console define computerTurn [ console |
-	console.computer chooseMove console.game
-	console move console.computer.move
-]
-
-# `console turn`: the next move, yours or the computer's, if the game isn't over.
-Console define turn [ console |
-	let over Bool == console.game.moves.length 0
-	frame ifElse over [ method | method.console.playing := false ] [ method |
-		let yours Bool == method.console.game.player method.console.human
-		method.console ifElse yours [ console | console humanTurn ] [ console | console computerTurn ]
 	]
 ]
 
-# `console showResult`: the final board and who won.
-Console define showResult [ console |
-	let black 0
-	black fold console.game.cells [ count piece | let mine Bool == piece 1; count if mine [ count | count + 1 ] ]
-	let white 0
-	white fold console.game.cells [ count piece | let mine Bool == piece -1; count if mine [ count | count + 1 ] ]
+GameStatePlaying format [ text gameState | text appendBoard gameState.board gameState.legalMoves ]
+GameStateGameOver format [ text gameState | let none Coords; text appendBoard gameState.board none ]
+
+String define appendMove [ text player Player position Coord |
+	text appendSide player append " plays " appendSquare position
+]
+
+# You: the board, and your move read from standard input. One that isn't
+# legal is asked again; the end of the input ends the game.
+let Human Record
+	field value Coord
+
+Human define getMove [ human gameState GameStatePlaying |
+	let asking true
+	frame while [ more { asking } | more := asking ] [ { human gameState asking } |
+		let prompt String
+		prompt append "\n" append gameState append "\nyour move, " appendSide gameState.player append ":"
+		send stdout prompt
+		let answer Line
+		call stdin 0 answer
+		frame match answer
+			String [ { human gameState asking answer } |
+				let square Square parseSquare answer
+				frame match square
+					Coord [ { human gameState asking square } |
+						let legal Bool moveIsLegal gameState.board gameState.player square
+						frame ifElse legal [ { human asking square } |
+							human.value := square
+							asking := false
+						] [ _ | send stdout "that isn't a legal move: type a square marked *, such as d3" ]
+					]
+					Nil [ _ | send stdout "that isn't a square: type one marked *, such as d3" ]
+			]
+			Nil [ _ | process exit 0 ]
+	]
 	let line String
-	line append "\n" append console.game append "\nX " append black append ", O " append white append ": "
-	let blackWins Bool > black white
-	let whiteWins Bool < black white
-	line if blackWins [ line | line append "X wins" ]
-	line if whiteWins [ line | line append "O wins" ]
-	let draw Bool == black white
-	line if draw [ line | line append "a draw" ]
+	line appendMove gameState.player human.value
 	send stdout line
 ]
 
-let console Console
-console.game start
-console.computer.depth := searchDepth
+let Computer Record
+	field mover BestMover
+	field value Coord
+
+Computer define getMove [ computer gameState GameStatePlaying |
+	computer.mover getMove gameState
+	computer.value := computer.mover.value
+	let line String
+	line appendMove gameState.player computer.value
+	send stdout line
+]
+
+# Who plays each side, chosen from the command line.
+let Side Object of Human Computer
+
 let now 0
 call clock 0 now
-console.computer.random seed now
+let human Human
+let computer Computer
+computer.mover.depth := searchDepth
+computer.mover.random seed now
+let black Side := human
+let white Side := computer
 
 let given Bool > process.arguments.length 0
-frame if given [ top |
+frame if given [ { black white human computer } |
 	let choice process.arguments[0]
 	let known Bool == choice "black"
-	let white Bool == choice "white"
-	top if white [ top | top.console.human := -1 ]
-	let computer Bool == choice "computer"
-	top if computer [ top | top.console.human := 0 ]
-	known || white || computer
-	frame unless known [ branch |
+	let playsWhite Bool == choice "white"
+	frame if playsWhite [ { black white human computer } |
+		black := computer
+		white := human
+	]
+	let watching Bool == choice "computer"
+	frame if watching [ { black white computer } |
+		black := computer
+		computer.mover.random nextBits    # so white draws other numbers than black
+		white := computer
+	]
+	known || playsWhite || watching
+	frame unless known [ _ |
 		send stderr "usage: reversi [black | white | computer]"
 		process exit 2
 	]
 ]
 
-frame while [ more top | more := top.console.playing ] [ top | top.console turn ]
+let opening GameStatePlaying start
+let gameState GameState := opening
+gameState play black white
 
-let over Bool == console.game.moves.length 0
-frame if over [ top | top.console showResult ]
+frame match gameState
+	GameStateGameOver [ { gameState } |
+		let blacks 0
+		blacks fold gameState.board [ count cell | let mine Bool == cell 1; count if mine [ count | count + 1 ] ]
+		let whites 0
+		whites fold gameState.board [ count cell | let mine Bool == cell -1; count if mine [ count | count + 1 ] ]
+		let line String
+		line append "\n" append gameState append "\nX " append blacks append ", O " append whites append ": "
+		frame match gameState.winner
+			Player [ { gameState line } | line appendSide gameState.winner append " wins" ]
+			Nil [ { line } | line append "a draw" ]
+		send stdout line
+	]
+	else [ _ | ]

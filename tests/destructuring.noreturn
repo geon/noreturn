@@ -48,7 +48,18 @@ points map [ { x y } | x := 3; y := x * 2 ]
 let corner Point
 frame do [ { corner } | corner.x := 7 ]
 
+# Any parameter can be destructured: while's condition gets the frame after
+# its answer, as some's block does.
+let steps 0
+frame while [ more { steps } | more < steps 4 ] [ { steps } | steps + 1 ]
+let lowest 2
+let anyBelow Bool some frame points [ answer { lowest } point | answer < point.x lowest ]
+let anyAbove Bool some frame points [ answer { lowest } point | answer > point.x lowest ]
+
 let line String
 line append total append " " append found append " " append count append " "
 line append points append " " append corner.x
+send stdout line
+line := ""
+line append steps append " " append anyBelow append " " append anyAbove
 send stdout line

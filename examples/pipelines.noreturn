@@ -89,8 +89,9 @@ line append "first square over 40: " append firstBig append ", over 1000: " appe
 send stdout line
 
 # some: whether any element answers true; it stops at the first that does.
-let anyBig Bool some squares [ answer square | answer > square 40 ]
-let anyHuge Bool some squares [ answer square | answer > square 1000 ]
+let huge 1000
+let anyBig Bool some frame squares [ answer _ square | answer > square 40 ]
+let anyHuge Bool some frame squares [ answer { huge } square | answer > square huge ]
 line := ""
 line append "a square over 40: " append anyBig append ", over 1000: " append anyHuge
 send stdout line

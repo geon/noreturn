@@ -1,0 +1,19 @@
+# Either block of the ifElse may have replaced state: after it, state is the union.
+let Playing Record field left Int
+let Over Record field moves Int
+let State Object of Playing Over
+
+State define finish [ state Playing | let over Over; state := over ]
+
+State define step [ state forward Bool |
+	frame match state
+		Playing [ { state forward } |
+			frame ifElse forward [ { state } | state finish ] [ { state } | state.left + 1 ]
+			state.left + 1
+		]
+		else [ _ | ]
+]
+
+let playing Playing
+let state State := playing
+state step true

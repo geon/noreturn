@@ -16,7 +16,7 @@ other argument classes is an error.
 """
 import re
 
-from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, DESTRUCTURED, Index, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
+from noreturnc import CLASS_MESSAGES, CONTROL, CONTROL_MESSAGES, CONVERSIONS, DESTRUCTURED, is_hidden, Index, OPERATORS, BUILTIN_CLASSES, BUILTINS, LITERALS, OPS, PRIMITIVE_BASES, CompileError, Msg
 
 OBJECT = "Object"
 
@@ -50,7 +50,7 @@ class Scope:
         self.cls = cls  # a method's receiver class: what its class parameters mean
         self.receiver_name = None  # its receiver parameter; None at a file's top level
         self.frame_class = None    # the class of `frame` here, once something uses it
-        self.destructure = None    # a block's { a b } names, or "*": its receiver's, used by name
+        self.destructures = {}     # a block's: each destructured parameter's { a b } names, or "*"
         self.accepts = accepts  # the class of the messages receive gets here: an actor's
         self.generator = None   # the generator class a yield here goes to: a run block's, and its blocks'
         self.yields = False     # something here yields: a yield, or a call to a method that yields
@@ -773,7 +773,7 @@ class Checker:
             if t in self.classes.frames:
                 raise CompileError(s.line, f"let {name}: a frame is never copied; it is given to a message")
             if self.alias(scope, name) is not None:
-                raise CompileError(s.line, f"let {name}: {name} is destructured from the block's receiver; "
+                raise CompileError(s.line, f"let {name}: {name} is destructured from a parameter of the block; "
                                            "change it, or give the new variable another name")
             old = scope.vars.get(name)
             if old is not None and not self.same(old, t):
@@ -962,15 +962,16 @@ class Checker:
     def reach(self, t, name):
         """The path segments from a value of class t to its variable or field
         name: [name], or longer through a frame whose block destructured name
-        from its own receiver. None if t has no such name."""
+        from one of its parameters. None if t has no such name."""
         if t in self.classes.frames:
             frame = self.classes.frames[t]
             if name in frame.vars:
                 return [name]
-            if frame.destructure == "*" or (frame.destructure and name in frame.destructure):
-                rest = self.reach(frame.vars[frame.receiver_name], name)
-                if rest is not None:
-                    return [frame.receiver_name] + rest
+            for hidden, names in frame.destructures.items():
+                if names == "*" or name in names:
+                    rest = self.reach(frame.vars[hidden], name)
+                    if rest is not None:
+                        return [hidden] + rest
             return None
         if isinstance(t, str) and self.classes.is_record(t) and self.classes.field(t, name):
             return [name]
@@ -980,14 +981,16 @@ class Checker:
         return "the frame" if t in self.classes.frames else name_of(t)
 
     def alias(self, scope, name):
-        """The path a name destructured in scope stands for: its receiver's
+        """The path a name destructured in scope stands for: a parameter's
         variable or field, as [root, segment, ...]. None if it isn't one."""
-        if not scope.destructure or name in scope.vars:
+        if name in scope.vars:
             return None
-        if scope.destructure != "*" and name not in scope.destructure:
-            return None
-        rest = self.reach(scope.vars[scope.receiver_name], name)
-        return None if rest is None else [scope.receiver_name] + rest
+        for hidden, names in scope.destructures.items():
+            if names == "*" or name in names:
+                rest = self.reach(scope.vars[hidden], name)
+                if rest is not None:
+                    return [hidden] + rest
+        return None
 
     def class_named(self, name, scope, line):
         """What a class name means here: in a method, one of its receiver's class
@@ -1086,8 +1089,8 @@ class Checker:
                 return "Int"
             if not isinstance(g, Index):
                 before = "".join(str(x) if isinstance(x, Index) else f".{x}"
-                                 for x in segs[:k - 1] if x != DESTRUCTURED)
-                shown = (root if root != DESTRUCTURED else "") + before
+                                 for x in segs[:k - 1] if not is_hidden(x))
+                shown = (root if not is_hidden(root) else "") + before
                 shown = shown.lstrip(".")
                 raise CompileError(line, f"an index goes in brackets: {shown}[{g}], not {shown}.{g}")
             self.expect_reads("Int", self.type_of(g.arg, scope), line, f"index {g}")
@@ -1152,11 +1155,12 @@ class Checker:
         scope.generator = generator
         scope.receiver_name = params[0]
         scope.vars.update(zip(params, param_types))
-        scope.destructure = arg.destructure
-        if arg.destructure not in (None, "*"):
-            for name in arg.destructure:
-                if self.reach(param_types[0], name) is None:
-                    raise CompileError(arg.line, f"{{ {name} }}: {self.receiver_kind(param_types[0])} "
+        scope.destructures = arg.destructures
+        for hidden, names in arg.destructures.items():
+            given = scope.vars[hidden]
+            for name in names if names != "*" else ():
+                if self.reach(given, name) is None:
+                    raise CompileError(arg.line, f"{{ {name} }}: {self.receiver_kind(given)} "
                                                  f"has no '{name}'")
         self.block_scopes.setdefault((id(arg), id(creator)), []).append(scope)
         loops, self.loops = self.loops, 0  # its own frame: no loop of ours to stop
@@ -1280,10 +1284,22 @@ class Checker:
     def check_control(self, m, scope):
         """Control flow statements."""
         a = m.args
-        if m.name in ("if", "unless", "ifElse"):
+        if m.name in ("if", "unless"):
             self.expect("Bool", self.type_of(a[0], scope), m.line, f"{m.name} condition")
-            for body in a[1:]:
-                self.check_body(body, scope)
+            self.check_body(a[1], scope)
+        elif m.name == "ifElse":
+            self.expect("Bool", self.type_of(a[0], scope), m.line, f"{m.name} condition")
+            # Only one body runs: each starts narrowed as before the ifElse, and
+            # a narrowing either ends is ended after it.
+            before = [(n, n.active, n.ended_in, n.ended_by) for n in self.narrowings]
+            self.check_body(a[1], scope)
+            first = [(n.active, n.ended_in, n.ended_by) for n, *_ in before]
+            for n, active, ended_in, ended_by in before:
+                n.active, n.ended_in, n.ended_by = active, ended_in, ended_by
+            self.check_body(a[2], scope)
+            for (n, *_), (active, ended_in, ended_by) in zip(before, first):
+                if n.active and not active:
+                    n.active, n.ended_in, n.ended_by = active, ended_in, ended_by
         elif m.name == "loop":
             self.check_body(a[0], scope, loop=True)
         elif m.name == "for":

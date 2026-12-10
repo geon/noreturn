@@ -177,7 +177,43 @@ block given to the prelude's `for` or `each` has no chain.
   would let `offSets`, `weights` and `startBoard` be written as in TypeScript.
   (From `todo.md`.)
 
-## Reversi, rewritten
+## Reversi, rewritten — done
+
+Built as below, except:
+
+- **Moves are made in place on `GameStatePlaying`, the record.** `makeMove`
+  places, flips, pushes a history entry and switches the player; `undoMove`
+  pops it. `evaluateMove` and `miniMax` are methods on it too, leaving their
+  score in its `value` field, so a search makes and takes back its moves on one
+  state; it copies the board once, from the state it was given. Within it,
+  game over is "no legal moves". `GameState`'s `doMove` makes the move on the
+  narrowed record and turns it into a `GameStateGameOver` when no one can move.
+  `tests/reversi_game.noreturn` checks a search leaves the state as it was.
+- **`moveIsLegal` stops at the first direction**, with `some`, which gives its
+  block the frame: `legal some frame offSets [ answer { board player position }
+  offSet | ... ]`. Any block parameter can be destructured now, so `while`
+  conditions destructure the frame too.
+- **No `Coord ==`.** The built-in `==` already compares records field by field.
+  `Coord -` (TS `subCoord`) isn't needed: the flips are collected, not walked back.
+- **Board evaluators** (TS `EvaluateBoard`) only read the state: `Heuristic`,
+  whose `evaluate` leaves its score in `value`. TS `miniMax(depth, evaluator)`
+  is `gameState miniMax depth evaluator`, and `BestMover` holds the depth and
+  the evaluator.
+- **The game starts** with `GameStatePlaying start`: `startBoard`, black, and
+  `updateLegalMoves`.
+- **`play` chooses the move in an `ifElse` and makes it once after.** A
+  `doMove` in each branch works too now: each of `ifElse`'s blocks starts
+  narrowed as before it.
+- **The console** announces every move from the move sources' `getMove`. A
+  pass shows as one side moving twice; the old "can't move, and passes" line is
+  gone.
+- **`tests/reversi_game.noreturn`** plays a seeded game between a `BestMover` and
+  a `RandomMover`.
+
+Bugs this turned up, fixed: methods on a closed Object without `Nil` were never
+generated, and a dispatched message to a method that waits put its resume label
+inside a C `switch`. Also fixed: a narrowing ended in one of `ifElse`'s blocks
+ended it in the other (`tests/narrowing_branches.noreturn`).
 
 Following `othello.ts`, with its names unless noted. The library does no input
 or output; the console front end is `examples/reversi.noreturn`.

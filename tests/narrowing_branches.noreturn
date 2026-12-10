@@ -1,0 +1,32 @@
+# Only one of ifElse's blocks runs: each starts with the value narrowed as it
+# was before, so replacing it in the first doesn't end the narrowing in the
+# second. After the ifElse it is ended, since either may have replaced it.
+import "stdio" stdout
+
+let Playing Record field left Int
+let Over Record field moves Int
+let State Object of Playing Over
+
+State define finish [ state Playing | let over Over; over.moves := state.left; state := over ]
+
+State define step [ state forward Bool |
+	frame match state
+		Playing [ { state forward } |
+			frame ifElse forward [ { state } |
+				state.left - 1
+				state finish
+			] [ { state } |
+				state.left + 1
+				state finish
+			]
+		]
+		else [ _ | ]
+]
+
+let playing Playing
+playing.left := 5
+let state State := playing
+state step false
+let line String
+line append state
+send stdout line

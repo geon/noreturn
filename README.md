@@ -159,12 +159,12 @@ squares map [ square | square + 1 ]                          # change every elem
 labels collect squares [ label square | label append square ]  # one new element per source element
 total fold squares [ sum square | sum + square ]               # the receiver takes in every element
 firstBig find squares [ answer square | answer > square 40 ]   # the first element answering true
-anyBig some squares [ answer square | answer > square 40 ]     # true if any element answers true
+anyBig some frame squares [ answer { limit } square | answer > square limit ]   # true if any element does
 total sum squares                                              # each element added onto total
 squares each [ square | send stdout square ]                   # on a copy: for sending, not changing
 ```
 
-`find`'s and `some`'s blocks are conditions, like `filter`'s, and both stop at the first match. If there is none, the receiver keeps its value, so `find` can start as "not found", like `-1`, and a new `Bool` for `some` stays `false`. `sum` adds onto what its receiver holds, so it works for Ints and Floats alike: `let halfTotal Float sum halves`.
+`find`'s and `some`'s blocks are conditions, like `filter`'s, and both stop at the first match. `some` is given the frame too, which its block gets after its answer: a block sees only its parameters and the top level, so that is how it reads the frame's variables, here `limit`. If there is none, the receiver keeps its value, so `find` can start as "not found", like `-1`, and a new `Bool` for `some` stays `false`. `sum` adds onto what its receiver holds, so it works for Ints and Floats alike: `let halfTotal Float sum halves`.
 
 `collect` starts each new element as a copy of its class's prototype and lets the block fill it in, so it can change the class: Ints in, Strings out. Messages chain on the receiver, so a pipeline reads left to right:
 
@@ -332,7 +332,7 @@ frame for items [ { count limit } item |
 points map [ { x y } | y := x * 2 ]
 ```
 
-A block names its receiver or destructures it, not both; a destructured name can't also be a parameter or a `let` of the block (`tests/destructuring.noreturn`).
+Any parameter can be destructured, not just the receiver. A block whose receiver is something else gets the frame as a parameter, and destructures that: `while`'s condition (`frame while [ more { walking } | more := walking ] [ ... ]`), and `some`'s block, which gets the frame after its answer. A parameter is named or destructured, not both; a destructured name can't also be a parameter or a `let` of the block (`tests/destructuring.noreturn`).
 
 There is no `stop`. A loop that can end early is a `while`, whose first block reads a variable the second one sets:
 

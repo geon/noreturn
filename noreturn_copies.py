@@ -13,7 +13,7 @@ change that may copy, with where the buffer was shared: so the code can be
 reordered to avoid the copy. A block given to a method that may run it more
 than once is walked twice; any block is joined with its not running."""
 
-from noreturnc import BUILTINS, DESTRUCTURED, OPERATORS, let_targets
+from noreturnc import BUILTINS, is_hidden, OPERATORS, let_targets
 from noreturn_emit import changed_names
 
 # What a message stores of its arguments: their positions.
@@ -147,7 +147,7 @@ class Walk:
                     return None
                 key, _ = self.key_of(home, g)
                 cls = home.vars[g]
-                name = g if g != DESTRUCTURED else name
+                name = g if not is_hidden(g) else name
                 classes, steps = [cls], []
                 if k in narrow:  # a match case's: the value in the box, a level inside it
                     cls = narrow[k]

@@ -188,9 +188,16 @@ variables too, for a block nested in it, so nesting doesn't build chains:
         ]
     ]
 
-A block names its receiver or destructures it, not both. A destructured name
-that is also a parameter, or that a `let` in the block declares, is an error.
-A destructured name hides a top-level value of the same name.
+Any other parameter can be destructured the same way, such as a frame given
+to the block as an argument: `while` gives its condition block the frame after
+its answer, and so does `some`:
+
+    frame while [ more { walking } | more := walking ] [ { walking } | ... ]
+    legal some frame offSets [ answer { board player } offSet | ... ]
+
+A parameter is named or destructured, not both. A name destructured from two
+parameters, or also a parameter, or declared by a `let` in the block, is an
+error. A destructured name hides a top-level value of the same name.
 
 A block passed directly to a message takes its parameter classes from that
 message: `doubles collect numbers [ double number | double := number * 2 ]`.

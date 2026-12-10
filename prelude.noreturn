@@ -212,11 +212,13 @@ Object define find [ found source test Block |
 ]
 
 # Becomes true at the first element the block answers true for, and looks no
-# further; if none does, it stays as it was (false, in a new variable).
-Bool define some [ found source test Block |
+# further; if none does, it stays as it was (false, in a new variable). The
+# block gets the frame after its answer, so it can read the frame's variables:
+# legal some frame offSets [ answer { board } offSet | ... ]
+Bool define some [ found context source test Block |
 	for element source [
 		let answer Bool
-		answer do test element
+		answer do test context element
 		if answer [
 			found := true
 			stop

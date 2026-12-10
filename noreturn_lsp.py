@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import noreturnc  # noqa: E402
-from noreturnc import BUILTIN_CLASSES, BUILTINS, DESTRUCTURED, LITERALS, CompileError, Compiler, Index  # noqa: E402
+from noreturnc import BUILTIN_CLASSES, BUILTINS, is_hidden, LITERALS, CompileError, Compiler, Index  # noqa: E402
 from noreturn_types import OBJECT, Checker, is_block, name_of  # noqa: E402
 import noreturn_copies  # noqa: E402
 
@@ -125,7 +125,7 @@ class RecordingChecker(Checker):
             return
         if root == "frame":
             cls = self.frame_class(scope)
-        elif root == DESTRUCTURED:  # a destructured name: noted at its last hidden step
+        elif is_hidden(root):  # a destructured name: noted at its last hidden step
             cls = scope.vars.get(root)
             col -= len(root) + 1
         else:
@@ -139,7 +139,7 @@ class RecordingChecker(Checker):
         narrow = found[1] if found is not None and found[0] is segments else {}
         cls = narrow.get(-1, cls)
         for k, segment in enumerate(segments):
-            if cls in self.classes.frames and segment == DESTRUCTURED:  # not in the text
+            if cls in self.classes.frames and is_hidden(segment):  # not in the text
                 cls = self.classes.frames[cls].vars.get(segment)
                 cls = narrow.get(k, cls)
                 continue
@@ -312,8 +312,8 @@ class RecordingChecker(Checker):
         finally:
             for scope in self.block_scopes.get(key, [])[before:]:
                 self.bind_params(scope, fn[1])
-                # { a b }: each name is the receiver's variable or field
-                for name, (at_line, at_col) in zip(fn[1].destructure or (), fn[1].destructure_positions):
+                # { a b }: each name is a parameter's variable or field
+                for name, (at_line, at_col) in fn[1].destructure_names:
                     found = self.alias(scope, name)
                     if found:
                         self.use_path(scope, found[0], found[1:], at_line, at_col)

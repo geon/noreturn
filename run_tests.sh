@@ -3,7 +3,7 @@
 # compares; then the tests in tests/, run-time errors included, and the
 # programs in tests/errors/, which must not compile; then Chat, HTTP and the
 # language server.
-# Reversi, which is interactive, is only compiled.
+# Reversi, which is interactive, is not run; tests/reversi_game plays its library.
 # Everything is built into build/, at the source's path.
 set -e
 cd "$(dirname "$0")"

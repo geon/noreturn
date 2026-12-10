@@ -106,9 +106,15 @@ OPERATOR_OWNERS = {"+": NUMBERS, "-": NUMBERS, "*": NUMBERS, "/": NUMBERS, "%": 
 OPERATORS = tuple(OPERATOR_OWNERS)
 # Messages only a class statement understands (besides define).
 CLASS_MESSAGES = ("of", "field", "format", "param")
-# The hidden receiver parameter of a block that destructures its receiver: a
-# name no program may give a local.
+# The hidden parameter of a block that destructures its receiver; another
+# destructured parameter's is argument1__, argument2__ and so on. No program
+# may give a local a name ending in __.
 DESTRUCTURED = "receiver__"
+
+
+def is_hidden(name):
+    """Whether name is a destructured parameter's hidden name."""
+    return isinstance(name, str) and name.endswith("__")
 
 RESERVED = {"let", "define", "length", "import", "as", "declare", "frame", *CONTROL} | set(LITERALS)
 
@@ -328,8 +334,8 @@ class Arg:
     def __init__(self, kind, val, line, col=None):
         self.kind, self.val, self.line, self.col = kind, val, line, col
         self.param_classes = None
-        self.destructure = None  # a block's { a b } names, or "*", or None
-        self.destructure_positions = []  # the (line, col) of each of those names
+        self.destructures = {}  # a block's: each destructured parameter's hidden name, and its names or "*"
+        self.destructure_names = []  # (name, (line, col)) of each name destructured by name
         self.param_positions = self.class_positions = None
 
 
@@ -501,7 +507,7 @@ class Parser:
         return a
 
     def local_name(self, t):
-        if t.kind != "name" or t.val in RESERVED or t.val[0].isupper() or t.val == DESTRUCTURED:
+        if t.kind != "name" or t.val in RESERVED or t.val[0].isupper() or is_hidden(t.val):
             raise CompileError(t.line, f"{t.val!r} cannot be a local name")
         return t.val
 
@@ -705,8 +711,9 @@ class Parser:
         self.declarations.append(text.val)
 
     def parse_destructure(self):
-        """{ a b } or { * }, in a block's receiver slot: the receiver's variables
-        or fields the block uses by name. Returns the names, or "*" for all."""
+        """{ a b } or { * }, in a block's parameter slot: that parameter's
+        variables or fields the block uses by name. Returns the names, or "*"
+        for all."""
         start = self.next()
         names, self.destructure_positions = [], []
         while self.peek().kind == "name":
@@ -717,7 +724,7 @@ class Parser:
             self.next()
             names = "*"
         if self.peek().kind != "}":
-            raise CompileError(start.line, "expected { names } or { * } for the block's receiver")
+            raise CompileError(start.line, "expected { names } or { * } for a block's parameter")
         self.next()
         if not names:
             raise CompileError(start.line, "{ } names nothing; name the variables, or { * } for all")
@@ -735,12 +742,18 @@ class Parser:
         if t.kind == "[":
             # Parameters, each optionally followed by its class: [ p dx Int dy Int | ... ]
             save, params, classes, class_positions = self.pos, [], [], []
-            destructure = None
-            if self.peek().kind == "{":
-                destructure = self.parse_destructure()
-                receiver = Tok("name", DESTRUCTURED, t.line, t.col, False, None)
-                params, classes, class_positions = [receiver], [None], [None]
-            while self.peek().kind == "name":
+            destructures, destructure_names = {}, []
+            while self.peek().kind in ("name", "{"):
+                if self.peek().kind == "{":
+                    # { a b }: the parameter in this slot, its names used directly.
+                    hidden = DESTRUCTURED if not params else f"argument{len(params)}__"
+                    destructures[hidden] = self.parse_destructure()
+                    if destructures[hidden] != "*":
+                        destructure_names += zip(destructures[hidden], self.destructure_positions)
+                    params.append(Tok("name", hidden, t.line, t.col, False, None))
+                    classes.append(None)
+                    class_positions.append(None)
+                    continue
                 p = self.next()
                 if not p.val[0].isupper():
                     params.append(p)
@@ -751,21 +764,19 @@ class Parser:
                     class_positions[-1] = (p.line, p.col)
                 else:
                     break  # not a parameter list
-            if self.peek().kind == "{":
-                raise CompileError(self.peek().line, "a block names its receiver or destructures it, "
-                                                     "not both: [ pass | ... ] or [ { a b } | ... ]")
-            # The hidden receiver is nowhere in the text.
-            param_positions = [(p.line, None if p.val == DESTRUCTURED else p.col) for p in params]
-            destructure_positions = self.destructure_positions if destructure not in (None, "*") else []
-            if destructure is not None and self.peek().kind != "|":
+            # A hidden parameter is nowhere in the text.
+            param_positions = [(p.line, None if is_hidden(p.val) else p.col) for p in params]
+            if destructures and self.peek().kind != "|":
                 raise CompileError(t.line, "expected | after the block's parameters: [ { a b } x | ... ]")
             if self.peek().kind == "|" and params:
                 self.next()
-                params = [p.val if p.val == DESTRUCTURED else self.local_name(p) for p in params]
-                if destructure is not None and destructure != "*":
-                    for name in destructure:
-                        if name in params:
-                            raise CompileError(t.line, f"'{name}' is both destructured and a parameter")
+                params = [p.val if is_hidden(p.val) else self.local_name(p) for p in params]
+                named = [name for name, _ in destructure_names]
+                for name in named:
+                    if name in params:
+                        raise CompileError(t.line, f"'{name}' is both destructured and a parameter")
+                if len(set(named)) != len(named):
+                    raise CompileError(t.line, "a name destructured from two parameters")
                 if len(set(params)) != len(params):
                     raise CompileError(t.line, "duplicate parameter name")
             else:
@@ -781,8 +792,8 @@ class Parser:
                     self.depth -= 1
                     block = Arg("block", (params, stmts), t.line, t.col)
                     block.param_classes = classes
-                    block.destructure = destructure
-                    block.destructure_positions = destructure_positions
+                    block.destructures = destructures          # hidden name: its names, or "*"
+                    block.destructure_names = destructure_names  # (name, (line, col)) of each named one
                     if params is not None:
                         block.param_positions, block.class_positions = param_positions, class_positions
                     return block

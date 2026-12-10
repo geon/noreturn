@@ -1,0 +1,32 @@
+# union_shared.noreturn: what every class of a closed Object has is reached
+# on the union itself, with no match: a field of one class, read and changed
+# in the box, and a method, sent to the value in the box, whichever it is.
+
+import "stdio" stdout
+
+let Base Record
+	field moves Int
+	field player Int 1
+let Playing Base field left Int
+let Over Base field winner Int
+let State Object of Playing Over
+
+Playing define switchPlayer [ state | state.player * -1; state.left - 1 ]
+Over define switchPlayer [ state | state.player * -1; state.winner := state.player ]
+
+let playing Playing
+playing.left := 2
+let state State := playing
+let kept state                          # shares the box: changing state copies it
+state.moves + 1                         # a field every class has
+state switchPlayer                      # a method every class has
+let line String
+line append state.moves append " " append state.player append " " append state append " " append kept
+send stdout line
+
+let over Over
+state := over
+state switchPlayer
+line := ""
+line append state
+send stdout line

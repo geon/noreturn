@@ -170,6 +170,33 @@ check("a hint says where the value was shared",
       next(d["message"] for d in hints if d["range"]["start"]["line"] + 1 == 22),
       "may copy b: a holds it too (line 21)")
 
+def opened(name):
+    """Open a test file; its text, and where a word on a line of it is."""
+    path = os.path.join(ROOT, "tests", name)
+    source = open(path).read()
+    send({"method": "textDocument/didOpen",
+          "params": {"textDocument": {"uri": Path(path).as_uri(), "languageId": "noreturn", "version": 1,
+                                      "text": source}}})
+    notification("textDocument/publishDiagnostics")
+
+    def where(line, word, nth=0):
+        position = at(source, line, word, nth)
+        position["textDocument"]["uri"] = Path(path).as_uri()
+        return position
+    return where
+
+
+shared = opened("union_shared.noreturn")
+check("a message every class of a union has: each class's method",
+      places(request("textDocument/definition", shared(22, "switchPlayer"))),
+      [("tests/union_shared.noreturn", 14), ("tests/union_shared.noreturn", 15)])
+union = opened("union_methods.noreturn")
+check("a union's own method", places(request("textDocument/definition", union(44, "move"))),
+      [("tests/union_methods.noreturn", 23)])
+check("hover on a union's method: the union by its name, the receiver's class",
+      request("textDocument/hover", union(44, "move"))["contents"]["value"].split("\n")[1],
+      "State define move [ state Playing | ... ]")
+
 request("shutdown", None)
 send({"method": "exit"})
 server.wait(timeout=5)

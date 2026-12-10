@@ -316,7 +316,8 @@ reads as `Object of Circle Nil Square`.
 - A closed Object goes where a wider one goes as it is: one that holds all
   its members. Nothing else goes into it, except a message that `receive` or
   `call` puts into a variable of its class: that is checked as it comes in.
-- It is abstract unless `Nil` is a member; then its prototype is nil.
+- It is abstract unless `Nil` is a member; then its prototype is nil. An
+  abstract one starts as a value: `let state State := playing`.
 - It has no fields or format of its own. It has methods of its own, whose
   receiver is the box: they may replace it with any of its classes.
 - A method's receiver may be declared narrower, as one of the classes:
@@ -327,6 +328,15 @@ reads as `Object of Circle Nil Square`.
 - Sent to a narrowed path, a message its class doesn't understand goes to the
   union's method of that name. That ends the narrowing, as `:=` does: the
   method may have replaced the value.
+- What every class has is reached on the union, with no match: a field every
+  class has, of one class (`state.player`, from a parent they share), read and
+  changed in the box; and a method every class has, taking as many arguments:
+  the compiled code matches the box's class and sends it to the value. A
+  union with Nil shares no field and no method: Nil has none.
+- A union's method may not have the name of one of its classes' methods: which
+  runs would be in doubt. It is a compile error at the union's `define`.
+- `let state State := playing` starts a closed Object as the value given, so
+  one without Nil, which has no prototype, can be a variable.
 
 ## Generators
 

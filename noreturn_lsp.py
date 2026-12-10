@@ -280,7 +280,15 @@ class RecordingChecker(Checker):
         super().check_control(m, scope)
 
     def check_msg(self, t, m, scope):
-        if isinstance(t, str) and not self.classes.dynamic(t):
+        if isinstance(t, str) and t in self.classes.closed:
+            if (t, m.name) in self.classes.methods:  # the union's own
+                self.note(m.line, m.col, ("method", t, m.name), length=len(m.name))
+            elif self.classes.shared_method(t, m.name):  # each class's, whichever the box holds
+                for member in self.classes.closed[t]:
+                    owner = self.owner(member, m.name, self.classes.methods)
+                    if owner:
+                        self.note(m.line, m.col, ("method", owner, m.name), length=len(m.name))
+        elif isinstance(t, str) and not self.classes.dynamic(t):
             owner = self.owner(t, m.name, self.classes.methods)
             if owner:
                 self.note(m.line, m.col, ("method", owner, m.name), length=len(m.name))
@@ -615,12 +623,26 @@ class Analysis:
         if kind == "method":
             _, owner, name = symbol
             block = self.checker.classes.methods.get((owner, name))
+            if owner in self.checker.classes.closed:
+                owner = self.written_name(symbol) or owner  # State, not Object of Over Playing
             if block is None:
                 return self.code(f"{owner} define {name}"), None
-            params = [block.val[0][0]] + [p + (f" {c}" if c else "")
-                                           for p, c in zip(block.val[0][1:], block.param_classes[1:])]
+            params = [p + (f" {c}" if c else "") for p, c in zip(block.val[0], block.param_classes)]
             return self.code(f"{owner} define {name} [ {' '.join(params)} | ... ]"), None
         return None, None
+
+    def written_name(self, symbol):
+        """The class name a method's define is written with: a closed Object
+        is known by its classes, but defined on the name it was given."""
+        for path, row, _, _ in self.definitions.get(symbol, ()):
+            try:
+                with open(path) as source:
+                    line = source.read().split("\n")[row]
+            except OSError:
+                return None
+            words = line.split()
+            return words[0] if words else None
+        return None
 
     def describe_value(self, symbol):
         _, _, row, col = symbol

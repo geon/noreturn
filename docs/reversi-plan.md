@@ -88,7 +88,7 @@ its own receiver (`whole slice whole 1 4`, `grid push grid[0]`,
 copy; the copy hints mark those. Compile errors are tested in
 `tests/errors/`.
 
-### 5. Closed Objects that work with mutation in place
+### 5. Closed Objects that work with mutation in place — done
 
 - **Methods of their own** — done, with narrower receivers
   (`tests/union_methods.noreturn`). A method on a closed Object's class has
@@ -114,11 +114,13 @@ copy; the copy hints mark those. Compile errors are tested in
   recorded per path in the source, so the emitter, the language server and
   the copy hints see it too. A `do` inside a method's loop counts as a loop,
   so `frame for`, `frame while` and the prelude's loops are covered.
-- **What all members share is reachable on the union.** A field every member
+- **What all members share is reachable on the union** — done
+  (`tests/union_shared.noreturn`). A union with Nil shares nothing, so
+  `let state State := playing` now starts one without Nil. A field every member
   has (from a common parent, such as `GameStateBase`'s `board` and `player`)
   is a path on the union; a message every member understands is sent to the
   union, and the compiler emits the `match` that dispatches it. No vtables.
-- **A union method whose name a member's method also has is a compile error**,
+- **A union method whose name a member's method also has is a compile error** — done,
   reported at the union's `define`. Shadowing silently is how surprises start.
 
 ### 6. Duck-typing errors say where the class came from

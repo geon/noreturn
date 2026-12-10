@@ -160,6 +160,12 @@ class Walk:
             elif self.classes.is_record(cls) and self.classes.field(cls, g):
                 cls = self.classes.field(cls, g)[1]
                 steps.append(g)
+            elif cls in self.classes.closed and self.classes.shared_field(cls, g):
+                # A field every class of the union has: in the box, a level inside it.
+                steps.append(BOXED)
+                classes.append(self.classes.closed[cls][0])
+                cls = self.classes.shared_field(cls, g)
+                steps.append(g)
             else:
                 return None  # .length, .yielded, .done: read, never changed
             classes.append(cls)

@@ -132,6 +132,8 @@ class Emitter:
         self.formats = {cls: (block, scope, f"nr_f_{cls}")
                         for cls, (block, scope) in self.checker.format_scopes.items()}
         self.dynamic = []  # classes that meet Object; NR_CLS_<class> is its position + 1, Nil 0
+        self.union_fields = {}   # (closed Object, field, ref) -> the C function reaching it
+        self.union_numbers = {}  # closed Object -> its number, in those functions' names
         self.appends = {}  # class -> C lines writing a box of it, for nr_append_Object
         self.equals = set()  # classes whose nr_eq_<class> is generated
         self.closed_checks = set()  # the nr_in_<closed Object> functions made
@@ -559,6 +561,33 @@ class Emitter:
         self.class_id(cls)
         return f"nr_unbox_{cls}"
 
+    def union_field(self, union, name, line, ref):
+        """The function reading (or, ref, making the box unique and pointing
+        to) field name of the value a box of the closed Object union holds:
+        every class of union has it. Made once per union and field."""
+        key = (union, name, ref)
+        if key in self.union_fields:
+            return self.union_fields[key]
+        number = self.union_numbers.setdefault(union, len(self.union_numbers))
+        fn = f"nr_U{number}_{'ref' if ref else 'get'}_{name}"
+        self.union_fields[key] = fn
+        ct = self.ctype(self.plain(self.classes.shared_field(union, name)), line)
+        if ref:
+            proto = f"NR_FN {ct} *{fn}(NrBox **p)"
+            cases = [f"    case {self.class_id(m)}: return &{self.boxref(m, line)}(p)->{self.member(m, name)};"
+                     for m in self.classes.closed[union]]
+            body = ["    switch (nr_class_of(*p)) {"] + cases + ["    }"]
+        else:
+            proto = f"NR_FN {ct} {fn}(NrBox *b)"
+            cases = [f"    case {self.class_id(m)}: "
+                     f"return (*({self.ctype(m, line)} *)NR_PAYLOAD(b)).{self.member(m, name)};"
+                     for m in self.classes.closed[union]]
+            body = ["    switch (nr_class_of(b)) {"] + cases + ["    }"]
+        message = c_string(f".{name}: an empty box")
+        tail = [f"    nr_fail({message});", "    return NULL;" if ref else f"    {{ static {ct} none; return none; }}", "}"]
+        self.functions.append((proto, [proto + " {"] + body + tail))
+        return fn
+
     def boxref(self, cls, line):
         """The function making a box of cls unique, and pointing to its value."""
         self.box(cls, line)
@@ -917,6 +946,8 @@ class Frame:
             c, t = f"nr_gen_ended((const NrGen *){c})", "Bool"
         elif self.classes.is_generator(t) and g == "yielded":
             c, t = f"nr_G_{t}_yielded({c})", self.em.plain(self.classes.generator_of(t)[0])
+        elif isinstance(g, str) and t in self.classes.closed and self.classes.shared_field(t, g):
+            c, t = f"{self.em.union_field(t, g, line, False)}({c})", self.em.plain(self.classes.shared_field(t, g))
         else:
             raise not_yet(line, f"the path step .{g} into {self.em.display(t)}")
         return c, t
@@ -967,6 +998,8 @@ class Frame:
             p, t = f"&({p})->{self.em.member(t, g)}", self.em.plain(self.classes.field(t, g)[1])
         elif self.classes.is_generator(t):
             raise CompileError(line, f"a generator's .{g} is read, not changed")
+        elif isinstance(g, str) and t in self.classes.closed and self.classes.shared_field(t, g):
+            p, t = f"{self.em.union_field(t, g, line, True)}({p})", self.em.plain(self.classes.shared_field(t, g))
         else:
             raise not_yet(line, f"changing .{g} of {self.em.display(t)}")
         return p, t
@@ -1234,6 +1267,17 @@ class Frame:
 
     def send_now(self, p, t, m, args, depth):
         name, line = m.name, m.line
+        if id(m) in self.em.checker.dispatches and t in self.classes.closed:
+            # Every class of the closed Object t has the method: the value in
+            # the box gets it, the box made unique first.
+            self.emit(f"switch (nr_class_of(*{p})) {{", depth)
+            for member in self.classes.closed[t]:
+                self.emit(f"case {self.em.class_id(member)}: {{", depth)
+                r = self.decl(f"{self.em.ctype(member, line)} *", f"{self.em.boxref(member, line)}({p})", depth + 1)
+                self.send_now(r, self.em.plain(member), m, args, depth + 1)
+                self.emit("break; }", depth + 1)
+            self.emit("}", depth)
+            return
         x = p[1:] if p.startswith("&") else f"(*{p})"
         a = [c for c, _ in args]
         ts = [k for _, k in args]

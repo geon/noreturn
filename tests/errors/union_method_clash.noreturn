@@ -1,0 +1,6 @@
+# Playing has a move of its own, so State's would leave in doubt which runs.
+let Playing Record field left Int
+let Over Record field winner Int
+let State Object of Playing Over
+Playing define move [ playing | playing.left - 1 ]
+State define move [ state | ]

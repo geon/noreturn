@@ -1,0 +1,6 @@
+# Nil has no fields, so left isn't reached on the union: match first.
+let Playing Record field left Int
+let Over Record field left Int
+let State Object of Playing Over Nil
+let state State
+state.left - 1

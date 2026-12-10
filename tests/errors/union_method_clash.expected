@@ -1,0 +1,1 @@
+tests/errors/union_method_clash.noreturn: line 6: move: Playing, one of Object of Over Playing's classes, has a method move too; give one of them another name, so that which runs is never in doubt

@@ -216,6 +216,13 @@ class Classes:
                     self.methods[(cls, m.args[0].val)] = block
         if "Array" in self.params:  # String's elements, built in, are its Item too
             self.bindings.setdefault("String", {})[self.params["Array"][0]] = "Byte"
+        for (cls, name), block in list(self.methods.items()):
+            if cls in self.closed:
+                for member in self.closed[cls]:
+                    if self.find_method(member, name) is not None:
+                        raise CompileError(block.line, f"{name}: {member}, one of {cls}'s classes, has a "
+                                                       f"method {name} too; give one of them another name, "
+                                                       "so that which runs is never in doubt")
 
     def default(self, cls, name):
         """The literal a record class's prototype holds in field name, or None
@@ -385,6 +392,25 @@ class Classes:
                     return f"; its field {n} holds {c}, which has none"
         return ""
 
+    def shared_field(self, cls, name):
+        """The class of field name, if every class of the closed Object cls
+        has it, of one class; else None."""
+        found = set()
+        for member in self.closed.get(cls, []):
+            f = self.field(member, name) if self.is_record(member) else None
+            if f is None:
+                return None
+            found.add(f[1])
+        return found.pop() if len(found) == 1 else None
+
+    def shared_method(self, cls, name):
+        """Whether every class of the closed Object cls has a method name,
+        taking as many arguments, and cls has none of its own."""
+        if cls not in self.closed or (cls, name) in self.methods:
+            return False
+        blocks = [self.find_method(member, name) for member in self.closed[cls]]
+        return all(blocks) and len({len(b.val[0]) for b in blocks}) == 1
+
     def find_method(self, cls, name):
         if cls in self.closed:  # its own methods only: Object's take a value of any class
             return self.methods.get((cls, name))
@@ -482,6 +508,8 @@ class Checker:
         self.narrowings = []
         # The loops being checked, innermost last: what a narrowed read is inside.
         self.repeating = []
+        # Messages sent to a closed Object, matched to its class: by id.
+        self.dispatches = set()
         # Paths a match narrowed: id(segments) -> (segments, {position: class}),
         # the class the box at segments[position] holds there.
         self.narrowed = {}
@@ -560,8 +588,8 @@ class Checker:
         """An Object is used only as a whole: stored, sent, appended, compared,
         matched. Everything else takes its value out with match first."""
         if self.classes.dynamic(t):
-            raise CompileError(line, f"{what}: this is {name_of(t)}; take its value out with match first, "
-                                     "as in: match v  Point [ p | ... ]")
+            raise CompileError(line, f"{what}: this is {name_of(t)}; match it first, as in: "
+                                     "frame match value  Point [ { value } | ... ]")
 
     def expect_address(self, t, line, what):
         self.opaque(t, line, what)
@@ -725,7 +753,15 @@ class Checker:
             return
         if s.let:
             name, value = s.let
-            t = self.type_of(value, scope)
+            first = s.words[0] if s.words else s.msgs[0] if s.msgs else None
+            given = first is not None and getattr(first, "val", getattr(first, "name", None)) == ":="
+            if (given and value.kind == "name" and value.val[0].isupper()
+                    and self.class_named(value.val, scope, value.line) in self.classes.closed):
+                # let state State := playing: a closed Object without nil starts as
+                # the value given, so it needs no prototype.
+                t = self.class_named(value.val, scope, value.line)
+            else:
+                t = self.type_of(value, scope)
             if is_block(t):
                 raise CompileError(s.line, f"let {name}: a block is not kept; it goes to do, to a Block "
                                            "parameter, or to collect, fold and find")
@@ -868,6 +904,8 @@ class Checker:
             block = self.classes.find_method(t, name)
             if block is not None:
                 return len(block.val[0]) - 1
+            if self.classes.shared_method(t, name):
+                return len(self.classes.find_method(self.classes.closed[t][0], name).val[0]) - 1
         if name == "step" and self.classes.is_generator(t) and self.classes.generator_of(t):
             return 0 if self.classes.generator_of(t)[1] == "Nil" else 1  # the answer
         if name in BUILTINS:
@@ -1056,7 +1094,16 @@ class Checker:
             t = f[1]
         elif self.classes.is_generator(t) and g in ("yielded", "done"):
             t = self.classes.generator_of(t)[0] if g == "yielded" else "Bool"
+        elif isinstance(g, str) and t in self.classes.closed and self.classes.shared_field(t, g):
+            t = self.classes.shared_field(t, g)  # every class has it: read and changed in the box
         else:
+            if isinstance(g, str) and t in self.classes.closed:
+                lacking = [m for m in self.classes.closed[t]
+                           if not (self.classes.is_record(m) and self.classes.field(m, g))]
+                if lacking and len(lacking) < len(self.classes.closed[t]):
+                    raise CompileError(line, f".{g}: {' and '.join(lacking)}, of {name_of(t)}, "
+                                             f"{'has' if len(lacking) == 1 else 'have'} no field {g}; match "
+                                             "it first, as in: frame match value  Point [ { value } | ... ]")
             self.opaque(t, line, f".{g}")
             raise CompileError(line, f"cannot step into {name_of(t)} with .{g}")
         return t
@@ -1511,6 +1558,14 @@ class Checker:
                 raise CompileError(line, f"{name}: a block goes only to do, to a Block parameter, "
                                          "or to run")
         own = isinstance(t, str) and t in self.classes.closed and self.classes.find_method(t, name)
+        if isinstance(t, str) and self.classes.shared_method(t, name):
+            # Every class has it: the compiled code matches the box's class, and
+            # sends it to the value in the box.
+            self.dispatches.add(id(m))
+            for member in self.classes.closed[t]:
+                if self.check_method(name, member, args, line, m.args, scope.generator):
+                    self.mark_yields(scope)
+            return
         if name != ":=" and not own:
             self.opaque(t, line, name)
         if name == ":=":

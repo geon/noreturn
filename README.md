@@ -129,6 +129,8 @@ frame match state
 	else [ _ | ]
 ```
 
+What every class of a closed Object has is reached on the union itself: a field all of them have (`state.player`, when `Playing` and `Over` are copies of one record), and a method all of them have, which goes to the value's own class. A union with `Nil` shares nothing, since `Nil` has nothing, so one without it starts as a value: `let state State := playing`. A union's method may not share its name with one of its classes' methods.
+
 The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
 
 Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `while` and `for` are C loops calling their blocks directly, and a method is one C function per class it is used on.

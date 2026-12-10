@@ -1,0 +1,1 @@
+tests/errors/chain_reads_receiver.noreturn: line 5: push points[0]: reads points after push has changed it; to read it as it was, keep it with let before the chain

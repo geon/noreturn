@@ -1,0 +1,1 @@
+tests/errors/chain_reads_inside_receiver.noreturn: line 6: reapply state.count: reads state after := has changed it; to read it as it was, keep it with let before the chain

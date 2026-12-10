@@ -1,0 +1,6 @@
+# The prototype replaces state before reapply reads state.count.
+let State Record field count Int
+State define reapply [ state count Int | state.count := count ]
+let state State
+state.count := 3
+state := State reapply state.count

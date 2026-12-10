@@ -138,6 +138,14 @@ A method is a block defined on a class:
   built in: `+ - * /` (Int, Float, Byte), `%` (Int, Byte), and `! && ||` and
   the comparisons (Bool). `std/complex` defines `+ - * /`. `:=` is reserved:
   it replaces a value of any class the same way.
+- A statement sends its messages to the receiver one after another, each to
+  what the one before left: `points push first push second`. So past the first
+  message, an argument may not read the receiver or anything inside it: an
+  earlier message has changed it. `state := Over fromPlaying state` would give
+  `fromPlaying` the new prototype, not the old state; it is a compile error.
+  Keep the old value with `let` first. The first message may read its
+  receiver: `number.negative != number.negative other.negative`, and even
+  `whole slice whole 1 4`, where the method gets the argument as it was.
 
 ## Frames and blocks
 

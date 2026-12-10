@@ -1,0 +1,5 @@
+# The second push reads points after the first push has changed it.
+let Point Record field x Int field y Int
+let Points Array of Point
+let points Points
+points push Point push points[0]

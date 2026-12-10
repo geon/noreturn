@@ -728,8 +728,34 @@ class Checker:
             raise CompileError(s.line, f"{root} is a frame given as an argument: it is read, not changed; "
                                        "a frame is changed by the block it is the receiver of")
         self.split_chain(s, t)
-        for m in s.msgs:
+        for position, m in enumerate(s.msgs):
             self.check_msg(t, m, scope)
+            if position > 0:
+                self.check_reads_receiver(s, m, s.msgs[position - 1])
+
+    def check_reads_receiver(self, s, m, before):
+        """Past the first message of a chain, an argument may not read the
+        path the chain is sent to: an earlier message has changed it, as in
+        `state := Over fromPlaying state`, where the argument reads the new
+        prototype, not the old state. The frame is never replaced."""
+        receiver = (s.target[1], s.target[2] if s.target[0] == "path" else [])
+        if receiver[0] == "frame":
+            return
+        for a in m.args:
+            if a.kind == "name":
+                read = (a.val, [])
+            elif a.kind == "path":
+                read = (a.val[0], a.val[1])
+            else:
+                continue
+            if read[0] != receiver[0]:
+                continue
+            shorter = min(len(read[1]), len(receiver[1]))
+            if all(str(x) == str(y) for x, y in zip(read[1][:shorter], receiver[1][:shorter])):
+                shown = lambda path: path[0] + "".join(str(g) if isinstance(g, Index) else "." + g for g in path[1])
+                raise CompileError(a.line, f"{m.name} {shown(read)}: reads {shown(receiver)} after {before.name} "
+                                           f"has changed it; to read it as it was, keep it with let before "
+                                           "the chain")
 
     def split_chain(self, s, t):
         """Split a statement's words into messages to its receiver, of class t:

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Compiles every examples/*.noreturn that has an .expected file, runs it, and
-# compares; then the tests in tests/, errors included; then Chat, HTTP and the
+# compares; then the tests in tests/, run-time errors included, and the
+# programs in tests/errors/, which must not compile; then Chat, HTTP and the
 # language server.
 # Reversi, which is interactive, is only compiled.
 # Everything is built into build/, at the source's path.
@@ -27,6 +28,15 @@ for src in tests/*.noreturn; do
     python3 noreturnc.py "$src"
     cc $CFLAGS -o "build/$base" "build/$base.c" -lm
     if "./build/$base" 2>&1 | diff -u "$base.expected" -; then
+        echo "ok   $src"
+    else
+        echo "FAIL $src"; fail=1
+    fi
+done
+# Programs that must not compile: the compiler's message is compared.
+for src in tests/errors/*.noreturn; do
+    base="${src%.noreturn}"
+    if python3 noreturnc.py "$src" 2>&1 | diff -u "$base.expected" -; then
         echo "ok   $src"
     else
         echo "FAIL $src"; fail=1

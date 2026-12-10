@@ -69,7 +69,7 @@ named frames that existed only for that. `[` right after a name, with no
 space, is an index; a block always has a space before it. See
 `tests/indexing.noreturn`.
 
-### 4. An argument may not read its own receiver's path
+### 4. An argument may not read its own receiver's path — done, narrowed
 
 `:=` is a message in a chain, so
 `outer.gameState := GameStateGameOver fromGameStatePlaying outer.gameState`
@@ -78,6 +78,15 @@ that same value as its argument. Chaining stays: `inside := left && right` and
 `score := 0 fold …` rely on it. A compile error when an argument reads the
 receiver's own path catches the trap. Write the conversion as two lines, with
 `let`.
+
+Done for messages past the first of a chain, which is where the trap is: an
+earlier message has changed the receiver. The first message may read it.
+Forbidding that too would have broken correct code: `number.negative !=
+number.negative other.negative` in `std/bigint`, and tests of a method given
+its own receiver (`whole slice whole 1 4`, `grid push grid[0]`,
+`original bump original`), which value semantics make work at the cost of a
+copy; the copy hints mark those. Compile errors are tested in
+`tests/errors/`.
 
 ### 5. Closed Objects that work with mutation in place
 
@@ -143,8 +152,8 @@ has no `evaluate`, sent in `BestMover getMove` (line 40), with `Foo` given at
   runtime that counts the buffers it copies, per line: every copy in the tests
   and examples is marked, at its line or at the call that leads to it, except
   a literal's (left out: unavoidable), one through a generator's frame in
-  `tests/yielding.noreturn`, and `original bump original` (step 4 makes that
-  an error). Some marks are cautious: a method called on a shared record is
+  `tests/yielding.noreturn`, and `original bump original`, a method given its
+  own receiver. Some marks are cautious: a method called on a shared record is
   taken to change it.
 - Object and array literals, such as `let coord Coord := { x: 1, y: 2 }`, which
   would let `offSets`, `weights` and `startBoard` be written as in TypeScript.

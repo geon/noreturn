@@ -52,32 +52,27 @@ Bool define onBoard [ inside position Coord |
 	inside := left && right && top && bottom
 ]
 
-Bool define stepIsLegal [ legal position Coord offSet Coord |
-	let next position + offSet
-	legal onBoard next
-]
-
 # The opponent's pieces that a move by player at position would turn over in
 # the direction of offSet: a row of them closed by one of player's. Empty if
 # the row isn't closed.
 Coords define directionFlipsFrom [ flips board Board player Player position Coord offSet Coord |
 	flips := Coords
 	let opponent player opponent
-	let current position
-	let walking Bool stepIsLegal current offSet
-	frame while [ more { walking } | more := walking ] [ { board opponent offSet current walking flips } |
-		current + offSet
+	let closed false
+	# Walk over the opponent's pieces until the edge of the board or a square
+	# that isn't theirs, which closes the row if it is player's.
+	let current position + offSet
+	let walking Bool onBoard current
+	frame while [ more { walking } | more := walking ] [ { board player opponent offSet current walking closed flips } |
 		let cell Cell at board current
+		closed == cell player
 		walking == cell opponent
 		frame if walking [ { flips current offSet walking } |
 			flips push current
-			walking stepIsLegal current offSet
+			current + offSet
+			walking onBoard current
 		]
 	]
-	# The row is closed if the walk stopped on one of player's pieces. If it
-	# never started, current is position, which is empty.
-	let last Cell at board current
-	let closed Bool == last player
 	frame unless closed [ { flips } | flips := Coords ]
 ]
 

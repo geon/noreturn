@@ -109,13 +109,23 @@ Coords define legalMovesFor [ legalMoves board Board player Player |
 
 let Winner Object of Player Nil    # nil: a draw
 
+# What undoMove needs to take a move back.
+let HistoryEntry Record
+	field position Coord
+	field flips Coords
+	field player Player
+	field legalMoves Coords
+let History Array of HistoryEntry
+
 let GameStateBase Record
 	field board Board
 	field player Player 1
-# When neither player can move, legalMoves is empty: GameState's doMove then
-# makes it a GameStateGameOver.
+# A move changes it in place, and undoMove takes the move back, so a search
+# makes its moves on one state. When neither player can move, legalMoves is
+# empty: GameState's doMove then makes it a GameStateGameOver.
 let GameStatePlaying GameStateBase
 	field legalMoves Coords
+	field history History
 let GameStateGameOver GameStateBase
 	field winner Winner
 let GameState Object of GameStatePlaying GameStateGameOver
@@ -153,11 +163,28 @@ GameStatePlaying define switchPlayer [ gameState |
 
 # position must be one of gameState.legalMoves.
 GameStatePlaying define makeMove [ gameState position Coord |
-	let flips Coords allFlipsFrom gameState.board gameState.player position
+	let entry HistoryEntry
+	entry.position := position
+	entry.flips allFlipsFrom gameState.board gameState.player position
+	entry.player := gameState.player
+	entry.legalMoves := gameState.legalMoves
 	let piece Cell fromInt gameState.player
 	gameState.board place piece position
-	frame for flips [ { gameState piece } flip | gameState.board place piece flip ]
+	frame for entry.flips [ { gameState piece } flip | gameState.board place piece flip ]
+	gameState.history push entry
 	gameState switchPlayer
+]
+
+GameStatePlaying define undoMove [ gameState |
+	let last gameState.history.length - 1
+	let entry gameState.history[last]
+	gameState.history pop
+	gameState.board place 0 entry.position
+	let theirs Cell fromInt entry.player
+	theirs * -1
+	frame for entry.flips [ { gameState theirs } flip | gameState.board place theirs flip ]
+	gameState.player := entry.player
+	gameState.legalMoves := entry.legalMoves
 ]
 
 # The move, and the end of the game if neither player can move after it.
@@ -219,60 +246,65 @@ Float define heuristicScore [ score gameState GameStatePlaying |
 	score / 20.0 tanh
 ]
 
-# Board evaluators: how good a position is for the player to move, from -1 to
-# 1. Every way of judging a position is one, a search included: MiniMax judges
-# by looking ahead, with another evaluator judging where it stops.
+# Board evaluators: how good gameState is for the player to move, from -1 to
+# 1, left in score by evaluate. Every way of judging a position is one, a
+# search included: MiniMax judges by looking ahead, with another evaluator
+# judging where it stops.
 
-let Heuristic Record
+let BoardEvaluatorBase Record
+	field gameState GameStatePlaying
+	field score Float
+let Heuristic BoardEvaluatorBase
 # The best of the player's moves, looking depth moves ahead; evaluator's score
-# once depth is 1.
-let MiniMax Record
+# once depth is 1. Its moves are made on gameState and taken back.
+let MiniMax BoardEvaluatorBase
 	field depth Int 1
 	field evaluator BoardEvaluator Heuristic
 let BoardEvaluator Object of Heuristic MiniMax
 
-Float define evaluate [ score evaluator BoardEvaluator gameState GameStatePlaying |
-	frame match evaluator
-		Heuristic [ { score gameState } | score heuristicScore gameState ]
-		MiniMax [ { score evaluator gameState } | score miniMax evaluator gameState ]
-]
+Heuristic define evaluate [ heuristic | heuristic.score heuristicScore heuristic.gameState ]
 
-Float define miniMax [ best search MiniMax gameState GameStatePlaying |
+MiniMax define evaluate [ search |
 	let deepest Bool <= search.depth 1
-	frame ifElse deepest [ { best search gameState } |
-		best evaluate search.evaluator gameState
-	] [ { best search gameState } |
+	frame ifElse deepest [ { search } |
+		search.evaluator.gameState := search.gameState
+		search.evaluator evaluate
+		search.score := search.evaluator.score
+		# Let go of the state, so the next move doesn't copy the board.
+		search.evaluator.gameState := GameStatePlaying
+	] [ { search } |
 		# Each move is scored by the search a move less deep.
-		let shallower search
-		shallower.depth - 1
-		let deeper BoardEvaluator := shallower
-		best := -1.0
-		frame for gameState.legalMoves [ { best gameState deeper } move |
-			let score Float evaluateMove gameState move deeper
-			best max score
+		search.depth - 1
+		let best -1.0
+		frame for search.gameState.legalMoves [ { search best } move |
+			search evaluateMove move
+			best max search.score
 		]
+		search.depth + 1
+		search.score := best
 	]
 ]
 
-# How good move is for the player making it, from -1 to 1: the position after
-# it, scored by evaluator.
-Float define evaluateMove [ score gameState GameStatePlaying move Coord evaluator BoardEvaluator |
-	let after gameState
-	after makeMove move
-	let over Bool == after.legalMoves.length 0
-	frame ifElse over [ { score after } |
+# How good move is for the player making it, from -1 to 1, left in score: the
+# position after it, evaluated, then the move taken back.
+BoardEvaluatorBase define evaluateMove [ evaluator move Coord |
+	let mover evaluator.gameState.player
+	evaluator.gameState makeMove move
+	let over Bool == evaluator.gameState.legalMoves.length 0
+	frame ifElse over [ { evaluator } |
 		# tanh keeps the score in range, but a big win counts more than a
 		# narrow one. The factor fits how safe the win was 5 moves earlier,
 		# measured on 1000 self-play games; a margin of 12 pieces gives about 0.76.
-		let balance Int pieceBalance after.board after.player
-		score fromInt balance
-		score / 12.0 tanh
-	] [ { score after evaluator } |
-		score evaluate evaluator after
+		let balance Int pieceBalance evaluator.gameState.board evaluator.gameState.player
+		evaluator.score fromInt balance
+		evaluator.score / 12.0 tanh
+	] [ { evaluator } |
+		evaluator evaluate
 	]
 	# The score is for whoever moves next: the opponent's gain is the mover's loss.
-	let switched Bool != after.player gameState.player
-	frame if switched [ { score } | score * -1.0 ]
+	let switched Bool != evaluator.gameState.player mover
+	frame if switched [ { evaluator } | evaluator.score * -1.0 ]
+	evaluator.gameState undoMove
 ]
 
 # random.integer becomes the index of one of scores, drawn with likelihood
@@ -338,11 +370,15 @@ let BestMover Record
 	field value Coord
 
 BestMover define getMove [ mover gameState GameStatePlaying |
+	# The search's first move copies the board; every move after it is made
+	# and taken back in place.
+	mover.evaluator.gameState := gameState
 	let scores Floats
-	frame for gameState.legalMoves [ { mover gameState scores } move |
-		let score Float evaluateMove gameState move mover.evaluator
-		scores push score
+	frame for gameState.legalMoves [ { mover scores } move |
+		mover.evaluator evaluateMove move
+		scores push mover.evaluator.score
 	]
+	mover.evaluator.gameState := GameStatePlaying
 	mover.random indexBySoftmax moveTemperature scores
 	mover.value := gameState.legalMoves[mover.random.integer]
 ]

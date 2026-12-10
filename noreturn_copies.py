@@ -469,6 +469,12 @@ class Walk:
 
     # -- changes
 
+    def understands(self, cls, message):
+        """Whether message to a value of cls is a method: its class's, or, to a
+        closed Object, one every class it may hold has."""
+        return isinstance(cls, str) and bool(self.classes.find_method(cls, message)
+                                             or self.classes.shared_method(cls, message))
+
     def change(self, state, place, message, line, col, frame, deep=None, certain=True):
         """place is changed by message: hint where that may copy. deep: whether
         anything inside it may change too; by default, if message is a method.
@@ -477,7 +483,7 @@ class Walk:
         touched = [k for k, cls in enumerate(place.classes)
                    if self.buffer(cls) and (k < last or message != ":=")]
         if deep is None:
-            deep = isinstance(place.classes[-1], str) and self.classes.find_method(place.classes[-1], message)
+            deep = self.understands(place.classes[-1], message)
         if deep and self.holds_inside(place.classes[-1]):
             touched.append(last + 1)  # a method may change anything inside what it is sent to
         if message == ":=" and certain and place.steps and ANY_INDEX not in place.steps:
@@ -599,8 +605,7 @@ class Walk:
                     self.forget(state, [place.key])
                     self.assign(state, scope, place, m.args[0], s.line)
                     continue
-                if m.name in self.names and isinstance(place.classes[-1], str) \
-                        and self.classes.find_method(place.classes[-1], m.name):
+                if m.name in self.names and self.understands(place.classes[-1], m.name):
                     self.send_method(state, place, m.name, s.line, col, frame)
                 else:
                     self.change(state, place, m.name, s.line, col, frame)

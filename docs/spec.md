@@ -139,7 +139,11 @@ A method is a block defined on a class:
   other parameter declares its class.
 - A call must pass exactly those classes.
 - Copies of the class have the method too. It is compiled once per class it is
-  used on, so each copy gets code for its own layout.
+  used on, so each copy gets code for its own layout. So a base class's method
+  may send what only its copies understand, if only copies are sent it. One
+  no call reaches is still checked: on each copy of its class, or on the class
+  itself if it has none. A closed Object of the copies runs it too, as any
+  method they all have (tests/base_methods).
 - Which method runs is decided when compiling, from the receiver's class.
 - So is how many arguments a message takes: the receiver class's method's
   parameters after the receiver, or the built-in message's. Two classes may

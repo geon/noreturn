@@ -1,0 +1,33 @@
+# A method of a base class may send what only its copies understand, if only
+# copies are sent it: it is checked on each copy a call reaches, and not on
+# the base, which can't run it. A box of the copies runs it too. One no call
+# reaches is checked on each copy.
+import "stdio" stdout
+
+let ShapeBase Record
+	field size Int 1
+	field area Int
+let Square ShapeBase
+let Line ShapeBase
+let Shape Object of Square Line
+
+Square define measure [ square | square.area := square.size * square.size ]
+Line define measure [ line | line.area := line.size ]
+
+ShapeBase define grow [ shape by Int |
+	shape.size + by
+	shape measure
+]
+
+ShapeBase define shrink [ shape | shape.size - 1; shape measure ]
+
+let square Square
+square grow 2
+let shape Shape := square
+shape grow 1
+let line Line
+line grow 4
+
+let text String
+text append square.area append " " append shape.area append " " append line.area
+send stdout text

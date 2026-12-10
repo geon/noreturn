@@ -690,23 +690,30 @@ class Checker:
     def check(self):
         for module, scope in zip(self.modules, self.scopes):
             self.check_stmts(module.stmts, scope)
-        # Methods no call reached are still checked, on the class that defines them,
-        # unless it has a parameter still unbound: those are checked per binding.
-        # Nor is one taking a block or a parameter without a class: it is checked
-        # with each one it is given.
+        # Methods no call reached are still checked: on each copy of the class
+        # that defines them, which they may send what only the copies understand,
+        # or on the class itself if it has none. Not on one with a parameter still
+        # unbound: those are checked per binding. Nor is one taking a block or a
+        # parameter without a class: it is checked with each one it is given.
         for (cls, name), block in self.classes.methods.items():
             if self.classes.unbound(cls) or {None, "Block"} & set(block.param_classes[1:]):
                 continue
-            declared = [self.classes.resolve(cls, c) or OBJECT for c in block.param_classes[1:]]
-            journal, self.journal = self.journal, []
-            try:
-                self.check_method(name, cls, declared, block.line)
-            except OutsideGenerator:
-                # It yields, and no generator calls it: nothing runs it.
-                for block_id, instance in self.journal:
-                    self.method_instances[block_id].remove(instance)
-            finally:
-                self.journal = journal
+            if any(n == name and self.classes.inherits(c, cls) for n, c, *_ in self.checked_methods):
+                continue  # a call reached it, on the class or a copy
+            copies = [c for c in self.classes.parent
+                      if c != cls and self.classes.inherits(c, cls) and not self.classes.unbound(c)
+                      and self.classes.find_method(c, name) is block]
+            for owner in copies or [cls]:
+                declared = [self.classes.resolve(owner, c) or OBJECT for c in block.param_classes[1:]]
+                journal, self.journal = self.journal, []
+                try:
+                    self.check_method(name, owner, declared, block.line)
+                except OutsideGenerator:
+                    # It yields, and no generator calls it: nothing runs it.
+                    for block_id, instance in self.journal:
+                        self.method_instances[block_id].remove(instance)
+                finally:
+                    self.journal = journal
         for gen, passed, line in self.pass_sites:
             late = set(self.passes.get(gen, {})) - passed
             if late:

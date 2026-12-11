@@ -23,18 +23,34 @@ per move (3%): both are small next to finding the moves.
 `moveIsLegal` used to call `directionFlipsFrom`, which collects the flips of a
 direction into a new `Coords`, to learn only whether the row is closed. It
 calls `closesRow` now, the same walk keeping nothing: 37% faster on a
-self-play game three moves deep. Left, in order of effort:
+self-play game three moves deep.
 
-1. **Count the opponent's moves, don't list them.** The heuristic builds an
-   array of them only to read its length.
-2. **Less work at the leaves.** `makeMove` finds the next player's moves even
-   where the heuristic only needs how many there are, and a player who can't
-   move makes `updateLegalMoves` look again for the other.
-3. **Bitboards.** Each player's pieces as a 64-bit mask, legal moves by shifts
+What is left is the scan itself: 64 squares, up to 8 directions each, twice
+per position at the leaves, for the player's moves and the opponent's, and
+the heuristic needs both counts. In order of effort:
+
+1. **Skip squares that can't be legal.** A move must be next to one of the
+   opponent's pieces, and most empty squares aren't, early in the game most
+   of all. Unmeasured, and maybe small: `closesRow` already stops after one
+   step where the neighbour isn't the opponent's, so such a square costs eight
+   reads now.
+2. **Bitboards.** Each player's pieces as a 64-bit mask, legal moves by shifts
    and masks: the usual fast way for Othello, and a rewrite of the board.
 
 Once finding moves is cheap, making and taking them back starts to matter
 again: a board copy is then a much larger part of a move.
+
+Tried or worked out, and not worth it:
+
+- **Counting the opponent's moves instead of listing them**, in the
+  heuristic: no difference. One array of about ten moves per position is
+  nothing next to the scan that finds them.
+- **Legal moves that carry their flips**, so `makeMove` doesn't find them
+  again: most moves found are never made (the leaves' lists are only counted),
+  about 20 found per move made, and finding every flip of a move walks all
+  eight directions where `closesRow` stops at the first. `makeMove`'s own
+  `allFlipsFrom` was under 1% of the time before `closesRow`.
+- **Board indices instead of `Coord`s**: about 3%.
 
 ### The game's history
 

@@ -64,11 +64,11 @@ String define squareMark [ mark board Board legalMoves Coords position Coord |
 String define appendBoard [ text board Board legalMoves Coords |
 	text append "  a b c d e f g h"
 	let rows Range until 8
-	frame for rows [ { text board legalMoves } y |
+	frame forRange rows [ { text board legalMoves } y |
 		let number y + 1
 		text append "\n" append number
 		let columns Range until 8
-		frame for columns [ { text board legalMoves y } x |
+		frame forRange columns [ { text board legalMoves y } x |
 			let position Coord
 			position.x := x
 			position.y := y

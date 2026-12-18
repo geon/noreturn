@@ -1,6 +1,6 @@
-# The error is in the block the program wrote, not in for: no chain.
+# The error is in the block the program wrote, not in forRange: no chain.
 let numbers Range until 3
 let total 0
-frame for numbers [ { total } number |
+frame forRange numbers [ { total } number |
 	total + nothing
 ]

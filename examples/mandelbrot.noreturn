@@ -62,7 +62,7 @@ let Row Record
 	field pixels Pixels
 
 let rows Range until height
-frame for rows [ top y |
+frame forRange rows [ top y |
 	let worker Address run y [ y |
 		receive go sender
 		# Row 0 is the top: the imaginary part goes down the image.
@@ -76,7 +76,7 @@ frame for rows [ top y |
 		let line Row
 		line.y := y
 		let columns Range until width
-		frame for columns [ { im line } x |
+		frame forRange columns [ { im line } x |
 			let re Float
 			let column x
 			column - halfWidth
@@ -103,11 +103,11 @@ picture
 	addGradient stops 255
 
 let inside 0
-frame for rows [ { width picture inside } y |
+frame forRange rows [ { width picture inside } y |
 	let line Row
 	receive line
 	let columns Range until width
-	frame for columns [ { line picture inside } x |
+	frame forRange columns [ { line picture inside } x |
 		let index line.pixels[x]
 		picture plot x line.y index
 		let black Bool == index 0

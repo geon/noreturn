@@ -45,7 +45,7 @@ call asker 0 gone                   # nil, once asker has ended
 # a generation later each time, so the table stays small. A call to one
 # gets nil once it has ended, so its slot is free before the next starts.
 let rounds Range until 100000
-frame for rounds [ top round |
+frame forRange rounds [ top round |
 	let worker Address run Nil [ _ | receive question ]
 	call worker 0 answer
 ]

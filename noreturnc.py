@@ -635,7 +635,8 @@ class Parser:
         if name in PRIMITIVES and not self.primitive:
             form = {"stop": "frame while [ more pass | ... ] [ pass | ... ], whose first block decides",
                     "match": "frame match value  Int [ pass number | ... ]",
-                    "for": "frame for source [ pass element | ... ]"}.get(name, f"frame {name} ... [ pass | ... ]")
+                    "for": "frame forRange range [ pass index | ... ], or frame fold items [ pass element | ... ]"
+                    }.get(name, f"frame {name} ... [ pass | ... ]")
             raise CompileError(start.line, f"{name}: a message, as in: {form}")
         if name == "match":
             return self.parse_match(start, base)

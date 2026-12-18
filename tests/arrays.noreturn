@@ -1,5 +1,5 @@
 # arrays.noreturn: copy on write. A copy shares its array until one side
-# changes it; an array passed to its own method; for over an array the body
+# changes it; an array passed to its own method; fold over an array the body
 # grows; concat and clear on shared arrays; Int % and an out-of-bounds read,
 # which ends the program.
 
@@ -21,8 +21,8 @@ remainder := count
 remainder % 5
 let countdown Range from 5 until 0 by -2
 let total 0
-frame for countdown [ top step | top.total + step ]
-frame for original [ top element | top.original push 0; top.total + element ]
+frame forRange countdown [ top step | top.total + step ]
+frame fold original [ top element | top.original push 0; top.total + element ]
 let line String
 line append "original0=" append original[0] append " copy0=" append copy[0] append " len=" append original.length append " remainder=" append remainder append " total=" append total
 send stdout line

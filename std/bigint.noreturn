@@ -61,7 +61,7 @@ Int define compareMagnitude [ order first Limbs second Limbs |
 	# The same length: the highest digit that differs decides.
 	let last first.length - 1
 	let digits Range from last until -1 by -1
-	frame for digits [ { order first second } index |
+	frame forRange digits [ { order first second } index |
 		let undecided Bool == order 0
 		frame if undecided [ { order first second index } |
 			let below Bool < first[index] second[index]
@@ -77,7 +77,7 @@ Limbs define addMagnitude [ sum other Limbs |
 	sum padTo other.length
 	let carry 0
 	let digits Range until sum.length
-	frame for digits [ { sum carry other } index |
+	frame forRange digits [ { sum carry other } index |
 		let digit sum[index] + carry
 		let inOther Bool < index other.length
 		frame if inOther [ { digit other index } | digit + other[index] ]
@@ -95,7 +95,7 @@ Limbs define addMagnitude [ sum other Limbs |
 Limbs define subtractMagnitude [ difference other Limbs |
 	let borrow 0
 	let digits Range until difference.length
-	frame for digits [ { difference borrow other } index |
+	frame forRange digits [ { difference borrow other } index |
 		let digit difference[index] - borrow
 		let inOther Bool < index other.length
 		frame if inOther [ { digit other index } | digit - other[index] ]
@@ -134,10 +134,10 @@ Limbs define multiplySchoolbook [ product other Limbs |
 	product padTo width
 	let rows Range until factor.length
 	let columns Range until other.length
-	frame for rows [ { factor columns other product } row |
+	frame forRange rows [ { factor columns other product } row |
 		let digit factor[row]
 		let carry 0
-		frame for columns [ { row other digit carry product } column |
+		frame forRange columns [ { row other digit carry product } column |
 			let at row + column
 			let term other[column]
 			term * digit + carry + product[at]
@@ -158,7 +158,7 @@ Limbs define multiplySchoolbook [ product other Limbs |
 Limbs define scaleAdd [ limbs factor Int addend Int |
 	let carry addend
 	let digits Range until limbs.length
-	frame for digits [ { limbs factor carry } index |
+	frame forRange digits [ { limbs factor carry } index |
 		let digit limbs[index]
 		digit * factor + carry
 		carry := digit
@@ -182,7 +182,7 @@ Division define divideBy [ division divisor Int |
 	let rest 0
 	let last division.quotient.length - 1
 	let digits Range from last until -1 by -1
-	frame for digits [ { rest division divisor } index |
+	frame forRange digits [ { rest division divisor } index |
 		let current rest
 		current shiftLeft limbBits bitOr division.quotient[index]
 		let digit current / divisor
@@ -208,10 +208,10 @@ Division define divideLong [ division dividend Limbs divisor Limbs |
 	let digits Range from last until -1 by -1
 	let top limbBits - 1
 	let bits Range from top until -1 by -1
-	frame for digits [ { dividend bits division divisor } index |
+	frame forRange digits [ { dividend bits division divisor } index |
 		let digit dividend[index]
 		let quotientDigit 0
-		frame for bits [ { digit division divisor quotientDigit } bit |
+		frame forRange bits [ { digit division divisor quotientDigit } bit |
 			let incoming digit
 			incoming shiftRight bit bitAnd 1
 			division.remainder scaleAdd 2 incoming
@@ -273,7 +273,7 @@ Int define fromBigInt [ whole number BigInt |
 	let value 0
 	let last number.limbs.length - 1
 	let digits Range from last until -1 by -1
-	frame for digits [ { value fits number } index |
+	frame forRange digits [ { value fits number } index |
 		let room Bool >= value -0x100000000    # value * 2^31 still fits
 		fits && room
 		frame if fits [ { value number index fits } |
@@ -327,7 +327,7 @@ BigInt define parse [ number text String |
 	frame if negative [ { index } | index := 1 ]
 	let ok Bool < index text.length
 	let digits Range from index until text.length
-	frame for digits [ { text ok value } index |
+	frame forRange digits [ { text ok value } index |
 		let digit Int := text[index]
 		digit - 48
 		let wrong Bool < digit 0
@@ -432,7 +432,7 @@ BigInt define shiftLeft [ number count Int |
 	number.limbs := Limbs
 	number.limbs padTo zeros
 	let nonzero Bool > shifted.length 0
-	frame if nonzero [ { shifted number } | frame for shifted [ { number } digit | number.limbs push digit ] ]
+	frame if nonzero [ { shifted number } | frame fold shifted [ { number } digit | number.limbs push digit ] ]
 	let bits count % limbBits
 	let factor 1
 	factor shiftLeft bits
@@ -450,7 +450,7 @@ BigInt define shiftRight [ number count Int |
 	let dropped count / limbBits
 	let division Division
 	let digits Range from dropped until number.limbs.length
-	frame for digits [ { division number } index | division.quotient push number.limbs[index] ]
+	frame forRange digits [ { division number } index | division.quotient push number.limbs[index] ]
 	let bits count % limbBits
 	let divisor 1
 	divisor shiftLeft bits
@@ -486,11 +486,11 @@ BigInt format [ text number |
 	frame if zero [ { text } | text appendString "0" ]
 	let last pieces.length - 1
 	let order Range from last until -1 by -1
-	frame for order [ { pieces last text } index |
+	frame forRange order [ { pieces last text } index |
 		let piece pieces[index]
 		let below Bool < index last
 		frame if below [ { piece text } |
-			frame for padding [ { piece text } place |
+			frame fold padding [ { piece text } place |
 				let short Bool < piece place
 				frame if short [ { text } | text appendString "0" ]
 			]

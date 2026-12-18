@@ -18,7 +18,7 @@ let doubler Doubler run Nil [ _ |
 	]
 ]
 
-# A generator that calls an actor: the call passes out, through the for
+# A generator that calls an actor: the call passes out, through the fold
 # stepping it, to the main program's turn.
 let doubles Numbers run 0 [ number limit Int |
 	frame while [ more pass | more < pass.number pass.limit ] [ pass |
@@ -29,7 +29,7 @@ let doubles Numbers run 0 [ number limit Int |
 	]
 ] 4
 let line String
-frame for doubles [ top number | top.line append number append " " ]
+frame fold doubles [ top number | top.line append number append " " ]
 send stdout line
 
 # An actor that steps one: the same, from its own turn.

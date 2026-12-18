@@ -61,7 +61,7 @@ let texts Strings := [
 	"-9223372036854775808", "-9223372036854775809",
 ]
 line := ""
-frame for texts [ top text |
+frame fold texts [ top text |
 	let parsed 99
 	parsed parse text
 	top.line append parsed append " "
@@ -70,7 +70,7 @@ send stdout line
 
 let floats Strings := ["2.5", "1e3", "x", "+1", "-0.125", ""]
 line := ""
-frame for floats [ top text |
+frame fold floats [ top text |
 	let parsedFloat 0.5
 	parsedFloat parse text
 	top.line append parsedFloat append " "

@@ -29,7 +29,7 @@ corner moveBy {x: 10, y: 20}
 # In a method's loop: a new value each time round.
 Points define addSquare [ points size Int |
 	let steps Range until 2
-	frame for steps [ { points size } step |
+	frame forRange steps [ { points size } step |
 		let far size * step
 		points push {x: far, y: far}
 	]

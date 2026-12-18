@@ -18,7 +18,7 @@ let first hello[0]
 let index 4
 let fifth hello[index]
 let sum 0
-frame for hello [ top byte | top.sum + byte ]
+frame fold hello [ top byte | top.sum + byte ]
 let upper hello
 upper fastMap [ byte |
 	let lower Bool >= byte 97

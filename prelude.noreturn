@@ -80,7 +80,7 @@ Array format [ text items |
 ]
 
 # ---- Range: the Ints from `from` up to, but not including, `until`, `step`
-# at a time. `let range Range from 2 until 10 by 2` is 2, 4, 6, 8. `for` steps
+# at a time. `let range Range from 2 until 10 by 2` is 2, 4, 6, 8. `forRange` steps
 # through one as a plain C loop.
 
 let Range Record
@@ -166,7 +166,9 @@ Array define flatMap [ items context source fill Block |
 	]
 ]
 
-# `total fold source [ total element | ... ]`: the receiver takes in each element.
+# `total fold source [ total element | ... ]`: the receiver takes in each
+# element. A frame takes them in as a loop does: `frame fold items [ { count }
+# item | ... ]`.
 Object define fold [ total source combine Block |
 	for element source [ total do combine element ]
 ]
@@ -209,10 +211,11 @@ Object define loop [ state action Block |
 	loop [ state do action ]
 ]
 
-# `state for source [ pass element | ... ]`: the block runs on state once per
-# element of source, in order: an array's elements, or a Range's Ints.
-Object define for [ state source action Block |
-	for element source [ state do action element ]
+# `state forRange range [ pass index | ... ]`: the block runs on state once
+# per Int of range, in order. An array or a generator is stepped through with
+# fold, each, map and the like.
+Object define forRange [ state range Range action Block |
+	for index range [ state do action index ]
 ]
 
 # `found find source [ answer element | ... ]`: the first element the block

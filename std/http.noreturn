@@ -114,7 +114,7 @@ String define headerFrom [ value request Request name String |
 	let key String
 	key append name toLowerCase
 	let found false                     # the first such header counts
-	frame for request.headers [ { key found value } header |
+	frame fold request.headers [ { key found value } header |
 		let first Bool == header.name key
 		let unseen Bool == found false
 		first && unseen
@@ -167,7 +167,7 @@ Response define sendTo [ response connection Connection |
 	frame if unset [ { status } | status := 200 ]
 	let reason Reason
 	reason.text append "Unknown"
-	frame for reasons [ { status reason } entry |
+	frame fold reasons [ { status reason } entry |
 		let same Bool == entry.code status
 		frame if same [ { reason entry } | reason := entry ]
 	]
@@ -178,7 +178,7 @@ Response define sendTo [ response connection Connection |
 	let out String
 	out append "HTTP/1.1 " append status append " " append reason.text append "\r\n"
 	out append "Content-Type: " append type append "\r\n"
-	frame for response.headers [ { out } header |
+	frame fold response.headers [ { out } header |
 		out append header.name append ": " append header.value append "\r\n"
 	]
 	out append "Content-Length: " append response.body.length append "\r\n"

@@ -9,7 +9,7 @@ Array define quicksort [ items first Int last Int |
 		# Everything before boundary is smaller than the pivot.
 		let boundary first
 		let before Range from first until last
-		frame for before [ { items pivot boundary } index |
+		frame forRange before [ { items pivot boundary } index |
 			let smaller Bool < items[index] pivot
 			frame if smaller [ { items boundary index } |
 				items swap boundary index

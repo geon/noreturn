@@ -78,7 +78,7 @@ Coords define directionFlipsFrom [ flips board Board player Player position Coor
 
 Coords define allFlipsFrom [ flips board Board player Player position Coord |
 	flips := Coords
-	frame for offSets [ { flips board player position } offSet |
+	frame fold offSets [ { flips board player position } offSet |
 		let directionFlips Coords directionFlipsFrom board player position offSet
 		flips concat directionFlips
 	]
@@ -120,7 +120,7 @@ Bool define moveIsLegal [ legal board Board player Player position Coord |
 Coords define legalMovesFor [ legalMoves board Board player Player |
 	legalMoves := Coords
 	let indices Range until 64
-	frame for indices [ { legalMoves board player } index |
+	frame forRange indices [ { legalMoves board player } index |
 		let position Coord fromIndex index
 		let legal Bool moveIsLegal board player position
 		frame if legal [ { legalMoves position } | legalMoves push position ]
@@ -190,7 +190,7 @@ GameStatePlaying define makeMove [ gameState position Coord |
 	entry.legalMoves := gameState.legalMoves
 	let piece Cell fromInt gameState.player
 	gameState.board place piece position
-	frame for entry.flips [ { gameState piece } flip | gameState.board place piece flip ]
+	frame fold entry.flips [ { gameState piece } flip | gameState.board place piece flip ]
 	gameState.history push entry
 	gameState switchPlayer
 ]
@@ -202,7 +202,7 @@ GameStatePlaying define undoMove [ gameState |
 	gameState.board place 0 entry.position
 	let theirs Cell fromInt entry.player
 	theirs * -1
-	frame for entry.flips [ { gameState theirs } flip | gameState.board place theirs flip ]
+	frame fold entry.flips [ { gameState theirs } flip | gameState.board place theirs flip ]
 	gameState.player := entry.player
 	gameState.legalMoves := entry.legalMoves
 ]
@@ -255,7 +255,7 @@ let weights Ints := [
 Float define heuristicScore [ score gameState GameStatePlaying |
 	let weighted 0
 	let indices Range until 64
-	frame for indices [ { weighted gameState } index |
+	frame forRange indices [ { weighted gameState } index |
 		let worth weights[index] * gameState.board[index] * gameState.player
 		weighted + worth
 	]
@@ -296,7 +296,7 @@ MiniMax define evaluate [ search |
 		# Each move is scored by the search a move less deep.
 		search.depth - 1
 		let best -1.0
-		frame for search.gameState.legalMoves [ { search best } move |
+		frame fold search.gameState.legalMoves [ { search best } move |
 			search evaluateMove move
 			best max search.score
 		]
@@ -342,7 +342,7 @@ Random define indexBySoftmax [ random temperature Float scores Floats |
 
 	# Measured from the highest, so exp can't overflow.
 	let weights Floats
-	frame for scores [ { weights highest range temperature } score |
+	frame fold scores [ { weights highest range temperature } score |
 		let weight score - highest / range / temperature exp
 		weights push weight
 	]
@@ -354,7 +354,7 @@ Random define indexBySoftmax [ random temperature Float scores Floats |
 	random.integer := weights.length - 1    # rounding can leave a tiny remainder
 	let picked false
 	let index 0
-	frame for weights [ { random remaining picked index } weight |
+	frame fold weights [ { random remaining picked index } weight |
 		remaining - weight
 		let reached Bool < remaining 0.0
 		let unpicked Bool == picked false
@@ -394,7 +394,7 @@ BestMover define getMove [ mover gameState GameStatePlaying |
 	# and taken back in place.
 	mover.evaluator.gameState := gameState
 	let scores Floats
-	frame for gameState.legalMoves [ { mover scores } move |
+	frame fold gameState.legalMoves [ { mover scores } move |
 		mover.evaluator evaluateMove move
 		scores push mover.evaluator.score
 	]

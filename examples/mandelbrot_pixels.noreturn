@@ -71,8 +71,8 @@ let halfHeight height
 halfHeight / 2
 let rows Range until height
 let columns Range until width
-frame for rows [ { columns } y |
-	frame for columns [ { y } x |
+frame forRange rows [ { columns } y |
+	frame forRange columns [ { y } x |
 		let spot Spot
 		spot.x := x
 		spot.y := y
@@ -113,7 +113,7 @@ let inside 0
 let pixelCount width
 pixelCount * height
 let allPixels Range until pixelCount
-frame for allPixels [ { picture inside } pixel |
+frame forRange allPixels [ { picture inside } pixel |
 	let result Shaded
 	receive result
 	picture plot result.x result.y result.index

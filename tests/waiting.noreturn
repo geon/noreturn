@@ -76,15 +76,15 @@ let line String
 line append "mapped: " append numbers
 send stdout line
 
-# A Range's each, and a for over an array, with a wait in the body.
+# A Range's each, and a fold over an array, with a wait in the body.
 let sum 0
 let firstFour Range until 4
-frame for firstFour [ top number |
+frame forRange firstFour [ top number |
 	let doubled Int
 	call top.doubler number doubled
 	top.sum + doubled
 ]
-frame for numbers [ top number |
+frame fold numbers [ top number |
 	let doubled Int
 	call top.doubler number doubled
 	top.sum + doubled

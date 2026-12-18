@@ -10,7 +10,7 @@ let random Random seed 42
 let line String
 line append "seed 42:"
 let draws Range until 3
-frame for draws [ top draw |
+frame forRange draws [ top draw |
 	top.random nextBits
 	top.line append " " append top.random.integer
 ]
@@ -33,13 +33,13 @@ let faces Ints
 let six Range until 6
 faces map six [ face index | face := 0 ]
 let rolls Range until 60000
-frame for rolls [ top roll |
+frame forRange rolls [ top roll |
 	top.random nextInt 6
 	let face top.random.integer
 	top.faces[face] + 1
 ]
 let even true
-frame for faces [ top count |
+frame fold faces [ top count |
 	let low Bool < count 9600
 	let high Bool > count 10400
 	low || high
@@ -53,7 +53,7 @@ send stdout line
 let inRange true
 let total 0.0
 let fractions Range until 100000
-frame for fractions [ top index |
+frame forRange fractions [ top index |
 	top.random nextFloat
 	let fraction top.random.fraction
 	let below Bool < fraction 0.0

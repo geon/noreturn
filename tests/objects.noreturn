@@ -29,7 +29,7 @@ things keep 2.5
 # its own, so the Point case doesn't take it.
 let copy things
 let indexes Range until things.length
-frame for indexes [ { things } index |
+frame forRange indexes [ { things } index |
 	frame match things[index]
 		Int [ { things index } | things[index] + 1 ]
 		String [ { things index } | things[index] append "!" ]
@@ -54,7 +54,7 @@ line append isPoint append " " append isPoint3 append " " append isNil append " 
 send stdout line
 
 let points 0
-frame for things [ top thing |
+frame fold things [ top thing |
 	let found Bool is thing Point
 	top if found [ top | top.points + 1 ]
 ]

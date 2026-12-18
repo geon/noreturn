@@ -96,12 +96,12 @@ Float define potentialBetween [ potential bodies Bodies i Int j Int |
 
 Bodies define advance [ bodies dt Float |
 	let indexes Range until 5
-	frame for indexes [ { bodies dt } i |
+	frame forRange indexes [ { bodies dt } i |
 		let next i + 1
 		let others Range from next until 5
-		frame for others [ { bodies i dt } j | bodies attract i j dt ]
+		frame forRange others [ { bodies i dt } j | bodies attract i j dt ]
 	]
-	frame for indexes [ { dt bodies } index |
+	frame forRange indexes [ { dt bodies } index |
 		let dx dt
 		dx * bodies[index].vx
 		bodies[index].x + dx
@@ -119,7 +119,7 @@ let Floats Array of Float
 # The energy is summed into the receiver, total.0: a method changes only its receiver.
 Floats define energy [ total bodies Bodies |
 	let indexes Range until 5
-	frame for indexes [ { bodies total } i |
+	frame forRange indexes [ { bodies total } i |
 		let speedSquared bodies[i].vx
 		speedSquared * bodies[i].vx
 		let vySquared bodies[i].vy
@@ -133,7 +133,7 @@ Floats define energy [ total bodies Bodies |
 		total[0] + kinetic
 		let next i + 1
 		let others Range from next until 5
-		frame for others [ { bodies i total } j |
+		frame forRange others [ { bodies i total } j |
 			let potential Float potentialBetween bodies i j
 			total[0] - potential
 		]
@@ -160,7 +160,7 @@ let px 0.0
 let py 0.0
 let pz 0.0
 let indexes Range until 5
-frame for indexes [ { bodies px py pz } index |
+frame forRange indexes [ { bodies px py pz } index |
 	let bodyPx bodies[index].vx
 	bodyPx * bodies[index].mass
 	px + bodyPx
@@ -180,7 +180,7 @@ bodies[0].vz := 0.0 - pz
 
 let steps 250000
 let allSteps Range until steps
-frame for allSteps [ { bodies } step | bodies advance 0.01 ]
+frame forRange allSteps [ { bodies } step | bodies advance 0.01 ]
 
 let total Floats
 total push 0.0

@@ -42,7 +42,7 @@ Array define pushTwice [ items first Item second Item |
 ]
 Array define fill [ items count Int value Item |
 	let times Range until count
-	frame for times [ { items value } index | items push value ]
+	frame forRange times [ { items value } index | items push value ]
 ]
 
 let Ints Array of Int

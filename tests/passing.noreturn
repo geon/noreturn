@@ -9,7 +9,7 @@ let Numbers Generator of Int
 let Lines Generator of String
 
 # Strings from a Numbers pass out to the Lines stepping it, when it is made
-# (run goes to the first yield) and when for steps it.
+# (run goes to the first yield) and when fold steps it.
 let lines Lines run 0 [ total |
 	let numbers Numbers run 1 [ number |
 		yield "counting from 1"
@@ -18,12 +18,12 @@ let lines Lines run 0 [ total |
 		yield "and on"
 		yield number
 	]
-	frame for numbers [ pass number | pass.total + number ]
+	frame fold numbers [ pass number | pass.total + number ]
 	let line String
 	line append "total " append total
 	yield line
 ]
-frame for lines [ top line | send stdout line ]
+frame fold lines [ top line | send stdout line ]
 
 # Through one that doesn't name String either: Middle passes it on.
 let Middle Generator of Int
@@ -35,15 +35,15 @@ let outer Lines run Nil [ _ |
 			yield "deeper"
 			yield 6
 		]
-		frame for inner [ pass number | yield number ]
+		frame fold inner [ pass number | yield number ]
 	]
-	frame for middle [ pass number |
+	frame fold middle [ pass number |
 		let line String
 		line append "middle " append number
 		yield line
 	]
 ]
-frame for outer [ top line | send stdout line ]
+frame fold outer [ top line | send stdout line ]
 
 # Answered, two levels down, through a method that steps: the yield says
 # the answer is an Int, and Questions is answered with Ints. A request's
@@ -52,7 +52,7 @@ let Questions Generator of String Int
 let Relay Generator of Int
 let Asker Generator of Int
 Int define sumOf [ sum numbers Asker |
-	frame for numbers [ method number | method.sum + number ]
+	frame fold numbers [ method number | method.sum + number ]
 ]
 let questions Questions run Nil [ _ |
 	let middle Relay run 0 [ sum |
@@ -92,7 +92,7 @@ let names Names run Nil [ _ |
 			yield "name?" name
 			yield name.length
 		]
-		frame for asker [ pass number | pass.size := number ]
+		frame fold asker [ pass number | pass.size := number ]
 		yield size
 	]
 	let line String

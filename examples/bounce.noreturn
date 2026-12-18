@@ -56,10 +56,10 @@ let runs Range until iterations
 let ballIndexes Range until 100
 let steps Range until 50
 let allCorrect true
-frame for runs [ { ballIndexes steps allCorrect } run |
+frame forRange runs [ { ballIndexes steps allCorrect } run |
 	let seed 74755
 	let balls Balls
-	frame for ballIndexes [ { seed balls } index |
+	frame forRange ballIndexes [ { seed balls } index |
 		let ball Ball
 		seed nextRandom
 		ball.x := seed % 500
@@ -72,8 +72,8 @@ frame for runs [ { ballIndexes steps allCorrect } run |
 		balls push ball
 	]
 	let bounces 0
-	frame for steps [ { ballIndexes balls bounces } step |
-		frame for ballIndexes [ { balls bounces } index |
+	frame forRange steps [ { ballIndexes balls bounces } step |
+		frame forRange ballIndexes [ { balls bounces } index |
 			balls[index] bounce
 			frame if balls[index].bounced [ { bounces } | bounces + 1 ]
 		]

@@ -32,7 +32,7 @@ row := 0
 values[row] := 1                       # a copy of Int
 
 let total 0
-frame for order [ { total values } index |
+frame fold order [ { total values } index |
 	total + values[index]              # a destructured name
 	frame if true [ { values index } | values[index] + 0 ]
 ]

@@ -5,7 +5,7 @@ How the programs in `examples/`, `tests/`, `std/` and the prelude are written.
 ## Names
 
 Values have descriptive names: locals, parameters, receivers, block and case
-parameters, `for` variables and an actor's state.
+parameters, loop variables and an actor's state.
 
     let count 0                       not: let n 0
     Array define each [ items action Block | ... ]      not: [ items f Block ]
@@ -68,7 +68,7 @@ parameter names, then what it does:
   it, named for what it means:
 
   ```
-  frame for items [ method item |
+  frame fold items [ method item |
   	let small Bool < item method.limit
   	frame if small [ pass | pass.method.count + 1 ]
   ]

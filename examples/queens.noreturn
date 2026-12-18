@@ -18,7 +18,7 @@ let Board Record
 # Place a queen in the given column and every column after it, or leave the board as it was.
 Board define placeQueen [ board column Int |
 	let rows Range until 8
-	frame for rows [ { board column } row | board tryRow row column ]
+	frame forRange rows [ { board column } row | board tryRow row column ]
 ]
 
 # A queen at row and column, then the rest after it, if it fits and the board
@@ -58,14 +58,14 @@ let tries Range until 10
 let rows Range until 8
 let diagonals Range until 16
 let allCorrect true
-frame for runs [ { tries rows diagonals allCorrect } run |
-	frame for tries [ { rows diagonals allCorrect } try |
+frame forRange runs [ { tries rows diagonals allCorrect } run |
+	frame forRange tries [ { rows diagonals allCorrect } try |
 		let board Board
-		frame for rows [ { board } index |
+		frame forRange rows [ { board } index |
 			board.freeRows push true
 			board.queenRows push -1
 		]
-		frame for diagonals [ { board } index |
+		frame forRange diagonals [ { board } index |
 			board.freeMaxs push true
 			board.freeMins push true
 		]

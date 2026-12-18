@@ -24,7 +24,7 @@ point.x := 3
 point.y := 4
 let shapes Shapes
 shapes push 7 push point push "seven" push nil
-frame for shapes [ top shape |
+frame fold shapes [ top shape |
 	let text String
 	text describe shape
 	send top.stdout text
@@ -33,7 +33,7 @@ frame for shapes [ top shape |
 # Only some cases, with else; counting ends at the first String.
 let count 0
 let counting true
-frame for shapes [ { counting count } shape |
+frame fold shapes [ { counting count } shape |
 	frame if counting [ { shape counting count } |
 		frame match shape
 			String [ { counting } | counting := false ]
@@ -47,7 +47,7 @@ send stdout line
 # An Object: else is required.
 let things Things
 things push 1.5 push point push "x" push true
-frame for things [ _ thing |
+frame fold things [ _ thing |
 	let said String
 	frame match thing
 		Float [ { said thing } | said append "Float " append thing ]

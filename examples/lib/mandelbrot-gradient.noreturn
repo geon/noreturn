@@ -49,7 +49,7 @@ stops
 Image define addGradient [ picture stops Oklabs count Int |
 	let floatCount Float fromInt count
 	let shades Range until count
-	frame for shades [ { floatCount stops picture } shade |
+	frame forRange shades [ { floatCount stops picture } shade |
 		let position Float fromInt shade / floatCount
 		let color Oklab gradientAt stops position
 		let srgb Srgb fromOklab color

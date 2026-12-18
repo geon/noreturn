@@ -22,7 +22,7 @@ let echo Address run Nil [ _ |
 		receive message sender
 		let sum base                # a top-level value of the file
 		let found false
-		frame for actor.items [ actor item |
+		frame fold actor.items [ actor item |
 			frame unless actor.found [ pass |     # the items up to the 4
 				pass.actor.sum + pass.item
 				pass.actor.found == pass.item 4

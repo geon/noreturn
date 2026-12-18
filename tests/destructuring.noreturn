@@ -16,14 +16,14 @@ let Ints Array of Int
 let total 0
 let squares Ints
 squares push 1 push 4 push 9
-frame for squares [ { total } square | total + square ]
+frame fold squares [ { total } square | total + square ]
 
 # Three frames deep: the innermost block changes the outermost variable.
 let found false
 let rows Range until 3
-frame for rows [ { found } row |
+frame forRange rows [ { found } row |
 	let columns Range until 3
-	frame for columns [ { found row } column |
+	frame forRange columns [ { found row } column |
 		let diagonal Bool == row column
 		frame if diagonal [ { found } | found := true ]
 	]
@@ -33,7 +33,7 @@ frame for rows [ { found } row |
 let count 0
 let limit 5
 let numbers Range until 10
-frame for numbers [ { * } number |
+frame forRange numbers [ { * } number |
 	let small Bool < number limit
 	frame if small [ { * } | count + 1 ]
 ]

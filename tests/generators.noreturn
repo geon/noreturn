@@ -17,10 +17,10 @@ let fibs Numbers run 0 [ number limit Int |
 ] 100
 
 let line String
-frame for fibs [ top number | top.line append number append " " ]
+frame fold fibs [ top number | top.line append number append " " ]
 send stdout line
 
-# for stepped a copy: fibs is still at its first number.
+# fold stepped a copy: fibs is still at its first number.
 line := ""
 line append fibs.yielded append " " append fibs.done
 send stdout line
@@ -42,13 +42,13 @@ line := ""
 line append totals.yielded append " " append saved.yielded
 send stdout line
 
-# Strings held across a yield: the words, and the array for steps through.
+# Strings held across a yield: the words, and the array fold steps through.
 let Strings Array of String
 let Words Generator of String
 let words Words run "" [ word text String |
 	let parts Strings
 	parts split text " "
-	frame for parts [ pass part | yield part ]
+	frame fold parts [ pass part | yield part ]
 ] "the quick brown fox"
 words step
 let rest words
@@ -57,7 +57,7 @@ line := ""
 line append words.yielded append " " append rest.yielded
 send stdout line
 line := ""
-frame for rest [ top word | top.line append word append "," ]
+frame fold rest [ top word | top.line append word append "," ]
 send stdout line
 
 # Records, yielded by value; a generator stepped inside another's block; and
@@ -69,8 +69,8 @@ let Point Record
 let Points Generator of Point
 let ten Range until 4
 let corners Points run Point [ point side Int |
-	let sides Numbers run 0 [ number limit Range | frame for limit [ pass index | yield index ] ] ten
-	frame for sides [ pass index |
+	let sides Numbers run 0 [ number limit Range | frame forRange limit [ pass index | yield index ] ] ten
+	frame fold sides [ pass index |
 		pass.point.x := index * pass.side
 		pass.point.name := ""
 		pass.point.name append "p" append index
@@ -80,14 +80,14 @@ let corners Points run Point [ point side Int |
 let more corners
 corners step
 let first corners.yielded
-frame for more [ top point | top.line := ""; top.line append point; send stdout top.line ]
+frame fold more [ top point | top.line := ""; top.line append point; send stdout top.line ]
 line := ""
 line append first append " " append corners.yielded
 send stdout line
 
 let evens Numbers run 0 [ number range Range | range each [ index | index * 2; yield index ] ] ten
 line := ""
-frame for evens [ top even | top.line append even append " " ]
+frame fold evens [ top even | top.line append even append " " ]
 send stdout line
 
 # A generator stepped by an actor, which gets it in a message: the copy it

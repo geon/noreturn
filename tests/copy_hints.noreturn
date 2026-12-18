@@ -47,13 +47,13 @@ bag add 2
 
 let e Ints
 e push 0
-frame for grid [ { e } line |
+frame fold grid [ { e } line |
 	let before e
 	e push 1                        # copies: before holds it, each time round
 ]
 e push 1                            # before is gone
 
-frame for a [ { a } number |
+frame fold a [ { a } number |
 	a push number                   # copies: the loop holds a until it ends
 ]
 a push 4

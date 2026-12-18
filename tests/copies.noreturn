@@ -54,7 +54,7 @@ let Things Array of Object
 let things Things
 things push score push count
 let kinds String
-frame for things [ { kinds } thing |
+frame fold things [ { kinds } thing |
 	frame match thing
 		Player [ { kinds } | kinds append "Player " ]
 		Int [ { kinds } | kinds append "Int " ]

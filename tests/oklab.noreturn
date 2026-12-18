@@ -27,7 +27,7 @@ let blue Srgb fromHex 0x0000FF
 let black Srgb fromHex 0x000000
 colors push white push red push green push blue push black
 
-frame for colors [ top color |
+frame fold colors [ top color |
 	let lab Oklab fromSrgb color
 	let back Srgb fromOklab lab
 	let same Bool == back color

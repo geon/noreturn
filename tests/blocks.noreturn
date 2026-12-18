@@ -35,7 +35,7 @@ squares each [ square | count + square ]
 let seen 0
 ten each [ number | seen + number ]
 let nested 0
-nested fold ten [ total i | let inner 0; frame for ten [ pass j | pass.inner + pass.i * j ]; total + inner ]
+nested fold ten [ total i | let inner 0; frame forRange ten [ pass j | pass.inner + pass.i * j ]; total + inner ]
 let bump 5
 let bumped 0
 bumped fold ten [ total number | bump + 1; total + bump ]
@@ -44,7 +44,7 @@ self push 1 push 2
 self fold self [ copy element | copy push element ]
 Point define spread [ point factor Int |
 	let spreadTags Ints
-	frame for point.tags [ method tag | let spreadTag tag * method.factor + method.point.x; method.spreadTags push spreadTag ]
+	frame fold point.tags [ method tag | let spreadTag tag * method.factor + method.point.x; method.spreadTags push spreadTag ]
 	point.tags := spreadTags
 ]
 let spreadPoint points[0]
@@ -61,7 +61,7 @@ send stdout line
 # item do action index: action runs on item, with index. The method is compiled once for each block.
 Ints define twice [ items action Block |
 	let index 0
-	frame for items [ method item |
+	frame fold items [ method item |
 		item do method.action method.index
 		method.items put method.index item
 		method.index + 1
@@ -69,7 +69,7 @@ Ints define twice [ items action Block |
 ]
 # A block goes on, to other methods and, in a frame, into blocks.
 Points define shifted [ items offset Point action Block |
-	frame for items [ method point |
+	frame fold items [ method point |
 		point.x + method.offset.x
 		point do method.action
 	]

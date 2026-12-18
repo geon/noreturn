@@ -52,7 +52,7 @@ counted slots of each frame, but C compilers keep variables where they like.
   coroutine library, no 8 MB stack reservation and guard page per actor, so
   millions of actors cost little. Waiting on I/O is the same thing.
 - **Generators.** A source written as a plain loop that hands out one
-  element at a time, for `each` and `for` to step through, without building
+  element at a time, for `each` and `fold` to step through, without building
   an array first.
 - **Backtracking.** Search written as choices (`amb`), going back to the last
   choice on failure. examples/queens undoes its board by hand; with value
@@ -128,8 +128,8 @@ parameters, as with `do`, since a block sees nothing around it:
   answer must be of the class's answer class; a generator answered with
   nothing is stepped with `gen step`. Stepping one that is done stops the
   program.
-- `for` steps a generator answered with nothing, once per yielded value:
-  `frame for fibs [ pass number | ... ]`. No array is built.
+- `fold` steps a generator answered with nothing, once per yielded value:
+  `frame fold fibs [ pass number | ... ]`. No array is built.
 - A generator is a value: `let saved lexer` is a copy that goes on from the
   same point, independently. Lookahead is stepping a copy; backtracking is
   `lexer := saved`. This is the multi-shot continuation, and it costs a

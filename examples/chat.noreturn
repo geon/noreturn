@@ -30,10 +30,10 @@ let room Room run Nil [ _ |
 		receive message
 		frame match message
 			Connection [ { members message } | members push message ]
-			String [ { members message } | frame for members [ { message } member | send member message ] ]
+			String [ { members message } | frame fold members [ { message } member | send member message ] ]
 			Leave [ { members message } |
 				let staying Connections
-				frame for members [ { message staying } member |
+				frame fold members [ { message staying } member |
 					let other Bool != member message.connection
 					frame if other [ { staying member } | staying push member ]
 				]

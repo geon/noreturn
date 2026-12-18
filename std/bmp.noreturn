@@ -56,22 +56,22 @@ String define appendBMP [ out picture Image |
 	out pushLittleEndian colors 4
 	out pushLittleEndian 0 4
 	# The palette: blue, green, red, 0.
-	frame for picture.palette [ { out } color | out push color.b push color.g push color.r push 0 ]
+	frame fold picture.palette [ { out } color | out push color.b push color.g push color.r push 0 ]
 	# The pixels, the bottom row first.
 	let last height
 	last - 1
 	let rows Range from last until -1 by -1
 	let columns Range until width
 	let pad Range until padding
-	frame for rows [ { width columns out picture pad } y |
+	frame forRange rows [ { width columns out picture pad } y |
 		let start y
 		start * width
-		frame for columns [ { start out picture } x |
+		frame forRange columns [ { start out picture } x |
 			let index start
 			index + x
 			out push picture.pixels[index]
 		]
-		frame for pad [ { out } byte | out push 0 ]
+		frame forRange pad [ { out } byte | out push 0 ]
 	]
 ]
 

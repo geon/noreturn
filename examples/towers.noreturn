@@ -43,11 +43,11 @@ let iterations 300
 let runs Range until iterations
 let disks Range from 13 until -1 by -1      # 13 down to 0: the largest disk first
 let allCorrect true
-frame for runs [ { disks allCorrect } run |
+frame forRange runs [ { disks allCorrect } run |
 	let towers Towers
 	towers.valid := true
 	towers.piles push Pile push Pile push Pile
-	frame for disks [ { towers } disk | towers.piles[0] push disk ]
+	frame forRange disks [ { towers } disk | towers.piles[0] push disk ]
 	towers moveDisks 13 0 1
 	let wrong Bool != towers.moves 8191
 	frame if wrong [ { allCorrect } | allCorrect := false ]

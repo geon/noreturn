@@ -33,7 +33,7 @@ Permuter define permute [ permuter size Int |
 let iterations 2000
 let runs Range until iterations
 let allCorrect true
-frame for runs [ { allCorrect } run |
+frame forRange runs [ { allCorrect } run |
 	let permuter Permuter
 	permuter.elements push 0 push 0 push 0 push 0 push 0 push 0
 	permuter permute 6

@@ -12,12 +12,12 @@ let Words Generator of String
 String define yieldWords [ text |
 	let parts Strings
 	parts split text " "
-	frame for parts [ pass part | yield part ]
+	frame fold parts [ pass part | yield part ]
 ]
 
 let words Words run "one two three" [ text | text yieldWords ]
 let line String
-frame for words [ top word | top.line append "<" append word append ">" ]
+frame fold words [ top word | top.line append "<" append word append ">" ]
 send stdout line
 
 # `disks hanoi from to via`: the moves that take disks from peg from to peg
@@ -35,7 +35,7 @@ Int define hanoi [ disks from Int to Int via Int |
 
 let moves Numbers run 3 [ disks | disks hanoi 1 3 2 ]
 line := ""
-frame for moves [ top move | top.line append move append " " ]
+frame fold moves [ top move | top.line append move append " " ]
 send stdout line
 
 # A copy taken three moves in, deep in the recursion, goes on on its own.
@@ -46,7 +46,7 @@ let rest moves
 moves step
 line := ""
 line append moves.yielded append " | "
-frame for rest [ top move | top.line append move append " " ]
+frame fold rest [ top move | top.line append move append " " ]
 send stdout line
 
 # A method that yields on an element of an array: the element is copied
@@ -69,12 +69,12 @@ let ticks Numbers run Counters [ counters |
 	counters[0] tick
 	let total counters[0].count * 10 + counters[1].count
 	yield total
-	frame for counters [ pass counter | yield counter.name.length ]
+	frame fold counters [ pass counter | yield counter.name.length ]
 ]
 ticks step
 let other ticks
-frame for ticks [ top value | top.line := ""; top.line append "ticks " append value; send stdout top.line ]
-frame for other [ top value | top.line := ""; top.line append "other " append value; send stdout top.line ]
+frame fold ticks [ top value | top.line := ""; top.line append "ticks " append value; send stdout top.line ]
+frame fold other [ top value | top.line := ""; top.line append "other " append value; send stdout top.line ]
 
 # One method, two generator classes: each gets its own version.
 Int define countTo [ number limit Int |
@@ -87,7 +87,7 @@ let Totals Generator of Int Int
 let counting Numbers run 0 [ number | number countTo 3 ]
 let answered Totals run 0 [ number | number countTo 2 ]
 line := ""
-frame for counting [ top number | top.line append number append " " ]
+frame fold counting [ top number | top.line append number append " " ]
 line append answered.yielded
 answered step 7
 line append " " append answered.yielded

@@ -99,7 +99,7 @@ The compiler checks classes before the program runs. A method declares the class
 receive message
 frame match message
 	Address [ { members message } | members push message ]
-	String [ { members message } | frame for members [ { message } member | send member message ] ]
+	String [ { members message } | frame fold members [ { message } member | send member message ] ]
 	else [ _ | ]                    # an Object can be anything: its match needs an else
 ```
 
@@ -133,7 +133,7 @@ What every class of a closed Object has is reached on the union itself: a field 
 
 The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
 
-Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `while` and `for` are C loops calling their blocks directly, and a method is one C function per class it is used on.
+Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `while`, `forRange` and `fold` are C loops calling their blocks directly, and a method is one C function per class it is used on.
 
 ## Numbers
 
@@ -200,14 +200,14 @@ All of them are prelude methods, written with `do` (see Blocks and methods), and
 A block can change only its receiver. When a loop has to change several variables as it goes, its receiver is `frame`, the variables around it (see Frames):
 
 ```
-frame for runs [ top run |
+frame forRange runs [ top run |
 	...
 	let wrong Bool != count 669
 	top if wrong [ top | top.allCorrect := false ]
 ]
 ```
 
-`for` steps through a copy of the source, so changing the array inside doesn't change the steps. `for` over a `Range` is a plain C `for` over its three Ints.
+`forRange` steps through a `Range`'s Ints, a plain C `for` over its three Ints. An array or a generator is stepped through with `fold`, `each`, `map` and the rest, which take it as a value: they step through it as it was given, so changing the array inside doesn't change the steps.
 
 ## Strings
 
@@ -226,7 +226,7 @@ space isSpace text[0]             # a space, a tab, a carriage return or a newli
 
 These are methods written in noreturn, in `prelude.noreturn`, not built into the compiler. So they take what their parameters declare: a String received as an Object is taken out with `match` before it is passed. `split` with an empty separator gives the whole text as one piece. A `slice` outside the text stops the program at the first byte it can't read. Float's `parse` is C text: reading a Float exactly needs C.
 
-A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text[0]`, `push`, `pop`, `put`, `swap`, `concat`, `clear`, `fastMap`, `filter`, and `each`, `map`, `find`, `fold` and `for`. A Byte is a class of its own, 0 to 255, for variables and fields too. It goes wherever an Int does, losing nothing, but an Int becomes a Byte only explicitly: `let low Byte fromInt 300` keeps the low 8 bits, 44, and `fromFloat` drops the fraction first. An Int literal from 0 to 255 is stored as it is (`text[0] := 72`); `text push 300` is a compile error, as is pushing any Int variable. Arithmetic on a Byte wraps modulo 256: a byte holding 0 becomes 255 after `- 1`. So reading a byte gives a Byte: to do arithmetic that may go below 0 or above 255, take it as an Int: `let digit Int := text[index]`. A String can't be copied into a class of its own yet.
+A `String` is an `Array of Byte`, so everything an array does works on its bytes: `text[0]`, `push`, `pop`, `put`, `swap`, `concat`, `clear`, `fastMap`, `filter`, and `each`, `map`, `find` and `fold`. A Byte is a class of its own, 0 to 255, for variables and fields too. It goes wherever an Int does, losing nothing, but an Int becomes a Byte only explicitly: `let low Byte fromInt 300` keeps the low 8 bits, 44, and `fromFloat` drops the fraction first. An Int literal from 0 to 255 is stored as it is (`text[0] := 72`); `text push 300` is a compile error, as is pushing any Int variable. Arithmetic on a Byte wraps modulo 256: a byte holding 0 becomes 255 after `- 1`. So reading a byte gives a Byte: to do arithmetic that may go below 0 or above 255, take it as an Int: `let digit Int := text[index]`. A String can't be copied into a class of its own yet.
 
 ## Formatting
 
@@ -316,7 +316,8 @@ frame if found [ pass | ... ]
 frame ifElse ok [ pass | ... ] [ pass | ... ]
 frame unless done [ pass | ... ]
 frame while [ more pass | ... ] [ pass | ... ]   # the first block sets more; the second runs while it is true
-frame for numbers [ pass number | ... ]          # number is each element in turn
+frame forRange rows [ pass y | ... ]            # y is each Int of the Range in turn
+frame fold numbers [ pass number | ... ]         # number is each element in turn
 frame loop [ pass | ... ]                        # for good: an actor serving messages
 frame match shape  Circle [ { shape } | ... ]  else [ _ | ... ]   # shape is a Circle in its case
 ```
@@ -324,7 +325,7 @@ frame match shape  Circle [ { shape } | ... ]  else [ _ | ... ]   # shape is a C
 A condition is any Bool: a variable, a field, `true`. A comparison is a message to a Bool, which becomes its result: `small < count 10` sets `small`. The same goes for `>`, `<=`, `>=`, `==`, `!=`, and `is`, which tests a class: `isPoint is v Point`. `==` and `!=` compare what two values of the same class hold: records, arrays and Strings element by element. A `Bool` used as a value is `false`, so a condition is usually one line before its statement:
 
 ```
-frame for items [ method item |
+frame fold items [ method item |
 	let small Bool < item 10
 	frame if small [ pass | pass.method.count + 1 ]
 ]
@@ -337,7 +338,7 @@ frame for items [ method item |
 A block can destructure its receiver instead of naming it: `{ count limit }` in the receiver's place gives the block those variables of the frame (or fields of a record) by name, and `{ * }` gives it all of them. Changing one changes the receiver's. A nested block destructures the names its enclosing block destructured too, so no `pass.method` chains build up:
 
 ```
-frame for items [ { count limit } item |
+frame fold items [ { count limit } item |
 	let small Bool < item limit
 	frame if small [ { count } | count + 1 ]
 ]
@@ -376,7 +377,7 @@ let fibs Numbers run 0 [ number limit Int |
 	]
 ] 100
 
-frame for fibs [ top number | ... ]   # 0 1 1 2 3 ... 89
+frame fold fibs [ top number | ... ]  # 0 1 1 2 3 ... 89
 fibs step                             # on to its next yield
 let now fibs.yielded                  # 1; fibs.done is true once the block has ended
 ```
@@ -430,7 +431,7 @@ let room Room run Nil [ _ |
 		receive message           # a RoomMessage
 		frame match message
 			Address [ { members message } | members push message ]
-			String [ { members message } | frame for members [ { message } member | send member message ] ]
+			String [ { members message } | frame fold members [ { message } member | send member message ] ]
 			Leave [ { members message } | ... ]
 	]
 ]

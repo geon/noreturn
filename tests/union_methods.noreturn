@@ -37,7 +37,7 @@ let state State
 state restart
 let turns Range until 5
 let said String
-frame for turns [ { state said } turn |
+frame forRange turns [ { state said } turn |
 	frame match state
 		Playing [ { state said } |
 			said append state.left append " "

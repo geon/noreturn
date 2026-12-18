@@ -31,7 +31,7 @@ let room RoomAddress run Nil [ _ |
 		frame match message
 			String [ { state message } |
 				state.messages push message
-				frame for state.waiting [ { state } reader | send reader state.messages ]
+				frame fold state.waiting [ { state } reader | send reader state.messages ]
 				state.waiting := Addresses
 			]
 			Int [ { state sender message } |
@@ -89,7 +89,7 @@ Response define route [ response request Request |
 		frame if ahead [ { after } | after := 0 ]
 		response.body append messages.length
 		let newer Range from after until messages.length
-		frame for newer [ { response messages } index | response.body append "\n" append messages[index] ]
+		frame forRange newer [ { response messages } index | response.body append "\n" append messages[index] ]
 	] [ { response request } |
 		response.status := 404
 		response.body append "nothing at " append request.path append "\n"

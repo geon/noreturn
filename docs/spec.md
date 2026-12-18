@@ -34,7 +34,7 @@ operations on it, the built-in messages.
 | Bool           | true or false                           | `! && \|\|`, and the comparisons below     |
 | Byte           | 0 to 255, in one byte, wrapping         | `+ - * / %`, `fromInt`, `fromFloat`        |
 | Address        | a reference to a mailbox                | `actor`                                    |
-| Generator      | a block run part way, stopped at a yield | `run`, `step`, `.yielded`, `.done`, `for`  |
+| Generator      | a block run part way, stopped at a yield | `run`, `step`, `.yielded`, `.done`, `fold` |
 | Array          | elements of one class, growable         | `push pop put swap concat clear`, paths, iteration |
 | Record         | named fields, each of one class         | paths                                      |
 | Object         | a box: any value, with its class        | `match`                                    |
@@ -177,13 +177,13 @@ is the current one. A frame is a value whose fields are its variables, so a
 block that is given a frame as its receiver changes that frame's variables:
 
     Int define countSmall [ count numbers Ints limit Int |
-        frame for numbers [ method number |
+        frame fold numbers [ method number |
             let small Bool < number method.limit
             frame if small [ pass | pass.method.count + 1 ]
         ]
     ]
 
-Inside the `for` block, `frame` is that block's own frame: `method`,
+Inside the `fold` block, `frame` is that block's own frame: `method`,
 `number` and `small`. The `if` block reaches the method's variables through
 it, `pass.method.count`. A frame is never copied: it goes where a receiver
 goes, or as an argument that is only read, but not both in one message.
@@ -198,7 +198,7 @@ changing it changes the receiver. A frame's destructured names are its
 variables too, for a block nested in it, so nesting doesn't build chains:
 
     Int define countSmall [ count numbers Ints limit Int |
-        frame for numbers [ { count limit } number |
+        frame fold numbers [ { count limit } number |
             let small Bool < number limit
             frame if small [ { count } | count + 1 ]
         ]
@@ -242,13 +242,15 @@ receiver:
                                                  before each pass, the first block sets more,
                                                  a Bool that starts false; the second runs
                                                  while it is true
-    frame for numbers [ pass number | ... ]      the block once per element, in order
+    frame forRange rows [ pass y | ... ]         the block once per Int of the Range, in order
+    frame fold numbers [ pass number | ... ]     the block once per element, in order
     frame loop [ pass | ... ]                    the block again and again, for good
 
 Their receiver is often `frame`, but any value will do: `count if found [
 count | count + 1 ]`. A condition is a Bool, set beforehand:
-`let small Bool < number limit`. The source of `for` is an Array, a String or
-a Range.
+`let small Bool < number limit`. `forRange` takes a Range. `fold` takes an
+Array, a String, a Range or a generator, as a value: it steps through it as it
+was given, whatever the block changes.
 
 `match` takes an Object or a closed Object, a variable or a path, and runs the
 first case naming its class exactly, on its receiver:
@@ -397,13 +399,13 @@ other. `Generator of Y` yields values of class Y and is stepped with nothing;
   of its block. `gen.yielded` is what it last yielded (its class's prototype
   before any), and `gen.done` is true once the block has ended. Stepping one
   that has ended stops the program.
-- `frame for gen [ pass value | ... ]` steps a copy once per value it yields,
+- `frame fold gen [ pass value | ... ]` steps a copy once per value it yields,
   for a generator stepped with nothing; gen stays as it was.
 - A copy goes on from where it was, independently: `let saved gen`, then
   stepping either leaves the other as it was. Copies share it until one is
   stepped, which copies it first.
 - A yield of a class the generator's class doesn't name passes out: whoever
-  steps the generator (`run`, `step` or `for`) yields it in turn, to the
+  steps the generator (`run`, `step` or a `fold` over it) yields it in turn, to the
   generator running that code, and steps it again with the answer that comes
   back. It goes out to the nearest generator whose class names its class,
   whose driver answers it. The yield says what the answer is: in

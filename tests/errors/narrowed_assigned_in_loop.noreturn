@@ -6,7 +6,7 @@ shape := 1
 let times Range until 3
 frame match shape
 	Int [ { shape times } |
-		frame for times [ { shape } index |
+		frame forRange times [ { shape } index |
 			shape + 1
 			shape := "many"
 		]

@@ -84,6 +84,10 @@ def dedent_c(text):
     return [l[margin:].rstrip() for l in lines]
 
 
+# Control statements that change variables they name: which arguments.
+CHANGED_BY_CONTROL = {"for": (0,), "receive": (0, 1), "call": (2,), "yield": (1,)}
+
+
 def changed_names(stmts, acc):
     """Every variable a frame's statements change: the root of a statement's
     receiver, a let's target or a for's variable, in bodies too."""
@@ -470,23 +474,11 @@ class Emitter:
         return f"g{self.checker.scopes.index(scope)}_{name}"
 
     def shared_lines(self):
-        """NrShared: the main program's top-level values that methods read, and
-        the copies actors take of them when they are started, so an actor's
-        methods never read what another actor is changing."""
+        """NrShared: the top-level values that methods, blocks, actors and other
+        files read. None of them changes after its let, so every actor reads
+        the one value, without a copy or a count."""
         members = " ".join(f"{ct} {m};" for m, ct, _ in self.shared)
-        held = [(m, self.managed(t)) for m, _, t in self.shared if self.managed(t)]
-        return ([f"struct NrShared {{ char unused; {members} }};",
-                "static NrShared nr_shared_main;",
-                "NR_FN NrShared *nr_shared(void) {",
-                "    NrShared *s = nr_actor_shared();",
-                "    return s ? s : &nr_shared_main;",
-                "}",
-                "NR_FN NrShared *nr_shared_copy(void) {",
-                "    NrShared *c = nr_alloc(sizeof *c);",
-                "    *c = *nr_shared();"]
-                + [f"    {fn}_retain(c->{m});" for m, fn in held] + ["    return c;", "}",
-                "NR_FN void nr_shared_free(NrShared *s) {"]
-                + [f"    {fn}_release(s->{m});" for m, fn in held] + ["    free(s);", "}"])
+        return [f"struct NrShared {{ char unused; {members} }};", "static NrShared nr_shared_main;"]
 
     def block_frame(self, t, line):
         """The Frame of a block's C function, generated the first time it is
@@ -772,6 +764,13 @@ class Frame:
             t = self.scope.lookup(name)
             if t is None:
                 raise CompileError(line, f"'{name}' is used before its let")
+            top = self.scope
+            while top.parent is not None:
+                top = top.parent
+            if name in self.em.comp.top_changes[self.em.checker.scopes.index(top)]:
+                raise CompileError(line, f"'{name}' changes after its let at the top level, so only the top "
+                                         f"level sees it, not methods or blocks: give it to them as an argument, "
+                                         f"or through the frame")
             self.captures[name] = t
             if is_block(t):  # a block's Block parameter, or one it uses: passed on like one
                 self.block_params[name] = self.em.block_frame(t, line)
@@ -1403,7 +1402,7 @@ class Frame:
         member = {state: "state"}
         member.update((c, f"c{k}") for k, (c, _) in enumerate(copies))
         held = [(state, st)] + copies
-        members = ["NrFrame h;"] + [f"{self.em.ctype(t, line)} {member[c]};" for c, t in held] + ["NrShared *shared;"]
+        members = ["NrFrame h;"] + [f"{self.em.ctype(t, line)} {member[c]};" for c, t in held]
         self.em.types.append(f"typedef struct {{ {' '.join(members)} }} {env};")
         given = ["&e->state"] + [f"&e->{member[c]}" if self.classes.is_record(t) else f"e->{member[c]}"
                                  for c, t in copies]
@@ -1416,7 +1415,7 @@ class Frame:
         else:
             lines += [f"    {call};"]
         lines += [f"    {fn_}_release(e->{m});" for fn_, m in managed]
-        lines += ["    nr_shared_free(e->shared);", "    return NR_DONE;", "}"]
+        lines += ["    return NR_DONE;", "}"]
         # Dropped only if the program ends while it runs: what it holds goes too.
         lines += [f"static void {run}_drop(NrFrame *f) {{", f"    {env} *e = ({env} *)f; (void)e;"]
         lines += [f"    {fn_}_release(e->{m});" for fn_, m in managed] + ["}"]
@@ -1427,9 +1426,7 @@ class Frame:
         for c, t in held:
             fn_ = self.em.managed(t)
             self.emit(f"{e}->{member[c]} = {c};" + (f" {fn_}_retain({c});" if fn_ else ""), depth + 1)
-        # The actor's own copy of the top-level values its methods read, as its starter sees them.
-        self.emit(f"{e}->shared = nr_shared_copy();", depth + 1)
-        self.emit(f"nr_run({p}, nr_actor_new(&{e}->h), {e}->shared); }}", depth)
+        self.emit(f"nr_run({p}, nr_actor_new(&{e}->h)); }}", depth)
 
     def gen_generator_run(self, p, t, args, line, depth):
         """generator run value [ v a b | ... ] a b: a new generator, whose first
@@ -2025,14 +2022,11 @@ class Frame:
             else:
                 out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         # A method's copy of a top-level value, taken as it starts; a block's
-        # copy of a value it changes. A frame that doesn't wait borrows one it
-        # only reads, as it does an argument: nothing else can change or free
-        # the global while the frame runs, since other actors read their own
-        # copies, the top level waits for the frame, and the frame's blocks
-        # take copies of their own. One that waits, a generator perhaps, may
-        # still hold it when the top level goes on: it retains its copy.
+        # copy of a value it changes. A frame borrows one it only reads, as it
+        # does an argument: the value never changes after its let, and globals
+        # are never freed. One it changes is its own: it retains it.
         mine = [n for n, t in self.captures.items() if not is_block(t) and (not self.block or n in self.changed)]
-        owned_captures = [n for n in mine if n in self.changed or self.waits]
+        owned_captures = [n for n in mine if n in self.changed]
         for name in mine:
             t = self.vtype(name, 0)
             if not self.block:
@@ -2043,7 +2037,7 @@ class Frame:
                     raise not_yet(0, f"{name}: a top-level value first read by a format only a box needs")
                 members.append((self.em.ctype(t, 0), f"v_{name}"))
                 out.append(f"    {F or self.em.ctype(t, 0) + ' '}v_{name} = "
-                           f"nr_shared()->{self.em.shared_member(found, name)};"
+                           f"nr_shared_main.{self.em.shared_member(found, name)};"
                            + ("" if F else f" (void)v_{name};"))  # changed only, perhaps: its own copy
             elif self.classes.is_record(t):
                 members.append((self.em.ctype(t, 0), f"v_{name}"))
@@ -2119,7 +2113,79 @@ class Frame:
         return lines
 
 
+def top_level_changes(checker):
+    """For each file, the top-level values that change after their let: the
+    main program's own variables, which only its top level sees. A value
+    nothing changes is a constant, which methods, blocks, actors and the files
+    importing it read, all from one place. A message changes its receiver if
+    it is built in or a body of it may (the copy analysis's summaries); a block
+    changes a top-level value through the frame, by a name it destructures or
+    a path through one of its parameters, not one it reads directly, which is
+    its own copy."""
+    from noreturn_copies import Walk
+    walk = Walk(checker)
+
+    def changing(msgs):
+        return any(m.name is not None and (m.name not in walk.names or walk.receiver_changes.get(m.name))
+                   for m in msgs)
+
+    def scan(stmts, names, found, block=None):
+        for s in stmts:
+            kind = s.target[0]
+            if kind in ("class", "import"):
+                continue
+            if kind == "control":
+                for m in s.msgs:
+                    named = CHANGED_BY_CONTROL.get(m.name, ())
+                    found.update(a.val for k, a in enumerate(m.args)
+                                 if k in named and a.kind == "name" and reaches(a.val, names, block))
+                    if m.name == "c":  # C text may change any variable it names
+                        found.update(n for n in c_names(m.args[0].val) if reaches(n, names, block))
+            elif not s.let and changing(s.msgs):
+                root = s.target[1]
+                if reaches(root, names, block):
+                    found.add(root)
+                elif kind == "path" and block is not None and root in block[0]:
+                    first = s.target[2][0] if s.target[2] else None
+                    if isinstance(first, str) and first in names:
+                        found.add(first)  # pass.inside + 1
+            for m in s.msgs:
+                for a in m.args:
+                    if a.kind == "block":
+                        params, body = a.val
+                        if params is None:
+                            scan(body, names, found, block)
+                        else:
+                            destructured = set()
+                            for given in a.destructures.values():
+                                destructured |= names if given == "*" else set(given)
+                            scan(body, names, found, (set(params), destructured))
+
+    def reaches(name, names, block):
+        """Whether name, changed here, is the top-level value: at the top
+        level, or in a block that destructured it."""
+        return name in names and (block is None or name in block[1])
+
+    changes = []
+    for module, scope in zip(checker.modules, checker.scopes):
+        names = {n for n in scope.vars if not n[0].isupper()}
+        found = set()
+        scan(module.stmts, names, found)
+        changes.append(found)
+    for module in checker.modules:
+        for s in module.stmts:
+            if s.target[0] == "import":
+                _, exporter, pairs = s.target
+                for name, _ in pairs:
+                    if name in changes[exporter]:
+                        raise CompileError(s.line, f"{name} changes after its let in "
+                                                   f"{checker.modules[exporter].label}, so only that file's "
+                                                   f"top level sees it: a value other files import never changes")
+    return changes
+
+
 def generate(comp, runtime):
+    comp.top_changes = top_level_changes(comp.checker)
     waiting = set()
     while True:
         em = Emitter(comp, frozenset(waiting))

@@ -138,7 +138,6 @@ Reasons define entry [ table code Int text String |
 ]
 
 let reasons Reasons
-reasons
 	entry 200 "OK"
 	entry 201 "Created"
 	entry 204 "No Content"

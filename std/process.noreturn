@@ -21,14 +21,18 @@ Process define exit [ program status Int |
 	` fflush(stdout); fflush(stderr); exit((int)$status); `
 ]
 
-let process Process
-let argumentCount Int
-` $argumentCount = nr_argc; `
-let index 1
-frame while [ more top | more < top.index top.argumentCount ] [ { index process } |
-	let position index
-	let argument String
-	` nr_str_append(&$argument, nr_argv[$position], (long)strlen(nr_argv[$position])); `
-	process.arguments push argument
-	index + 1
+# The command line's arguments, read once: process never changes after.
+Process define fromCommandLine [ program |
+	let argumentCount Int
+	` $argumentCount = nr_argc; `
+	let index 1
+	frame while [ more top | more < top.index top.argumentCount ] [ { index program } |
+		let position index
+		let argument String
+		` nr_str_append(&$argument, nr_argv[$position], (long)strlen(nr_argv[$position])); `
+		program.arguments push argument
+		index + 1
+	]
 ]
+
+let process Process fromCommandLine

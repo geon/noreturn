@@ -1,0 +1,2 @@
+# count changes after its let in the module it is imported from.
+import "./lib/counter" count

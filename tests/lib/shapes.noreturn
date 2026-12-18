@@ -5,11 +5,7 @@ let Box Record
 	field width Int
 	field height Int
 	field tags Ints
-let scale 3
-let unit Box
-unit.width := 1
-unit.height := 2
-unit.tags push 10
+let scale 5
+let unit Box := {width: 1, height: 2, tags: [10]}
 Int define area [ area box Box | area := box.width; area * box.height; area * scale ]
 Box define grow [ box | box.width + scale; scale + 100; box.tags push scale ]
-scale := 5                    # what the methods see when they run

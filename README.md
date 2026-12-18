@@ -284,7 +284,7 @@ Object define fold [ total source f Block |
 
 A method defined on `Object` is understood by every class. An error that a call causes in another file's method is reported at the call, with the method's line. A block written where a message runs it, like `filter`'s, gets its classes from the message; declaring them is allowed, and must agree.
 
-A block sees its parameters, its own variables and its file's top-level values, never the variables of the code around it: what it needs comes through its receiver, often a frame. A method sees the top-level values it uses as they are when it runs, in the main program. An actor gets its own copy of them when it is started, so its methods see them as they were then, and no actor reads what another is changing. Like a parameter, what a method changes is its own copy.
+A block sees its parameters, its own variables and its file's top-level values, never the variables of the code around it: what it needs comes through its receiver, often a frame. A top-level value that methods, blocks, actors or other files read never changes after its `let`, so they all read the one value; give it its value in the `let`, chaining messages or with a literal (`let unit Point := {x: 1, y: 1}`). A top-level value that does change is the main program's own: only the top level sees it, and code that needs it gets it as an argument or through the frame. Like a parameter, what a method changes is its own copy.
 
 A method takes a block with a `Block` parameter, and runs it on a value with `do`. Whatever follows the block in the statement is passed to it:
 

@@ -14,9 +14,7 @@ Point define translate [ point dx Int dy Int |
 Point format [ text point | text append "(" append point.x append ", " append point.y append ")" ]
 
 let origin Point
-let unit Point
-unit.x := 1
-unit.y := 1
+let unit Point := {x: 1, y: 1}
 
 # A class only this module uses. The main file has a Board of its own: no clash.
 let Board Record field width Int

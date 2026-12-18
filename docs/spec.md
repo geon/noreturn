@@ -166,8 +166,8 @@ A method is a block defined on a class:
 ## Frames and blocks
 
 A block, `[ receiver parameter ... | ... ]`, is code with parameters. It sees
-its parameters, its own `let`s and the top-level values of its file, and
-nothing else: not the variables of the code around it. Its first parameter
+its parameters, its own `let`s and the top-level values of its file that
+never change, and nothing else: not the variables of the code around it. Its first parameter
 is its receiver, the one value it may change. Every pair of brackets is a
 block: there are no bodies, and a block without parameters is an error.
 
@@ -464,11 +464,12 @@ lasts a spare thread runs the other actors.
 
 ## Modules
 
-A method or format sees the top-level values of its file as they are when it
-runs in the main program, which owns them. An actor gets a copy of them when
-`run` starts it (its starter's copy, if an actor starts it), and its methods
-read that, so actors never share them. A method takes its own copy as it
-starts. A file is a module. `import "path" Name other as alias` brings in its top-level
+A top-level value is either a constant or the main program's own. One that
+methods, formats, blocks or other files read must not change after its `let`;
+it is a compile error. Every actor then reads the one value, without a copy.
+One that changes after its `let` is seen only by its file's top level;
+code that needs it gets it as an argument or through the frame. A method
+that changes a top-level value changes a copy of its own. A file is a module. `import "path" Name other as alias` brings in its top-level
 classes and values. Methods and formats belong to classes, so they come along
 with the class. A module runs once, before the files that import it.
 

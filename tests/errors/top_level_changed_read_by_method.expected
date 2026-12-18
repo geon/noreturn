@@ -1,0 +1,1 @@
+tests/errors/top_level_changed_read_by_method.noreturn: line 3: 'limit' changes after its let at the top level, so only the top level sees it, not methods or blocks: give it to them as an argument, or through the frame

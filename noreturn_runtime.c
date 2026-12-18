@@ -339,7 +339,6 @@ struct NrFrameOps { size_t size; void (*copy)(NrFrame *f, NrCopy *c); void (*dro
 typedef struct NrTask {
     void *actor;
     int64_t addr;
-    void *shared;  /* the actor's copy of the top-level values methods read */
     struct NrTask *next;  /* run queue */
 } NrTask;
 
@@ -621,14 +620,6 @@ static void nr_kill(int64_t addr) {
 NR_FN int64_t nr_actor_address(void) {
     NrTask *t = nr_self();
     return t ? t->addr : -1;
-}
-
-/* The running actor's copy of the top-level values its methods read, given
- * to nr_run; NULL for the main program's task, which reads the values
- * themselves. */
-NR_FN void *nr_actor_shared(void) {
-    NrTask *t = nr_self();
-    return t ? t->shared : NULL;
 }
 
 /* Any value, as append writes it, on a line of its own: one write, so lines
@@ -1052,14 +1043,12 @@ NR_FN void nr_blocking_end(void) {
 
 /* address run value [ v | ... ]: the receiver becomes the address of a new
  * actor, run on a worker: actor is its Actor record, whose program runs the
- * block on a copy of value; shared is the actor's copy of the top-level
- * values its methods read. The block's receive reads this address's
+ * block on a copy of value. The block's receive reads this address's
  * mailbox. */
-NR_FN void nr_run(int64_t *self, void *actor, void *shared) {
+NR_FN void nr_run(int64_t *self, void *actor) {
     pthread_once(&nr_workers_once, nr_start_workers);
     NrTask *t = nr_alloc(sizeof *t);
     t->actor = actor;
-    t->shared = shared;
     t->addr = *self = nr_new_address(NR_ACTOR);
     nr_ready(t);
 }
@@ -1282,7 +1271,7 @@ static int nr_main_ended;  /* set by the generated program as it ends */
  * that comes while the program still waits for a message, none can come. */
 static void nr_run_main(void *actor) {
     int64_t addr;
-    nr_run(&addr, actor, NULL);
+    nr_run(&addr, actor);
     pthread_mutex_lock(&nr_sched);
     while (!nr_quiet) pthread_cond_wait(&nr_quiet_cond, &nr_sched);
     if (!nr_main_ended) nr_fail("receive: deadlock, no message can ever arrive");

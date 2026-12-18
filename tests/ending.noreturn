@@ -10,8 +10,7 @@
 import "stdio" stdout
 
 let Ints Array of Int
-let numbers Ints
-numbers push 1 push 2 push 3
+let numbers Ints push 1 push 2 push 3
 let base 10
 
 let echo Address run Nil [ _ |

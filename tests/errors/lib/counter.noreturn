@@ -1,0 +1,3 @@
+# The module tests/errors/top_level_changed_imported.noreturn imports.
+let count 0
+count + 1

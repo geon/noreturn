@@ -19,10 +19,11 @@
 # answer; stdout and stderr only print, so they are mailboxes the runtime
 # prints from as messages are sent.
 
-let stdout Address
-` $stdout = nr_stdout(); `
-let stderr Address
-` $stderr = nr_stderr(); `
+Address define standardOutput [ address | ` $address = nr_stdout(); ` ]
+Address define standardError [ address | ` $address = nr_stderr(); ` ]
+
+let stdout Address standardOutput
+let stderr Address standardError
 
 declare `
 	/* The next line of standard input into *line, without its line end; 0 at

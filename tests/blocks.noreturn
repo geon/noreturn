@@ -23,9 +23,7 @@ let big 0
 big find squares [ answer square | answer > square 40 ]
 let none -1
 none find squares [ answer square | answer > square 1000 ]
-let origin Point
-origin.x := 3
-origin.tags push 1
+let origin Point := {x: 3, tags: [1]}
 let points Points map ten [ point index | point := origin; point.y := index; point.tags push index ]
 points filter [ keep point | let odd point.y; odd % 2; keep == odd 1 ]
 points fastMap [ point | point.x + origin.x ]

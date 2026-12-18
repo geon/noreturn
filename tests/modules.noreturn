@@ -1,7 +1,6 @@
-# modules.noreturn: imported classes, values and methods. A method sees the
-# top-level values it uses as they are when it runs, in the main program, or
-# as they were when its actor was started; what it changes is a copy of its
-# own. An importer sees a value as its module left it.
+# modules.noreturn: imported classes, values and methods. A top-level value
+# that methods, blocks, actors or importers read never changes after its let:
+# they all read the one value. What a method changes is a copy of its own.
 
 import "stdio" stdout
 import "./lib/shapes" Box unit scale as factor Ints as Numbers
@@ -11,19 +10,17 @@ box grow
 let boxArea Int area box
 let extra Numbers
 extra push factor
-let offset 1000
+let offset 7
 Int define shifted [ result amount Int | result := amount + offset ]
-offset := 7
 let shiftedFive Int shifted 5
 let line String
 line append boxArea append " " append box.width append " " append box.tags.length append " " append box.tags[1]
 line append " " append box.tags[2] append " " append factor append " " append unit.tags.length append " " append shiftedFive
 send stdout line
 
-# An actor's methods see the top-level values as they were when the actor
-# was started: it gets a copy of its own. The main program's see them live.
+# Actors' methods read the same top-level values as the main program's.
 # Each actor answers a call with its greeting, so they print in order.
-let greeting "hello"
+let greeting "hi"
 String define greet [ text | text append greeting ]
 let early Address run Nil [ _ |
 	receive question sender
@@ -31,7 +28,6 @@ let early Address run Nil [ _ |
 	reply greet
 	send sender reply
 ]
-greeting := "hi"
 let late Address run Nil [ _ |
 	receive question sender
 	let reply String

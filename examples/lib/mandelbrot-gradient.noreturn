@@ -37,7 +37,6 @@ Oklab define gradientAt [ color stops Oklabs position Float |
 ]
 
 let stops Oklabs
-stops
 	pushHex 0x000764
 	pushHex 0x206BCB
 	pushHex 0xEDFFFF

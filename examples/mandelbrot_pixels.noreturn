@@ -28,11 +28,9 @@ let centerRe -0.7436438870371587
 let centerIm 0.13182590420531197
 let viewWidth 0.000000002          # 2e-9: about a billion times closer than the whole set
 let limit 4000                      # iterations before a point counts as inside
-let step viewWidth                  # the distance between two pixels
 let floatWidth Float fromInt width
-step / floatWidth
-let halfWidth width
-halfWidth / 2
+let step viewWidth / floatWidth     # the distance between two pixels
+let halfWidth width / 2
 
 # Iterations of z := z² + point until |z| > 2, at most limit.
 Int define escape [ iterations point Complex |
@@ -67,8 +65,7 @@ let Shaded Record
 	field y Int
 	field index Byte
 
-let halfHeight height
-halfHeight / 2
+let halfHeight height / 2
 let rows Range until height
 let columns Range until width
 frame forRange rows [ { columns } y |

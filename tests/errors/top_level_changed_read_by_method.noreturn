@@ -1,0 +1,6 @@
+# A method reads limit, which the top level changes after its let.
+let limit 3
+Int define capped [ value | value := limit ]
+limit := 4
+let five 5
+five capped

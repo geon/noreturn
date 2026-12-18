@@ -99,10 +99,9 @@ check("a value's uses", places(request("textDocument/references",
                                        {**at(text, 14, "corner"), "context": {"includeDeclaration": True}})),
       [("examples/modules.noreturn", 14), ("examples/modules.noreturn", 15),
        ("examples/modules.noreturn", 17), ("examples/modules.noreturn", 34)])
-geometry_unit = [("examples/lib/geometry.noreturn", line) for line in (17, 18, 19)]
-check("an imported value's uses, in both files",
-      places(request("textDocument/references", {**at(text, 23, "unit"), "context": {"includeDeclaration": False}})),
-      sorted(geometry_unit[1:] + [("examples/modules.noreturn", line) for line in (9, 17, 23, 25, 35)]))
+check("an imported value's uses and its let, in both files",
+      places(request("textDocument/references", {**at(text, 23, "unit"), "context": {"includeDeclaration": True}})),
+      sorted([("examples/lib/geometry.noreturn", 17)] + [("examples/modules.noreturn", line) for line in (9, 17, 23, 25, 35)]))
 hover = request("textDocument/hover", at(text, 17, "path"))
 check("hover on a value", hover["contents"]["value"], "```noreturn\npath Points\n```")
 hover = request("textDocument/hover", at(text, 12, "Board"))

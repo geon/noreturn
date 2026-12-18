@@ -57,9 +57,12 @@ random quicksort 0 lastRandom
 # Check that no element is greater than the one after it: find the first that is.
 let positions Range from 1 until random.length
 let descent -1
-descent find positions [ answer position |
+frame forRange positions [ { random descent } position |
 	let previous position - 1
-	answer > random[previous] random[position]
+	let out Bool > random[previous] random[position]
+	let first Bool == descent -1
+	out && first
+	frame if out [ { descent position } | descent := position ]
 ]
 let sorted Bool == descent -1
 

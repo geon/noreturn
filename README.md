@@ -558,7 +558,7 @@ The standard library has:
 - `oklab`: the `Oklab` color, for mixing and comparing: `fromSrgb`, `fromOklab`, `mix`, and `+`, `-`, `*`, `/`
 - `bmp`: an `Image` as an 8-bit BMP file: `appendBMP`, `writeBMP`; see `examples/mandelbrot.noreturn`
 - `network`: TCP connections
-- `http`: HTTP/1.1 requests and responses; see `examples/http.noreturn`
+- `http`: HTTP/1.1 requests and responses; see `examples/http.noreturn`, and `examples/http_reversi.noreturn`, Reversi against a search that runs on the server
 
 Every top-level name in a file can be imported: capitalized names are classes, lowercase names are values. `as` renames, in the importing file only; the class is still `Point` everywhere else, in error messages and when it is written out. Names that aren't imported stay private, so two files can each have their own `Board`.
 

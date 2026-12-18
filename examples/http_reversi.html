@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>noreturn reversi</title>
+<style>
+  body { font: 16px sans-serif; max-width: 30em; margin: 2em auto }
+  #board { display: grid; grid-template-columns: repeat(8, 3em); gap: 2px; background: #333; padding: 2px; width: max-content }
+  #board button { width: 3em; height: 3em; border: 0; background: #2e7d32; padding: 0; cursor: default }
+  #board button.legal { cursor: pointer }
+  #board button.legal::after { content: ''; display: block; width: .8em; height: .8em; margin: auto; border-radius: 50%; background: #0003 }
+  #board button.X::after, #board button.O::after { content: ''; display: block; width: 2.4em; height: 2.4em; margin: auto; border-radius: 50% }
+  #board button.X::after { background: #111 }
+  #board button.O::after { background: #eee }
+  #message { margin: 1em 0; min-height: 1.5em }
+</style>
+<p>New game: <button id=black>play black</button> <button id=white>play white</button></p>
+<div id=board></div>
+<p id=message></p>
+<script>
+let side = 'black';
+let moves = [];
+let marks = '.'.repeat(64);   // the board as the server last sent it
+let waiting = false;
+
+// Ask the server for the game after moves: it plays its own moves and
+// answers with the board, every move so far, the score and, at the end, the result.
+async function play() {
+  waiting = true;
+  message.textContent = 'thinking…';
+  draw();
+  try {
+    const response = await fetch('/move', { method: 'POST', body: [side, ...moves].join(' ') });
+    const text = await response.text();
+    if (!response.ok) {
+      message.textContent = text;
+      moves.pop();
+      return;
+    }
+    const lines = Object.fromEntries(text.split('\n').map(line => {
+      const space = line.indexOf(' ');
+      return space < 0 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
+    }));
+    moves = lines.moves ? lines.moves.split(' ') : [];
+    marks = lines.board;
+    const [blacks, whites] = lines.score.split(' ');
+    const last = moves.length ? ', last move ' + moves[moves.length - 1] : '';
+    message.textContent = lines.result
+      ? `${lines.result}: X ${blacks}, O ${whites}`
+      : `X ${blacks}, O ${whites}${last}: your move`;
+  } catch (e) {
+    message.textContent = 'the server can\'t be reached';
+    moves.pop();
+  } finally {
+    waiting = false;
+    draw();
+  }
+}
+
+// The squares, from row 1; while the server thinks, none can be clicked.
+function draw() {
+  board.replaceChildren(...[...marks].map((mark, index) => {
+    const square = document.createElement('button');
+    const name = 'abcdefgh'[index % 8] + (Math.floor(index / 8) + 1);
+    square.title = name;
+    if (mark === 'X' || mark === 'O') square.className = mark;
+    if (mark === '*' && !waiting) {
+      square.className = 'legal';
+      square.onclick = () => { moves.push(name); play(); };
+    }
+    return square;
+  }));
+}
+
+function start(chosen) {
+  side = chosen;
+  moves = [];
+  play();
+}
+black.onclick = () => start('black');
+white.onclick = () => start('white');
+start('black');
+</script>

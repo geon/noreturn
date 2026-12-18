@@ -1,8 +1,8 @@
 #!/bin/sh
 # Compiles every examples/*.noreturn that has an .expected file, runs it, and
 # compares; then the tests in tests/, run-time errors included, and the
-# programs in tests/errors/, which must not compile; then Chat, HTTP and the
-# language server.
+# programs in tests/errors/, which must not compile; then Chat, HTTP, the web
+# Reversi and the language server.
 # Reversi, which is interactive, is not run; tests/reversi_game plays its library.
 # Everything is built into build/, at the source's path.
 set -e
@@ -42,11 +42,12 @@ for src in tests/errors/*.noreturn; do
         echo "FAIL $src"; fail=1
     fi
 done
-for server in chat http http_test; do
+for server in chat http http_test http_reversi; do
     python3 noreturnc.py examples/$server.noreturn
     cc $CFLAGS -o build/examples/$server build/examples/$server.c -lm
 done
 python3 examples/chat_test.py || fail=1
 python3 examples/http_test.py > /dev/null && echo "ok   examples/http.noreturn (std/http; the web chat)" || fail=1
+python3 examples/http_reversi_test.py > /dev/null && echo "ok   examples/http_reversi.noreturn (the web reversi)" || fail=1
 python3 tests/lsp_test.py || fail=1
 exit $fail

@@ -42,6 +42,13 @@ Int define shiftRight [ number count Int |
 		$number >>= $count;
 	`
 ]
+# `count bitCount bits`: count becomes how many of bits' 64 bits are set.
+Int define bitCount [ count bits Int | `$count = __builtin_popcountll((uint64_t)$bits);` ]
+# `index lowestBitIndex bits`: index becomes the position of bits' lowest set
+# bit, 0 to 63; 64 if none is.
+Int define lowestBitIndex [ index bits Int |
+	`$index = $bits == 0 ? 64 : __builtin_ctzll((uint64_t)$bits);`
+]
 
 # ---- Formats: how append writes the built-in classes. A program replaces any
 # of these with its own `format`, as with any class. appendFields is built in:

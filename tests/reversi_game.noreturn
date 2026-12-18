@@ -19,7 +19,8 @@ gameState play black white
 
 frame match gameState
 	GameStateGameOver [ { gameState line } |
-		let balance Int pieceBalance gameState.board 1
+		let balance Int pieceBalance gameState.board
+		balance * gameState.player    # black's
 		line append "black's lead " append balance append ", winner " append gameState.winner
 		send stdout line
 	]

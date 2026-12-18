@@ -12,7 +12,7 @@
 import "stdio" stdout stderr stdin
 import "process" process
 import "time" clock
-import "./lib/reversi" Board Player Cell Coord Coords GameState GameStatePlaying GameStateGameOver BestMover MiniMax
+import "./lib/reversi" Board Bits Player Cell Coord GameState GameStatePlaying GameStateGameOver BestMover MiniMax
 
 let searchDepth 3
 
@@ -49,11 +49,12 @@ String define appendSide [ text player Player |
 
 # X and O for the players' pieces, * where the player may move, and . if the
 # square is empty.
-String define squareMark [ mark board Board legalMoves Coords position Coord |
+String define squareMark [ mark board Board player Player legalMoves Bits position Coord |
 	mark := "."
-	let legal Bool some frame legalMoves [ answer { position } move | answer == move position ]
+	let bit Bits fromCoord position
+	let legal Bool overlaps bit legalMoves
 	frame if legal [ { mark } | mark := "*" ]
-	let cell Cell at board position
+	let cell Cell at board player position
 	let taken Bool != cell 0
 	frame if taken [ { mark cell } |
 		let piece Player fromInt cell
@@ -61,25 +62,26 @@ String define squareMark [ mark board Board legalMoves Coords position Coord |
 	]
 ]
 
-String define appendBoard [ text board Board legalMoves Coords |
+# board is player's.
+String define appendBoard [ text board Board player Player legalMoves Bits |
 	text append "  a b c d e f g h"
 	let rows Range until 8
-	frame forRange rows [ { text board legalMoves } y |
+	frame forRange rows [ { text board player legalMoves } y |
 		let number y + 1
 		text append "\n" append number
 		let columns Range until 8
-		frame forRange columns [ { text board legalMoves y } x |
+		frame forRange columns [ { text board player legalMoves y } x |
 			let position Coord
 			position.x := x
 			position.y := y
-			let mark String squareMark board legalMoves position
+			let mark String squareMark board player legalMoves position
 			text append " " append mark
 		]
 	]
 ]
 
-GameStatePlaying format [ text gameState | text appendBoard gameState.board gameState.legalMoves ]
-GameStateGameOver format [ text gameState | let none Coords; text appendBoard gameState.board none ]
+GameStatePlaying format [ text gameState | text appendBoard gameState.board gameState.player gameState.legalMoves ]
+GameStateGameOver format [ text gameState | let none Bits; text appendBoard gameState.board gameState.player none ]
 
 String define appendMove [ text player Player position Coord |
 	text appendSide player append " plays " appendSquare position
@@ -103,7 +105,8 @@ Human define getMove [ human gameState GameStatePlaying |
 				let square Square parseSquare answer
 				frame match square
 					Coord [ { human gameState asking square } |
-						let legal Bool moveIsLegal gameState.board gameState.player square
+						let bit Bits fromCoord square
+						let legal Bool overlaps bit gameState.legalMoves
 						frame ifElse legal [ { human asking square } |
 							human.value := square
 							asking := false
@@ -172,10 +175,8 @@ gameState play black white
 
 frame match gameState
 	GameStateGameOver [ { gameState } |
-		let blacks 0
-		blacks fold gameState.board [ count cell | let mine Bool == cell 1; count if mine [ count | count + 1 ] ]
-		let whites 0
-		whites fold gameState.board [ count cell | let mine Bool == cell -1; count if mine [ count | count + 1 ] ]
+		let blacks Int pieceCount gameState.board gameState.player 1
+		let whites Int pieceCount gameState.board gameState.player -1
 		let line String
 		line append "\n" append gameState append "\nX " append blacks append ", O " append whites append ": "
 		frame match gameState.winner

@@ -6,9 +6,25 @@ let Floats Array of Float
 
 let Player Int    # 1 for black, -1 for white
 let Cell Int      # a Player's piece, or 0 if the square is empty
-let Board Array of Cell
+
+# A set of squares as the bits of an Int, a square's index (y * 8 + x) its
+# bit. Every square is checked at once: a step in a direction is a shift of
+# all 64 bits.
+let Bits Int
+
+# The pieces as Bits: mine are those of the player to move, theirs the
+# opponent's. A turn passing to the other player swaps them.
+let Board Record
+	field mine Bits
+	field theirs Bits
 
 Player define opponent [ player | player * -1 ]
+
+Board define swapSides [ board |
+	let mine board.mine
+	board.mine := board.theirs
+	board.theirs := mine
+]
 
 let Coord Record
 	field x Int
@@ -21,28 +37,69 @@ Coord define fromIndex [ coord index Int |
 ]
 Int define fromCoord [ index coord Coord | index := coord.y * 8 + coord.x ]
 
-Coord define + [ coord other Coord | coord.x + other.x; coord.y + other.y ]
+# What is at position: player's piece, the opponent's, or 0, board being
+# player's.
+Cell define at [ cell board Board player Player position Coord |
+	cell := 0
+	let bit Bits fromCoord position
+	let ours Bool overlaps bit board.mine
+	frame if ours [ { cell player } | cell fromInt player ]
+	let opposing Bool overlaps bit board.theirs
+	frame if opposing [ { cell player } | cell fromInt player; cell * -1 ]
+]
 
-Cell define at [ cell board Board position Coord |
-	let index Int fromCoord position
-	cell := board[index]
+# How many pieces side has, board being player's.
+Int define pieceCount [ count board Board player Player side Player |
+	count bitCount board.mine
+	let opposing Bool != side player
+	frame if opposing [ { count board } | count bitCount board.theirs ]
 ]
-Board define place [ board cell Cell position Coord |
+
+Bits define fromCoord [ bit position Coord |
 	let index Int fromCoord position
-	board[index] := cell
+	bit := 1
+	bit shiftLeft index
 ]
+
+Bool define overlaps [ overlapping bits Bits other Bits |
+	let both bits
+	both bitAnd other
+	overlapping != both 0
+]
+
+Bits define withoutLowest [ bits |
+	let below bits
+	below - 1
+	bits bitAnd below
+]
+
+# A direction: how far a step moves a square's bit, up (towards h8) if
+# positive, and the squares a step may land on. A step east from column h
+# would land on column a of the next row, so a step east keeps everything
+# but column a; west, everything but column h.
+let Shift Record
+	field by Int
+	field keep Int
+let Shifts Array of Shift
+
+let everything -1
+let notColumnA -0x0101010101010102    # every bit but 0, 8, 16, ... 56
+let notColumnH 0x7F7F7F7F7F7F7F7F     # every bit but 7, 15, 23, ... 63
 
 # The eight directions a row of pieces can run in.
-let offSets Coords := [
-	{x: -1, y: -1},
-	{x: 0, y: -1},
-	{x: 1, y: -1},
-	{x: -1, y: 0},
-	{x: 1, y: 0},
-	{x: -1, y: 1},
-	{x: 0, y: 1},
-	{x: 1, y: 1},
+let shifts Shifts := [
+	{by: -9, keep: notColumnH},    # up and left
+	{by: -8, keep: everything},    # up
+	{by: -7, keep: notColumnA},    # up and right
+	{by: -1, keep: notColumnH},    # left
+	{by: 1, keep: notColumnA},     # right
+	{by: 7, keep: notColumnH},     # down and left
+	{by: 8, keep: everything},     # down
+	{by: 9, keep: notColumnA},     # down and right
 ]
+# Their indices: loops step through these rather than through shifts, since
+# fold counts its source, and every actor would count on the one buffer.
+let directions Range until 8
 
 Bool define onBoard [ inside position Coord |
 	let left Bool >= position.x 0
@@ -52,78 +109,81 @@ Bool define onBoard [ inside position Coord |
 	inside := left && right && top && bottom
 ]
 
-# The opponent's pieces that a move by player at position would turn over in
-# the direction of offSet: a row of them closed by one of player's. Empty if
-# the row isn't closed.
-Coords define directionFlipsFrom [ flips board Board player Player position Coord offSet Coord |
-	flips := Coords
-	let opponent player opponent
-	let closed false
-	# Walk over the opponent's pieces until the edge of the board or a square
-	# that isn't theirs, which closes the row if it is player's.
-	let current position + offSet
-	let walking Bool onBoard current
-	frame while [ more { walking } | more := walking ] [ { board player opponent offSet current walking closed flips } |
-		let cell Cell at board current
-		closed == cell player
-		walking == cell opponent
-		frame if walking [ { flips current offSet walking } |
-			flips push current
-			current + offSet
-			walking onBoard current
+# Each of bits moved one step in the direction of shift; those that would
+# leave the board, past its side, top or bottom, are gone.
+Bits define step [ bits shift Shift |
+	let up Bool > shift.by 0
+	frame ifElse up [ { bits shift } | bits shiftLeft shift.by ] [ { bits shift } |
+		let count shift.by * -1
+		bits shiftRight count
+		# shiftRight fills in the top with the sign: clear what came in.
+		let below 1
+		let top 64 - count
+		below shiftLeft top
+		below - 1
+		bits bitAnd below
+	]
+	bits bitAnd shift.keep
+]
+
+# The opponent's pieces that a move by board's player at bit would turn
+# over: in each direction, a run of them closed by one of the player's.
+Bits define flipsFrom [ flips board Board bit Bits |
+	flips := 0
+	frame forRange directions [ { flips board bit } direction |
+		let shift shifts[direction]
+		let run 0
+		let next bit
+		next step shift
+		let opposing Bool overlaps next board.theirs
+		frame while [ more { opposing } | more := opposing ] [ { board shift run next opposing } |
+			run bitOr next
+			next step shift
+			opposing overlaps next board.theirs
 		]
-	]
-	frame unless closed [ { flips } | flips := Coords ]
-]
-
-Coords define allFlipsFrom [ flips board Board player Player position Coord |
-	flips := Coords
-	frame fold offSets [ { flips board player position } offSet |
-		let directionFlips Coords directionFlipsFrom board player position offSet
-		flips concat directionFlips
+		let closed Bool overlaps next board.mine
+		frame if closed [ { flips run } | flips bitOr run ]
 	]
 ]
 
-# Whether directionFlipsFrom would find any flips: the same walk, keeping
-# nothing.
-Bool define closesRow [ closed board Board player Player position Coord offSet Coord |
-	closed := false
-	let opponent player opponent
-	let passed false
-	let current position + offSet
-	let walking Bool onBoard current
-	frame while [ more { walking } | more := walking ] [ { board player opponent offSet current walking passed closed } |
-		let cell Cell at board current
-		closed == cell player
-		walking == cell opponent
-		frame if walking [ { current offSet walking passed } |
-			passed := true
-			current + offSet
-			walking onBoard current
+# The squares where the player with pieces at mine may move, the opponent's
+# being at theirs. In each direction, from all of mine at once: step onto the
+# opponent's pieces and keep going while there are more, then any empty square
+# right after such a run is a move. A run is at most six long.
+Bits define legalMovesBits [ moves mine Bits theirs Bits |
+	moves := 0
+	let empty mine
+	empty bitOr theirs
+	empty bitNot
+	frame forRange directions [ { moves mine theirs empty } direction |
+		let shift shifts[direction]
+		let run mine
+		run step shift
+		run bitAnd theirs
+		let longer Range until 5
+		frame forRange longer [ { run theirs shift } _ |
+			let next run
+			next step shift
+			next bitAnd theirs
+			run bitOr next
 		]
-	]
-	closed && passed
-]
-
-# Stops at the first direction that closes a row.
-Bool define moveIsLegal [ legal board Board player Player position Coord |
-	legal := false
-	let cell Cell at board position
-	let empty Bool == cell 0
-	frame if empty [ { legal board player position } |
-		legal some frame offSets [ answer { board player position } offSet |
-			answer closesRow board player position offSet
-		]
+		run step shift
+		run bitAnd empty
+		moves bitOr run
 	]
 ]
 
-Coords define legalMovesFor [ legalMoves board Board player Player |
-	legalMoves := Coords
-	let indices Range until 64
-	frame forRange indices [ { legalMoves board player } index |
+# The squares of bits, in index order.
+Coords define fromBits [ coords bits Bits |
+	coords := Coords
+	let left bits
+	let any Bool != left 0
+	frame while [ more { any } | more := any ] [ { coords left any } |
+		let index Int lowestBitIndex left
 		let position Coord fromIndex index
-		let legal Bool moveIsLegal board player position
-		frame if legal [ { legalMoves position } | legalMoves push position ]
+		coords push position
+		left withoutLowest
+		any != left 0
 	]
 ]
 
@@ -131,66 +191,74 @@ let Winner Object of Player Nil    # nil: a draw
 
 # What undoMove needs to take a move back.
 let HistoryEntry Record
-	field position Coord
-	field flips Coords
+	field board Board
 	field player Player
-	field legalMoves Coords
+	field legalMoves Bits
 let History Array of HistoryEntry
 
 let GameStateBase Record
-	field board Board
+	field board Board    # mine being player's
 	field player Player 1
 # A move changes it in place, and undoMove takes the move back, so a search
 # makes its moves on one state. When neither player can move, legalMoves is
 # empty: GameState's doMove then makes it a GameStateGameOver.
 let GameStatePlaying GameStateBase
-	field legalMoves Coords
+	field legalMoves Bits
 	field history History
 let GameStateGameOver GameStateBase
 	field winner Winner
 let GameState Object of GameStatePlaying GameStateGameOver
 
-Int define pieceBalance [ balance board Board player Player |
-	balance := 0
-	balance sum board * player
+# How many more pieces the board's player has than the opponent.
+Int define pieceBalance [ balance board Board |
+	balance bitCount board.mine
+	let theirs Int bitCount board.theirs
+	balance - theirs
 ]
 
 GameStateGameOver define fromGameStatePlaying [ gameOver playing GameStatePlaying |
 	gameOver.board := playing.board
 	gameOver.player := playing.player
-	let balance Int pieceBalance gameOver.board 1
+	let balance Int pieceBalance gameOver.board
+	balance * gameOver.player    # black's lead
 	let blackAhead Bool > balance 0
 	let whiteAhead Bool < balance 0
 	frame if blackAhead [ { gameOver } | let black Player := 1; gameOver.winner := black ]
 	frame if whiteAhead [ { gameOver } | let white Player := -1; gameOver.winner := white ]
 ]
 
+GameStatePlaying define passTurn [ gameState |
+	gameState.player opponent
+	gameState.board swapSides
+]
+
 # The player's legal moves. A player who can't move passes; if neither can,
 # there are none.
 GameStatePlaying define updateLegalMoves [ gameState |
-	gameState.legalMoves legalMovesFor gameState.board gameState.player
-	let stuck Bool == gameState.legalMoves.length 0
+	gameState.legalMoves legalMovesBits gameState.board.mine gameState.board.theirs
+	let stuck Bool == gameState.legalMoves 0
 	frame if stuck [ { gameState } |
-		gameState.player opponent
-		gameState.legalMoves legalMovesFor gameState.board gameState.player
+		gameState passTurn
+		gameState.legalMoves legalMovesBits gameState.board.mine gameState.board.theirs
 	]
 ]
 
 GameStatePlaying define switchPlayer [ gameState |
-	gameState.player opponent
+	gameState passTurn
 	gameState updateLegalMoves
 ]
 
 # position must be one of gameState.legalMoves.
 GameStatePlaying define makeMove [ gameState position Coord |
 	let entry HistoryEntry
-	entry.position := position
-	entry.flips allFlipsFrom gameState.board gameState.player position
+	entry.board := gameState.board
 	entry.player := gameState.player
 	entry.legalMoves := gameState.legalMoves
-	let piece Cell fromInt gameState.player
-	gameState.board place piece position
-	frame fold entry.flips [ { gameState piece } flip | gameState.board place piece flip ]
+	let bit Bits fromCoord position
+	let flips Bits flipsFrom gameState.board bit
+	gameState.board.theirs bitXor flips
+	flips bitOr bit
+	gameState.board.mine bitOr flips
 	gameState.history push entry
 	gameState switchPlayer
 ]
@@ -199,10 +267,7 @@ GameStatePlaying define undoMove [ gameState |
 	let last gameState.history.length - 1
 	let entry gameState.history[last]
 	gameState.history pop
-	gameState.board place 0 entry.position
-	let theirs Cell fromInt entry.player
-	theirs * -1
-	frame fold entry.flips [ { gameState theirs } flip | gameState.board place theirs flip ]
+	gameState.board := entry.board
 	gameState.player := entry.player
 	gameState.legalMoves := entry.legalMoves
 ]
@@ -210,23 +275,15 @@ GameStatePlaying define undoMove [ gameState |
 # The move, and the end of the game if neither player can move after it.
 GameState define doMove [ gameState GameStatePlaying position Coord |
 	gameState makeMove position
-	let over Bool == gameState.legalMoves.length 0
+	let over Bool == gameState.legalMoves 0
 	frame if over [ { gameState } |
 		let gameOver GameStateGameOver fromGameStatePlaying gameState
 		gameState := gameOver
 	]
 ]
 
-let startBoard Board := [
-	0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, -1, 1, 0, 0, 0,
-	0, 0, 0, 1, -1, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0,
-]
+# Black's pieces on d5 and e4, white's on d4 and e5.
+let startBoard Board := {mine: 0x0000000810000000, theirs: 0x0000001008000000}
 
 # Black, to move from startBoard.
 GameStatePlaying define start [ gameState |
@@ -248,20 +305,30 @@ let weights Ints := [
 	8, -4, 6, 4, 4, 6, -4, 8,
 ]
 
+# The weights of the squares of bits, added up.
+Int define squareWeights [ total bits Bits |
+	total := 0
+	let left bits
+	let any Bool != left 0
+	frame while [ more { any } | more := any ] [ { total left any } |
+		let index Int lowestBitIndex left
+		total + weights[index]
+		left withoutLowest
+		any != left 0
+	]
+]
+
 # The player's pieces weighted by square, less the opponent's, plus how many
 # more moves the player has. tanh keeps the score in -1 to 1; dividing by 20
 # spreads the scores of positions from heuristic and random games about
 # evenly over it. Anything from about 15 to 25 works about as well.
 Float define heuristicScore [ score gameState GameStatePlaying |
-	let weighted 0
-	let indices Range until 64
-	frame forRange indices [ { weighted gameState } index |
-		let worth weights[index] * gameState.board[index] * gameState.player
-		weighted + worth
-	]
-	let opponent gameState.player opponent
-	let opponentMoves Coords legalMovesFor gameState.board opponent
-	weighted - opponentMoves.length + gameState.legalMoves.length
+	let weighted Int squareWeights gameState.board.mine
+	let theirs Int squareWeights gameState.board.theirs
+	let opponentMoves Bits legalMovesBits gameState.board.theirs gameState.board.mine
+	let opponentMoveCount Int bitCount opponentMoves
+	let moveCount Int bitCount gameState.legalMoves
+	weighted - theirs - opponentMoveCount + moveCount
 	score fromInt weighted
 	score / 20.0 tanh
 ]
@@ -296,9 +363,15 @@ MiniMax define evaluate [ search |
 		# Each move is scored by the search a move less deep.
 		search.depth - 1
 		let best -1.0
-		frame fold search.gameState.legalMoves [ { search best } move |
+		let left search.gameState.legalMoves
+		let any Bool != left 0
+		frame while [ more { any } | more := any ] [ { search best left any } |
+			let index Int lowestBitIndex left
+			let move Coord fromIndex index
 			search evaluateMove move
 			best max search.score
+			left withoutLowest
+			any != left 0
 		]
 		search.depth + 1
 		search.score := best
@@ -310,12 +383,12 @@ MiniMax define evaluate [ search |
 BoardEvaluatorBase define evaluateMove [ evaluator move Coord |
 	let mover evaluator.gameState.player
 	evaluator.gameState makeMove move
-	let over Bool == evaluator.gameState.legalMoves.length 0
+	let over Bool == evaluator.gameState.legalMoves 0
 	frame ifElse over [ { evaluator } |
 		# tanh keeps the score in range, but a big win counts more than a
 		# narrow one. The factor fits how safe the win was 5 moves earlier,
 		# measured on 1000 self-play games; a margin of 12 pieces gives about 0.76.
-		let balance Int pieceBalance evaluator.gameState.board evaluator.gameState.player
+		let balance Int pieceBalance evaluator.gameState.board
 		evaluator.score fromInt balance
 		evaluator.score / 12.0 tanh
 	] [ { evaluator } |
@@ -379,8 +452,9 @@ let RandomMover Record
 	field value Coord
 
 RandomMover define getMove [ mover gameState GameStatePlaying |
-	mover.random nextInt gameState.legalMoves.length
-	mover.value := gameState.legalMoves[mover.random.integer]
+	let moves Coords fromBits gameState.legalMoves
+	mover.random nextInt moves.length
+	mover.value := moves[mover.random.integer]
 ]
 
 # A move picked by softmax over the evaluator's scores of the moves.
@@ -393,14 +467,15 @@ BestMover define getMove [ mover gameState GameStatePlaying |
 	# The search's first move copies the board; every move after it is made
 	# and taken back in place.
 	mover.evaluator.gameState := gameState
+	let moves Coords fromBits gameState.legalMoves
 	let scores Floats
-	frame fold gameState.legalMoves [ { mover scores } move |
+	frame fold moves [ { mover scores } move |
 		mover.evaluator evaluateMove move
 		scores push mover.evaluator.score
 	]
 	mover.evaluator.gameState := GameStatePlaying
 	mover.random indexBySoftmax moveTemperature scores
-	mover.value := gameState.legalMoves[mover.random.integer]
+	mover.value := moves[mover.random.integer]
 ]
 
 # Plays until the game is over. black and white are move sources of any

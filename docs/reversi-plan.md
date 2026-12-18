@@ -12,45 +12,19 @@ What is built is in the spec and the git history; this lists what is left.
 
 ### Speed
 
-A profile of a self-play game four moves deep (`sample`, idle pool threads
-left out) puts about 84% of the time in finding legal moves, split evenly
-between `updateLegalMoves`, after every move, and the heuristic, which finds
-the opponent's. `directionFlipsFrom` alone is 45%, malloc and free 8%, the
-heuristic's weighted sum 6%, and `makeMove` and `undoMove` together about 1%.
-So making and taking back moves on one state barely beats copying the state
-per move (3%): both are small next to finding the moves.
+The board is two bitboards, the player to move's pieces and the opponent's:
+legal moves come from shifts and masks over all 64 squares at once, a move's
+flips likewise, and undoMove restores the board from the history. Before,
+with an array of squares, about 84% of a self-play game's time went to
+finding legal moves. A game of a search four moves deep against the plain
+heuristic went from 1.84 s to 0.13 s, playing the same moves.
 
-`moveIsLegal` used to call `directionFlipsFrom`, which collects the flips of a
-direction into a new `Coords`, to learn only whether the row is closed. It
-calls `closesRow` now, the same walk keeping nothing: 37% faster on a
-self-play game three moves deep.
-
-What is left is the scan itself: 64 squares, up to 8 directions each, twice
-per position at the leaves, for the player's moves and the opponent's, and
-the heuristic needs both counts. In order of effort:
-
-1. **Skip squares that can't be legal.** A move must be next to one of the
-   opponent's pieces, and most empty squares aren't, early in the game most
-   of all. Unmeasured, and maybe small: `closesRow` already stops after one
-   step where the neighbour isn't the opponent's, so such a square costs eight
-   reads now.
-2. **Bitboards.** Each player's pieces as a 64-bit mask, legal moves by shifts
-   and masks: the usual fast way for Othello, and a rewrite of the board.
-
-Once finding moves is cheap, making and taking them back starts to matter
-again: a board copy is then a much larger part of a move.
-
-Tried or worked out, and not worth it:
-
-- **Counting the opponent's moves instead of listing them**, in the
-  heuristic: no difference. One array of about ten moves per position is
-  nothing next to the scan that finds them.
-- **Legal moves that carry their flips**, so `makeMove` doesn't find them
-  again: most moves found are never made (the leaves' lists are only counted),
-  about 20 found per move made, and finding every flip of a move walks all
-  eight directions where `closesRow` stops at the first. `makeMove`'s own
-  `allFlipsFrom` was under 1% of the time before `closesRow`.
-- **Board indices instead of `Coord`s**: about 3%.
+Legal moves are Bits too, listed as `Coord`s only by the move sources, once
+a move: the same game six moves deep went from 19.4 s to 15.5 s, and to
+4.8 s once methods stopped retaining the globals they read (`weights`,
+`shifts`): about 0.16 s a move. Before that, a leaf of the search (making
+the move, finding the next legal moves, the heuristic, taking the move back)
+took about 620 ns.
 
 ### The game's history
 
@@ -79,10 +53,29 @@ looked at closely yet:
 
 - **Copying String**: "String cannot be copied yet".
 - **`while` reads poorly.** `frame while [ more { walking } | more := walking ]`
-  restates a Bool the frame already has (`directionFlipsFrom`, `play`).
+  restates a Bool the frame already has (`flipsFrom`, `play`).
   Candidates: `frame while walking [ … ]`, reading the receiver's variable
   before each pass (needs compiler support: arguments are copies), or walking
   a ray of `Coord`s declaratively instead of looping.
+- **Names: a value that names a variable.** `fold` and the other value loops
+  step through their source as it was given, and `for` is gone (`forRange`
+  counts, `fold` steps through arrays and generators), so a loop that changes
+  what it steps through, pushing while it goes, is a `while` over an index.
+  A name, such as `#items`, its own class per name, would let a loop take the
+  frame's variable rather than its value: a method is compiled once per name
+  it is given, and `state.(name)` is a plain field read, checked at compile
+  time:
+
+      frame each #items [ { count items } item | items push 4 ]
+      frame while #walking [ { walking current } | … ]
+
+  Read before each pass, so the loop sees changes. This also answers `while`
+  above. Like Swift's key paths and TypeScript's `keyof`; in meaning, Algol
+  60's call by name, made explicit. Open: the syntax and the loop's name;
+  whether a name can be stored in a variable (a union of names would
+  dispatch at run time); paths such as `#board.mine`; names on any record,
+  not just frames; and the class of `state.(name)` in a prelude method
+  (class patterns, below).
 - **The built-in `append` formats.** `text append value` writes value by its
   class's format, which the name doesn't say; it may want a rename.
 - **`sum` adds onto its receiver** instead of resetting it to `0`, so it works

@@ -2025,8 +2025,14 @@ class Frame:
             else:
                 out.append(f"    {self.em.ctype(t, 0)} v_{name} = {self.em.prototype(t, 0)}; (void)v_{name};")
         # A method's copy of a top-level value, taken as it starts; a block's
-        # copy of a value it changes.
+        # copy of a value it changes. A frame that doesn't wait borrows one it
+        # only reads, as it does an argument: nothing else can change or free
+        # the global while the frame runs, since other actors read their own
+        # copies, the top level waits for the frame, and the frame's blocks
+        # take copies of their own. One that waits, a generator perhaps, may
+        # still hold it when the top level goes on: it retains its copy.
         mine = [n for n, t in self.captures.items() if not is_block(t) and (not self.block or n in self.changed)]
+        owned_captures = [n for n in mine if n in self.changed or self.waits]
         for name in mine:
             t = self.vtype(name, 0)
             if not self.block:
@@ -2042,13 +2048,13 @@ class Frame:
             elif self.classes.is_record(t):
                 members.append((self.em.ctype(t, 0), f"v_{name}"))
                 out.append(f"    {F or self.em.ctype(t, 0) + ' '}v_{name} = *{F}pv_{name};")
-            if self.em.managed(t):
+            if self.em.managed(t) and name in owned_captures:
                 out.append(f"    {self.em.managed(t)}_retain({F}v_{name});")
         out.extend(self.lines)
         # A module's globals stay: other modules import them, and its methods read them.
         held = [n for n in self.locals if not self.top or self.fn == "nr_main" or n not in self.scope.shared]
         end = []
-        for name in held + self.owned_params + mine:
+        for name in held + self.owned_params + owned_captures:
             heap = self.em.managed(self.vtype(name, 0))
             if heap:
                 end.append(f"    {heap}_release({self.var(name, 0)[0]});")
@@ -2070,7 +2076,7 @@ class Frame:
                  "    switch (F->h.at) {",
                  "    case 0:;"]
         lines += out + ["    }"] + end + ["    return NR_DONE;", "}"]
-        lines += self.copy_and_drop(struct, ps, held + self.owned_params + mine)
+        lines += self.copy_and_drop(struct, ps, held + self.owned_params + owned_captures)
         lines += [proto + " {", f"    struct {struct} *F = nr_frame(sizeof *F, {step});",
                   f"    F->h.ops = &{self.fn}_ops;"]
         lines += [f"    {F}{n} = {n};" for _, n in ps] + ["    return &F->h;", "}"]

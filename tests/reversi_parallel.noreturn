@@ -1,0 +1,37 @@
+# examples/lib/reversi.noreturn's Parallel scores every move as MiniMax does,
+# so the same seeded game, four moves deep, ends the same with either. Its
+# actors search two levels, and MiniMax the other two.
+import "stdio" stdout
+import "../examples/lib/reversi" GameState GameStatePlaying GameStateGameOver BestMover MiniMax Parallel
+
+Int define blacksLead [ lead black BestMover |
+	black.random seed 1
+	let white BestMover
+	white.random seed 2
+	let opening GameStatePlaying start
+	let gameState GameState := opening
+	gameState play black white
+	frame match gameState
+		GameStateGameOver [ { lead gameState } |
+			lead pieceBalance gameState.board
+			lead * gameState.player
+		]
+		else [ _ | ]
+]
+
+let sequential BestMover
+let search MiniMax
+search.depth := 4
+sequential.evaluator := search
+let sequentialLead Int blacksLead sequential
+
+let parallel BestMover
+let actors Parallel
+actors.depth := 4
+actors.actorDepth := 2
+parallel.evaluator := actors
+let parallelLead Int blacksLead parallel
+
+let line String
+line append "MiniMax " append sequentialLead append ", Parallel " append parallelLead
+send stdout line

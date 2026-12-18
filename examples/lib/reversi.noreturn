@@ -346,8 +346,23 @@ let Heuristic BoardEvaluatorBase
 # once depth is 1. Its moves are made on gameState and taken back.
 let MiniMax BoardEvaluatorBase
 	field depth Int 1
-	field evaluator BoardEvaluator Heuristic
-let BoardEvaluator Object of Heuristic MiniMax
+	field evaluator SequentialEvaluator Heuristic
+# The evaluators that run in the actor that asks them. MiniMax's evaluator is
+# one: were it a Parallel, which waits for its actors, every MiniMax would be
+# compiled as code that can wait.
+let SequentialEvaluator Object of Heuristic MiniMax
+# MiniMax with each move of its first actorDepth levels searched by an actor
+# of its own, side by side; below them, evaluator searches the rest of depth.
+let Parallel BoardEvaluatorBase
+	field depth Int 1
+	field actorDepth Int 3
+	field evaluator MiniMax
+let BoardEvaluator Object of Heuristic MiniMax Parallel
+
+# What an actor of Parallel's gets: the search a level less deep, and its move.
+let MoveSearch Record
+	field search Parallel
+	field move Coord
 
 Heuristic define evaluate [ heuristic | heuristic.score heuristicScore heuristic.gameState ]
 
@@ -375,6 +390,53 @@ MiniMax define evaluate [ search |
 		]
 		search.depth + 1
 		search.score := best
+	]
+]
+
+Parallel define evaluate [ search |
+	let inActors Bool > search.actorDepth 0
+	let deeper Bool > search.depth 1
+	inActors && deeper
+	frame ifElse inActors [ { search } |
+		# Each move is scored by an actor, on its own copy of the search a
+		# level less deep, which sends back the score.
+		search.depth - 1
+		search.actorDepth - 1
+		let count 0
+		let left search.gameState.legalMoves
+		let any Bool != left 0
+		frame while [ more { any } | more := any ] [ { search count left any } |
+			let index Int lowestBitIndex left
+			let task MoveSearch
+			task.search := search
+			task.move fromIndex index
+			let worker Address run task [ task |
+				receive go sender
+				task.search evaluateMove task.move
+				send sender task.search.score
+			]
+			send worker 0
+			count + 1
+			left withoutLowest
+			any != left 0
+		]
+		search.depth + 1
+		search.actorDepth + 1
+		# The scores come in any order; the best is the same.
+		let best -1.0
+		let replies Range until count
+		frame forRange replies [ { best } _ |
+			let score Float
+			receive score
+			best max score
+		]
+		search.score := best
+	] [ { search } |
+		search.evaluator.gameState := search.gameState
+		search.evaluator.depth := search.depth
+		search.evaluator evaluate
+		search.score := search.evaluator.score
+		search.evaluator.gameState := GameStatePlaying
 	]
 ]
 

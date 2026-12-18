@@ -51,6 +51,14 @@ looked at closely yet:
 
 ## Language
 
+- **`fold` retains its source.** `frame fold shifts` retained `shifts` on
+  every call of `legalMovesBits` and `flipsFrom`, so `Parallel`'s actors all
+  counted on the one buffer: a game six moves deep took 15.5 s (146 s of
+  CPU). Reversi now steps through the indices, `frame forRange directions`,
+  and reads `shifts[direction]`: 0.84 s (5.8 s of CPU), and `MiniMax` 4.5 s.
+  The retain keeps the source as it was given while the block may change the
+  caller's variable through the frame; a source the block can't reach, such
+  as a global, needs none, and the call could tell.
 - **Copying String**: "String cannot be copied yet".
 - **`while` reads poorly.** `frame while [ more { walking } | more := walking ]`
   restates a Bool the frame already has (`flipsFrom`, `play`).

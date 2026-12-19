@@ -539,8 +539,9 @@ import "math"
 The standard library has:
 
 - `stdio`: `stdout` and `stderr`, and `stdin`, for lines of standard input
-- `random`: `Random`, pseudorandom numbers by xoshiro256**, seeded by SplitMix64: `seed`, `nextInt`, `nextFloat`, `nextBits`; see `tests/random.noreturn`
+- `random`: `Random`, pseudorandom numbers by xoshiro256**, seeded by SplitMix64: `seed`, `nextInt`, `nextFloat`, `nextBits`; see `tests/random.noreturn`. And the `entropy` actor: `call entropy nil bits` gets 64 random bits from the system, for what must not be guessed
 - `time`: the `clock` actor: `call clock nil now` gets the wall clock's time in nanoseconds, to seed a random number generator; see `tests/time.noreturn`
+- `uuid`: the `uuids` actor: `call uuids nil id` gets a new UUID of version 7 as text, which starts with the time, so ids sort by when they were made, and whose random bits come from `entropy`, so they can't be guessed; see `examples/http_reversi.noreturn`
 - `process`: `process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`
 - `math`:
   - `abs`, `neg`, `min` and `max`, for Ints and Floats

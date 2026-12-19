@@ -215,7 +215,8 @@ send({"method": "textDocument/didOpen",
       "params": {"textDocument": {"uri": Path(RANDOM).as_uri(), "languageId": "noreturn", "version": 1,
                                   "text": random_text}}})
 notification("textDocument/publishDiagnostics")
-position = at(random_text, 50, "Random")
+row = next(n for n, line in enumerate(random_text.split("\n"), 1) if line.startswith("let Random Record"))
+position = at(random_text, row, "Random")
 position["textDocument"]["uri"] = Path(RANDOM).as_uri()
 uses = places(request("textDocument/references", {**position, "context": {"includeDeclaration": True}}))
 check("an exported class's uses in the files that import it",

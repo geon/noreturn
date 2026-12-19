@@ -1,0 +1,40 @@
+# uuid.noreturn: the uuids actor. Its ids differ from run to run, so only their
+# shape and order are checked.
+
+import "stdio" stdout
+import "uuid" uuids
+
+# `wellFormed id`: 36 characters, dashes at 8, 13, 18 and 23, version 7 at 14,
+# and the variant, 8 to b, at 19.
+Bool define wellFormed [ fine id String |
+	fine == id.length 36
+	let dashes "" push id[8] push id[13] push id[18] push id[23]
+	let dashed Bool == dashes "----"
+	let version "" push id[14]
+	let seven Bool == version "7"
+	let variant "" push id[19]
+	let eight Bool == variant "8"
+	let nine Bool == variant "9"
+	let a Bool == variant "a"
+	let b Bool == variant "b"
+	eight || nine || a || b
+	fine && dashed && seven && eight
+]
+
+let previous String
+call uuids nil previous
+let fine Bool wellFormed previous
+let differ true
+let times Range until 1000
+frame forRange times [ { previous fine differ } _ |
+	let id String
+	call uuids nil id
+	let shaped Bool wellFormed id
+	fine && shaped
+	let same Bool == id previous
+	frame if same [ { differ } | differ := false ]
+	previous := id
+]
+let line String
+line append "1001 ids, each well formed: " append fine append ", each new: " append differ
+send stdout line

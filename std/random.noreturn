@@ -15,8 +15,17 @@
 #     let now 0
 #     call clock nil now
 #     random seed now
+#
+# For what must not be guessed, such as an id that lets its holder in, the
+# system's randomness comes from the entropy actor instead:
+#
+#     import "random" entropy
+#     let bits 0
+#     call entropy nil bits                64 random bits from the system
 
 declare `
+	#include <sys/random.h>
+
 	static inline uint64_t nr_rotate_left(uint64_t bits, int count) {
 		return (bits << count) | (bits >> (64 - count));
 	}
@@ -98,4 +107,16 @@ Random define nextFloat [ random |
 		uint64_t bits = nr_xoshiro_next(&$random.f_state0, &$random.f_state1, &$random.f_state2, &$random.f_state3);
 		$random.f_fraction = (double)(bits >> 11) * 0x1.0p-53;
 	`
+]
+
+# The system's randomness is state outside the program, which every actor may
+# read, so it is an actor, as the clock is. nil asks it.
+let Entropy Address of Nil
+let entropy Entropy run Nil [ _ |
+	frame loop [ actor |
+		receive _ sender
+		let bits 0
+		` if (getentropy(&$bits, sizeof $bits) != 0) nr_fail("entropy: the system gave no randomness"); `
+		send sender bits
+	]
 ]

@@ -1,0 +1,82 @@
+# uuid.noreturn: UUIDs of version 7 (RFC 9562), as text, from an address.
+#
+#     import "uuid" uuids
+#     let id String
+#     call uuids nil id                    such as "019b3a54-2c1e-7a4d-8f3b-5c6d7e8f9a0b"
+#
+# A version 7 UUID starts with the time in milliseconds since 1970, so ids
+# sort by when they were made. Its other bits come from the entropy actor, the
+# system's randomness, so an id can't be guessed from the ones before.
+#
+# UUIDs come from one actor, which keeps them in order within a millisecond:
+# the 12 bits after the version count up from a random start below 2048
+# (RFC 9562's method 1), and should they run out, the milliseconds move on by
+# one.
+
+import "time" clock
+import "random" entropy
+
+let hexDigits "0123456789abcdef"
+
+# `text appendHex number digits`: number's lowest digits hexadecimal digits,
+# the highest first.
+String define appendHex [ text number Int digits Int |
+	let positions Range until digits
+	frame forRange positions [ { text number digits } position |
+		let digit number
+		let shift digits - 1 - position * 4
+		digit shiftRight shift bitAnd 0xf
+		text push hexDigits[digit]
+	]
+]
+
+# The last UUID made, and what the next one starts from.
+let UuidMaker Record
+	field milliseconds Int
+	field count Int
+	field id String
+
+# `maker next`: maker.id becomes a new UUID, after the last one.
+UuidMaker define next [ maker |
+	let now 0
+	call clock nil now
+	let current now / 1000000
+	let later Bool > current maker.milliseconds
+	frame ifElse later [ { maker current } |
+		maker.milliseconds := current
+		let start 0
+		call entropy nil start
+		maker.count := start
+		maker.count bitAnd 0x7ff
+	] [ { maker } |
+		maker.count + 1
+		let full Bool > maker.count 0xfff
+		frame if full [ { maker } |
+			maker.milliseconds + 1
+			maker.count := 0
+		]
+	]
+	# 62 random bits after the variant, 10: 14 in the fourth group, 48 in the last.
+	let random 0
+	call entropy nil random
+	let fourth random
+	fourth shiftRight 48 bitAnd 0x3fff bitOr 0x8000
+	let version maker.count
+	version bitOr 0x7000
+	let high maker.milliseconds
+	high shiftRight 16
+	maker.id := ""
+	maker.id appendHex high 8 append "-" appendHex maker.milliseconds 4
+	maker.id append "-" appendHex version 4 append "-" appendHex fourth 4
+	maker.id append "-" appendHex random 12
+]
+
+let Uuids Address of Nil
+let uuids Uuids run Nil [ _ |
+	let maker UuidMaker
+	frame loop [ { maker } |
+		receive _ sender
+		maker next
+		send sender maker.id
+	]
+]

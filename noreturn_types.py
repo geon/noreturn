@@ -1109,6 +1109,14 @@ class Checker:
                     return [hidden] + rest
         return None
 
+    def not_destructured(self, scope, name, line, what):
+        """call and receive declare the variable they fill, as let does: one
+        named like a destructured name would hide it, and the answer would
+        never reach the variable outside the block."""
+        if self.alias(scope, name) is not None:
+            raise CompileError(line, f"{what} into {name}: {name} is destructured from a parameter of the "
+                                     f"block; {what} into a new variable, then assign it to {name}")
+
     def class_named(self, name, scope, line):
         """What a class name means here: in a method, one of its receiver's class
         parameters means its binding."""
@@ -1442,6 +1450,8 @@ class Checker:
             self.check_yield(m, scope)
         elif m.name in ("send", "call"):
             self.check_wait(scope, m.line, m.name)
+            if m.name == "call":
+                self.not_destructured(scope, a[2].val, m.line, "call")
             to = self.type_of(a[0], scope)
             self.expect_address(to, m.line, m.name)
             want, given = self.classes.accepts(to), self.type_of(a[1], scope)
@@ -1452,6 +1462,8 @@ class Checker:
                 scope.vars[a[2].val] = OBJECT  # an address says what it takes, not what it answers
         elif m.name == "receive":
             self.check_wait(scope, m.line, "receive")
+            for variable in a[:2]:
+                self.not_destructured(scope, variable.val, m.line, "receive")
             name = a[0].val
             if name not in scope.vars:
                 scope.vars[name] = scope.accepts  # what the actor takes: checked as it comes

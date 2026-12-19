@@ -1,0 +1,5 @@
+# The call would fill a new variable of the block, and answer would stay 0.
+let server Address run Nil [ _ | receive question sender; send sender 7 ]
+let answer 0
+let asking true
+frame if asking [ { answer } | call server nil answer ]

@@ -16,31 +16,32 @@
 <div id=board></div>
 <p id=message></p>
 <script>
-let side = 'black';
-let moves = [];
+let game = null;              // its id on the server
 let marks = '.'.repeat(64);   // the board as the server last sent it
 let waiting = false;
 
-// Ask the server for the game after moves: it plays its own moves and
-// answers with the board, every move so far, the score and, at the end, the result.
-async function play() {
+// Send a request about the game and show the answer, which comes once it is
+// the visitor's turn: the game's id, the board, every move so far, the
+// score and, at the end, the result.
+async function ask(path, body) {
   waiting = true;
   message.textContent = 'thinking…';
   draw();
   try {
-    const response = await fetch('/move', { method: 'POST', body: [side, ...moves].join(' ') });
+    const response = await fetch(path, body === undefined ? {} : { method: 'POST', body });
     const text = await response.text();
     if (!response.ok) {
       message.textContent = text;
-      moves.pop();
       return;
     }
     const lines = Object.fromEntries(text.split('\n').map(line => {
       const space = line.indexOf(' ');
       return space < 0 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
     }));
-    moves = lines.moves ? lines.moves.split(' ') : [];
+    game = lines.game;
+    location.hash = game;
     marks = lines.board;
+    const moves = lines.moves ? lines.moves.split(' ') : [];
     const [blacks, whites] = lines.score.split(' ');
     const last = moves.length ? ', last move ' + moves[moves.length - 1] : '';
     message.textContent = lines.result
@@ -48,7 +49,6 @@ async function play() {
       : `X ${blacks}, O ${whites}${last}: your move`;
   } catch (e) {
     message.textContent = 'the server can\'t be reached';
-    moves.pop();
   } finally {
     waiting = false;
     draw();
@@ -64,18 +64,15 @@ function draw() {
     if (mark === 'X' || mark === 'O') square.className = mark;
     if (mark === '*' && !waiting) {
       square.className = 'legal';
-      square.onclick = () => { moves.push(name); play(); };
+      square.onclick = () => ask('/move', game + ' ' + name);
     }
     return square;
   }));
 }
 
-function start(chosen) {
-  side = chosen;
-  moves = [];
-  play();
-}
-black.onclick = () => start('black');
-white.onclick = () => start('white');
-start('black');
+black.onclick = () => ask('/new', 'black');
+white.onclick = () => ask('/new', 'white');
+// The game in the address, after a reload; or a new one, as black.
+if (location.hash.length > 1) ask('/game?id=' + location.hash.slice(1));
+else ask('/new', 'black');
 </script>

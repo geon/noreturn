@@ -4,18 +4,24 @@
 # Run it from the repository root and open http://localhost:8083. The page is
 # examples/http_reversi.html, read for every request.
 #
-#     GET  /        the page
-#     POST /move    the body is the visitor's side, black or white, and every
-#                   move of the game so far, such as "black d3 c5 f6"; the
-#                   visitor's latest move last
+#     GET  /              the page
+#     POST /new           the body is the visitor's side, black or white: a new
+#                         game, answered once it is the visitor's turn
+#     POST /move          the body is a game's id and the visitor's move, such
+#                         as "019b3a54-2c1e-7a4d-8f3b-5c6d7e8f9a0b d3": answered
+#                         once the computer has moved
+#     GET  /game?id=ID    the game, once it is the visitor's turn
 #
-# The server keeps nothing between requests: it replays the moves, checks
-# each, then plays the computer's moves until it is the visitor's turn or the
-# game is over. The answer is the game as lines:
+# A game's id is a UUID, so a visitor can't guess another's game and move in
+# it. The games actor keeps every game. When it is the computer's turn, an actor
+# of its own searches, so games don't wait for each other, and the requests
+# about that game wait for its move, as the chat room's readers wait for news.
+# An answer is the game as lines:
 #
+#     game    its id
 #     board   64 marks, row 1 first: X and O for the pieces, * where the
 #             visitor may move, . for an empty square
-#     moves   every move so far, the computer's new ones last
+#     moves   every move so far
 #     score   X's pieces and O's
 #     result  X wins, O wins or a draw; only once the game is over
 #
@@ -26,11 +32,14 @@ import "http" Request Response
 import "files"
 import "network" Listen Listener network Connection
 import "time" clock
+import "random" Random
+import "uuid" uuids
 import "./lib/reversi" Board Bits Player Cell Coord GameState GameStatePlaying GameStateGameOver BestMover Parallel
 
 let searchDepth 7
 
 let Strings Array of String
+let Addresses Array of Address
 let Square Object of Coord Nil
 
 # The square text names, a column from a to h and a row from 1 to 8, such as
@@ -79,85 +88,47 @@ String define appendMarks [ text board Board player Player legalMoves Bits |
 	]
 ]
 
-# What the visitor asked for: the game so far, and whether it made sense.
 let Game Record
+	field id String
 	field state GameState GameStatePlaying
 	field visitor Player
-	field moves String      # as the request named them, and the computer's after
-	field error String      # empty if the request made sense
+	field moves String
+	field random Random     # seeds the searches
+	field searching Bool    # the computer is choosing its move
+	field waiting Addresses # the sessions to answer once it has
+let Games Array of Game
 
-# `game replay words`: words are the visitor's side and the moves so far.
-Game define replay [ game words Strings |
-	let opening GameStatePlaying start
-	game.state := opening
-	game.visitor := 1
-	let sided Bool > words.length 0
-	frame ifElse sided [ { game words } |
-		let side words[0]
-		let white Bool == side "white"
-		frame if white [ { game } | game.visitor := -1 ]
-		let black Bool == side "black"
-		black || white
-		frame unless black [ { game } | game.error append "the first word is black or white" ]
-	] [ { game } | game.error append "the first word is black or white" ]
-	let given Range from 1 until words.length
-	frame forRange given [ { game words } index |
-		let fine Bool == game.error.length 0
-		frame if fine [ { game words index } |
-			let word words[index]
-			let square Square parseSquare word
-			frame match square
-				Coord [ { game word square } |
-					frame match game.state
-						GameStatePlaying [ { game word square } |
-							let bit Bits fromCoord square
-							let legal Bool overlaps bit game.state.legalMoves
-							frame ifElse legal [ { game word square } |
-								game.state doMove square
-								game.moves append " " append word
-							] [ { game word } | game.error append word append " isn't a legal move" ]
-						]
-						GameStateGameOver [ { game word } | game.error append word append ": the game is over" ]
-				]
-				Nil [ { game word } | game.error append word append " isn't a square" ]
-		]
-	]
-]
+# What a session answers its request with.
+let Reply Record
+	field status Int 200
+	field body String
 
-# The computer's moves, until it is the visitor's turn or the game is over.
-Game define answer [ game |
-	let now 0
-	call clock nil now
-	let search Parallel
-	search.depth := searchDepth
-	let computer BestMover
-	computer.evaluator := search
-	computer.random seed now
-	let playing true
-	frame while [ more { playing } | more := playing ] [ { game computer playing } |
-		playing := false
-		frame match game.state
-			GameStatePlaying [ { game computer playing } |
-				let computers Bool != game.state.player game.visitor
-				frame if computers [ { game computer playing } |
-					computer getMove game.state
-					let move computer.value
-					game.state doMove move
-					game.moves append " " appendSquare move
-					playing := true
-				]
-			]
-			else [ _ | ]
-	]
-]
+let NewGame Record field visitor Player
+let Look Record field id String
+let Move Record
+	field id String
+	field square Coord
+# A search actor's answer: the computer's move in game id.
+let Searched Record
+	field id String
+	field move Coord
+let GamesRequest Object of NewGame Look Move Searched
+let GamesAddress Address of GamesRequest
+
+# What a search actor gets: the game to move in, and a seed for its choice.
+let Search Record
+	field id String
+	field state GameStatePlaying
+	field seed Int
 
 String define appendGame [ text game Game |
+	text append "game " append game.id
 	frame match game.state
 		GameStatePlaying [ { text game } |
 			let visitors Bool == game.state.player game.visitor
 			let legalMoves Bits
 			frame if visitors [ { legalMoves game } | legalMoves := game.state.legalMoves ]
-			text append "board " appendMarks game.state.board game.state.player legalMoves
+			text append "\nboard " appendMarks game.state.board game.state.player legalMoves
 			text append "\nmoves" append game.moves
 			let blacks Int pieceCount game.state.board game.state.player 1
 			let whites Int pieceCount game.state.board game.state.player -1
@@ -165,7 +136,7 @@ String define appendGame [ text game Game |
 		]
 		GameStateGameOver [ { text game } |
 			let none Bits
-			text append "board " appendMarks game.state.board game.state.player none
+			text append "\nboard " appendMarks game.state.board game.state.player none
 			text append "\nmoves" append game.moves
 			let blacks Int pieceCount game.state.board game.state.player 1
 			let whites Int pieceCount game.state.board game.state.player -1
@@ -177,8 +148,161 @@ String define appendGame [ text game Game |
 		]
 ]
 
+# The game as it is, to every session waiting for it.
+Game define answerWaiting [ game |
+	let reply Reply
+	reply.body appendGame game
+	frame fold game.waiting [ { reply } session | send session reply ]
+	game.waiting := Addresses
+]
+
+# After a move: on the computer's turn, an actor searches for its move and
+# sends it back as a Searched; otherwise the waiting sessions are answered.
+Game define proceed [ game |
+	game.searching := false
+	frame match game.state
+		GameStatePlaying [ { game } |
+			let computers Bool != game.state.player game.visitor
+			frame if computers [ { game } |
+				game.searching := true
+				game.random nextBits
+				let task Search
+				task.id := game.id
+				task.state := game.state
+				task.seed := game.random.integer
+				let searcher Address run task [ task |
+					receive go sender
+					let search Parallel
+					search.depth := searchDepth
+					let mover BestMover
+					mover.evaluator := search
+					mover.random seed task.seed
+					mover getMove task.state
+					let found Searched
+					found.id := task.id
+					found.move := mover.value
+					send sender found
+				]
+				send searcher nil
+			]
+		]
+		else [ _ | ]
+	frame unless game.searching [ { game } | game answerWaiting ]
+]
+
+# Every game, by id. A request about a game that doesn't exist, or a
+# move that can't be made, is answered at once.
+let games GamesAddress run Nil [ _ |
+	let all Games
+	frame loop [ { all } |
+		receive message sender
+		frame match message
+			NewGame [ { all message sender } |
+				let game Game
+				let opening GameStatePlaying start
+				game.state := opening
+				game.visitor := message.visitor
+				let now 0
+				call clock nil now
+				game.random seed now
+				let id String
+				call uuids nil id
+				game.id := id
+				game.waiting push sender
+				let index all.length
+				all push game
+				all[index] proceed
+			]
+			Look [ { all message sender } |
+				let index Int gameIndex all message.id
+				let known Bool >= index 0
+				frame ifElse known [ { all index sender } |
+					all[index].waiting push sender
+					frame unless all[index].searching [ { all index } | all[index] answerWaiting ]
+				] [ { message sender } | let missing Reply notFound message.id; send sender missing ]
+			]
+			Move [ { all message sender } |
+				let index Int gameIndex all message.id
+				let known Bool >= index 0
+				frame ifElse known [ { all index message sender } |
+					all[index] visitorMoves message.square sender
+				] [ { message sender } | let missing Reply notFound message.id; send sender missing ]
+			]
+			Searched [ { all message } |
+				let index Int gameIndex all message.id
+				all[index] computerMoves message.move
+			]
+	]
+]
+
+# Where in all the game with that id is; -1 if it isn't.
+Int define gameIndex [ index all Games id String |
+	index := -1
+	let positions Range until all.length
+	frame forRange positions [ { index all id } position |
+		let found Bool == all[position].id id
+		frame if found [ { index position } | index := position ]
+	]
+]
+
+Reply define refuse [ reply status Int text String |
+	reply.status := status
+	reply.body := ""
+	reply.body append text append "\n"
+]
+
+Reply define notFound [ reply id String |
+	reply.status := 404
+	reply.body append "no game " append id append "\n"
+]
+
+# The computer's move, found by its search actor.
+Game define computerMoves [ game move Coord |
+	frame match game.state
+		GameStatePlaying [ { game move } |
+			game.state doMove move
+			game.moves append " " appendSquare move
+		]
+		else [ _ | ]
+	game proceed
+]
+
+# The visitor's move to square, answered to session once the computer has
+# moved; at once if it can't be made.
+Game define visitorMoves [ game square Coord session Address |
+	let refusal Reply
+	frame ifElse game.searching [ { refusal } | refusal refuse 409 "wait for the computer's move" ] [ { game square session refusal } |
+		frame match game.state
+			GameStatePlaying [ { game square session refusal } |
+				let bit Bits fromCoord square
+				let legal Bool overlaps bit game.state.legalMoves
+				frame ifElse legal [ { game square session } |
+					game.state doMove square
+					game.moves append " " appendSquare square
+					game.waiting push session
+					game proceed
+				] [ { square refusal } |
+					let why String appendSquare square
+					why append " isn't a legal move"
+					refusal refuse 400 why
+				]
+			]
+			GameStateGameOver [ { refusal } | refusal refuse 400 "the game is over" ]
+	]
+	let refused Bool != refusal.status 200
+	frame if refused [ { refusal session } | send session refusal ]
+]
+
+# The request's answer, from the games actor.
 Response define route [ response request Request |
-	let root Bool == request.path "/"
+	let parts Strings
+	parts split request.path "?"
+	let path parts[0]
+	let text request.body
+	text trim toLowerCase
+	let words Strings
+	words split text " "
+	let root Bool == path "/"
 	frame ifElse root [ { response } |
 		let page String
 		page readFile "examples/http_reversi.html"
@@ -190,26 +314,66 @@ Response define route [ response request Request |
 			response.status := 500
 			response.body append "can't read examples/http_reversi.html: run the server from the repository root\n"
 		]
-	] [ { request response } |
-	let moving Bool == request.path "/move"
-	frame ifElse moving [ { request response } |
-		let text request.body
-		text trim toLowerCase
-		let words Strings
-		words split text " "
-		let game Game replay words
-		let fine Bool == game.error.length 0
-		frame ifElse fine [ { response game } |
-			game answer
-			response.body appendGame game
-		] [ { response game } |
-			response.status := 400
-			response.body append game.error append "\n"
+	] [ { path parts words response request } |
+	let nowhere String
+	nowhere append "nothing at " append request.path
+	let reply Reply
+	reply refuse 404 nowhere
+	let starting Bool == path "/new"
+	frame if starting [ { words reply } |
+		reply refuse 400 "the body is black or white"
+		let side words[0]
+		let black Bool == side "black"
+		let white Bool == side "white"
+		black || white
+		frame if black [ { white reply } |
+			let request NewGame
+			request.visitor := 1
+			frame if white [ { request } | request.visitor := -1 ]
+			let answer Reply
+			call games request answer
+			reply := answer
 		]
-	] [ { response request } |
-		response.status := 404
-		response.body append "nothing at " append request.path append "\n"
-	] ]
+	]
+	let moving Bool == path "/move"
+	frame if moving [ { words reply } |
+		reply refuse 400 "the body is a game's id and a square"
+		let pair Bool == words.length 2
+		frame if pair [ { words reply } |
+			let square Square parseSquare words[1]
+			frame match square
+				Coord [ { words reply square } |
+					let request Move
+					request.id := words[0]
+					request.square := square
+					let answer Reply
+			call games request answer
+			reply := answer
+				]
+				Nil [ pass | ]
+		]
+	]
+	let looking Bool == path "/game"
+	frame if looking [ { parts reply } |
+		# id=ID in the query.
+		let request Look
+		let hasQuery Bool == parts.length 2
+		frame if hasQuery [ { parts request } |
+			let query Strings
+			query split parts[1] "="
+			let pair Bool == query.length 2
+			frame if pair [ { query request } |
+				let isId Bool == query[0] "id"
+				frame if isId [ { request query } | request.id := query[1] ]
+			]
+		]
+		let answer Reply
+		call games request answer
+		reply := answer
+	]
+	response.status := reply.status
+	response.body append reply.body
+	]
 ]
 
 # Every connection gets a session of its own.

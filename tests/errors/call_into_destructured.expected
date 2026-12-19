@@ -1,0 +1,1 @@
+tests/errors/call_into_destructured.noreturn: line 5: call into answer: answer is destructured from a parameter of the block; call into a new variable, then assign it to answer

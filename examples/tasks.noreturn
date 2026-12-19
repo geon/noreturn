@@ -30,7 +30,7 @@ let waiter Address run Nil [ _ |
 	send from 2                     # done: main goes on to part 2
 ]
 
-send waiter 0
+send waiter nil
 receive one
 let line String
 line append "main resumed with " append one
@@ -59,4 +59,4 @@ let late Address run Nil [ _ |
 	send spinner "the spinner stops"
 ]
 send spinner spinner
-send late 0
+send late nil

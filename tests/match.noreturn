@@ -72,4 +72,4 @@ frame match mine
 # A message received into a Shape is checked as it comes in.
 let echo Address run Nil [ _ | receive message sender; send sender 1.5 ]
 let shape Shape
-call echo 0 shape
+call echo nil shape

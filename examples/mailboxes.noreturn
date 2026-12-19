@@ -29,7 +29,7 @@ let register Address run Nil [ _ |
 	send keeper 0
 	receive registered
 ]
-call register 0 ended
+call register nil ended
 let asker Address run Nil [ _ |
 	receive go from
 	send keeper 1
@@ -37,9 +37,9 @@ let asker Address run Nil [ _ |
 	send from reply                 # "fresh" only
 	receive done
 ]
-call asker 0 reply
+call asker nil reply
 send stdout reply
-call asker 0 gone                   # nil, once asker has ended
+call asker nil gone                   # nil, once asker has ended
 
 # 100000 actors that each take one message and end: their slots are reused,
 # a generation later each time, so the table stays small. A call to one
@@ -47,7 +47,7 @@ call asker 0 gone                   # nil, once asker has ended
 let rounds Range until 100000
 frame forRange rounds [ top round |
 	let worker Address run Nil [ _ | receive question ]
-	call worker 0 answer
+	call worker nil answer
 ]
 let probe Address run Nil [ _ | receive message ]
 let line String

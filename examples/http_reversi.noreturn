@@ -127,7 +127,7 @@ Game define replay [ game words Strings |
 # The computer's moves, until it is the visitor's turn or the game is over.
 Game define answer [ game |
 	let now 0
-	call clock 0 now
+	call clock nil now
 	let search Parallel
 	search.depth := searchDepth
 	let computer BestMover

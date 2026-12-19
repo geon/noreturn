@@ -93,7 +93,7 @@ frame forRange rows [ { columns } y |
 			result.index shade iterations
 			send sender result
 		]
-		send worker 0
+		send worker nil
 	]
 ]
 

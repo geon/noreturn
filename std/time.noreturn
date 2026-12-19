@@ -2,10 +2,10 @@
 #
 #     import "time" clock
 #     let now 0
-#     call clock 0 now                     nanoseconds since 1970-01-01 UTC
+#     call clock nil now                   nanoseconds since 1970-01-01 UTC
 #
 # The clock is state outside the program, which every actor may read and
-# which changes between readings, so it is an actor. Any Int asks it. Code
+# which changes between readings, so it is an actor. nil asks it. Code
 # that asks it can be given a time of its own choosing: a generator whose
 # class names Wait answers the call itself (tests/time.noreturn).
 #
@@ -16,7 +16,7 @@ declare `
 	#include <time.h>
 `
 
-let Clock Address of Int
+let Clock Address of Nil
 let clock Clock run Nil [ _ |
 	frame loop [ actor |
 		receive _ sender

@@ -6,7 +6,7 @@ import "time" clock
 
 # The real clock changes from run to run, so only its range is checked.
 let now 0
-call clock 0 now
+call clock nil now
 let after2020 Bool > now 1577836800000000000    # 2020-01-01
 let before2100 Bool < now 4102444800000000000   # 2100-01-01
 after2020 && before2100
@@ -17,7 +17,7 @@ send stdout line
 # `seconds secondsSince start`: how many whole seconds the clock reads after start.
 Int define secondsSince [ seconds start Int |
 	let now 0
-	call clock 0 now
+	call clock nil now
 	seconds := now - start / 1000000000
 ]
 

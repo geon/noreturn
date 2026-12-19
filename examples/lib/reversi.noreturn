@@ -415,7 +415,7 @@ Parallel define evaluate [ search |
 				task.search evaluateMove task.move
 				send sender task.search.score
 			]
-			send worker 0
+			send worker nil
 			count + 1
 			left withoutLowest
 			any != left 0

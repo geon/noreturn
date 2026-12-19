@@ -131,7 +131,7 @@ frame match state
 
 What every class of a closed Object has is reached on the union itself: a field all of them have (`state.player`, when `Playing` and `Over` are copies of one record), and a method all of them have, which goes to the value's own class. A union with `Nil` shares nothing, since `Nil` has nothing, so one without it starts as a value: `let state State := playing`. A union's method may not share its name with one of its classes' methods.
 
-The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room 0 reply`) stops the program if the message is of another class.
+The one place an Object's class is checked at run time is where a message comes in: `receive` or `call` into a variable of a declared class (`let reply Answer` then `call room nil reply`) stops the program if the message is of another class.
 
 Every class compiles to one C type: an Int is an `int64_t`, a Float a `double`, a record a C struct held inline, and an `Array of X` a counted buffer of X's, shared until changed. Only an Object is boxed, with its class beside the value. So arithmetic, comparisons and paths are plain C, `while`, `forRange` and `fold` are C loops calling their blocks directly, and a method is one C function per class it is used on.
 
@@ -469,7 +469,7 @@ line append "total: " append total
 send stdout line
 ```
 
-`stdio`'s `stdin` reads standard input a line at a time. It is asked the way a network connection is: `call stdin 0 line` gets the next line, without its line end, or `nil` at the end of the input. See `examples/reversi.noreturn`.
+`stdio`'s `stdin` reads standard input a line at a time. It is asked the way a network connection is: `call stdin nil line` gets the next line, without its line end, or `nil` at the end of the input. See `examples/reversi.noreturn`.
 
 Files are read and written by the `files` library, whose methods are written in C (see C text, below). Relative paths start from the working directory:
 
@@ -540,7 +540,7 @@ The standard library has:
 
 - `stdio`: `stdout` and `stderr`, and `stdin`, for lines of standard input
 - `random`: `Random`, pseudorandom numbers by xoshiro256**, seeded by SplitMix64: `seed`, `nextInt`, `nextFloat`, `nextBits`; see `tests/random.noreturn`
-- `time`: the `clock` actor: `call clock 0 now` gets the wall clock's time in nanoseconds, to seed a random number generator; see `tests/time.noreturn`
+- `time`: the `clock` actor: `call clock nil now` gets the wall clock's time in nanoseconds, to seed a random number generator; see `tests/time.noreturn`
 - `process`: `process.arguments`, the command line after the program's name, and `process exit status`; see `examples/mandelbrot.noreturn`
 - `math`:
   - `abs`, `neg`, `min` and `max`, for Ints and Floats

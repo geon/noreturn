@@ -33,7 +33,7 @@ frame fold doubles [ top number | top.line append number append " " ]
 send stdout line
 
 # An actor that steps one: the same, from its own turn.
-let Summer Address of Int
+let Summer Address of Nil
 let summer Summer run Nil [ _ |
 	receive start asker
 	let sum 0
@@ -53,7 +53,7 @@ let summer Summer run Nil [ _ |
 	send asker sum
 ]
 let total 0
-call summer 0 total
+call summer nil total
 line := ""
 line append "sum " append total
 send stdout line

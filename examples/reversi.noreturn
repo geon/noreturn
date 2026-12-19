@@ -99,7 +99,7 @@ Human define getMove [ human gameState GameStatePlaying |
 		prompt append "\n" append gameState append "\nyour move, " appendSide gameState.player append ":"
 		send stdout prompt
 		let answer Line
-		call stdin 0 answer
+		call stdin nil answer
 		frame match answer
 			String [ { human gameState asking answer } |
 				let square Square parseSquare answer
@@ -137,7 +137,7 @@ Computer define getMove [ computer gameState GameStatePlaying |
 let Side Object of Human Computer
 
 let now 0
-call clock 0 now
+call clock nil now
 let human Human
 let computer Computer
 let search MiniMax

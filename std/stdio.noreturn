@@ -11,7 +11,7 @@
 #
 #     let Line Object of String Nil
 #     let line Line
-#     call stdin 0 line                    the next line, without its line end; nil at the end of input
+#     call stdin nil line                  the next line, without its line end; nil at the end of input
 #
 # stdin is asked the way a network Connection is, so code that reads lines
 # can take either. Reading waits for the input, and so does the actor that
@@ -50,8 +50,8 @@ declare `
 	}
 `
 
-# Any Int asks for the next line; the answer goes to the sender.
-let Input Address of Int
+# nil asks for the next line; the answer goes to the sender.
+let Input Address of Nil
 let stdin Input run Nil [ _ |
 	frame loop [ actor |
 		receive request sender

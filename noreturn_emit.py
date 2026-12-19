@@ -1152,6 +1152,9 @@ class Frame:
             self.own(tmp, "nr_Object")
             release.append(f"nr_Object_release({tmp});")
             return tmp
+        if to == "Nil":  # nil is no box: anything else is the wrong class
+            self.emit(f"if ({c}) nr_fail({c_string(fmt)}, nr_class_name(nr_class_of({c})));", depth)
+            return "NULL"
         return self.decl(self.em.ctype(to, 0), f"{self.em.unbox(to, 0)}({c}, {c_string(fmt)})", depth)
 
     def append_literal(self, p, text, depth):

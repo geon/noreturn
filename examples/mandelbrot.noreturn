@@ -88,7 +88,7 @@ frame forRange rows [ top y |
 		]
 		send sender line
 	]
-	send worker 0
+	send worker nil
 ]
 
 let picture Image

@@ -13,7 +13,7 @@
 #
 #     import "time" clock
 #     let now 0
-#     call clock 0 now
+#     call clock nil now
 #     random seed now
 
 declare `

@@ -52,7 +52,7 @@ send stdout line
 let rounds 0
 frame while [ more top | more < top.rounds 1000 ] [ top |
 	let worker Address run Nil [ _ | receive message ]
-	call worker 0 answer
+	call worker nil answer
 	top.rounds + 1
 ]
 let last Address run Nil [ _ | receive message ]

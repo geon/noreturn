@@ -37,7 +37,7 @@ let late Address run Nil [ _ |
 let now String
 now greet
 send stdout now
-call early 0 first
+call early nil first
 send stdout first
-call late 0 second
+call late nil second
 send stdout second
